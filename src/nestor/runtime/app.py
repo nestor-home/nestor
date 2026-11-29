@@ -332,7 +332,8 @@ class Nestor:
         )
         alert_tools = AlertTools(self.alert_book)
         self.message_book = MessageBook(self.journal)
-        message_tools = MessageTools(self.message_book, self.household)
+        kinds = {c.channel_id: entry.plugin for c, entry in zip(self.channels, config.channels, strict=True)}
+        message_tools = MessageTools(self.message_book, self.household, channels=kinds)
         self.connector_tools = connector_tools = [ConnectorTools(self.connections)] if self.connections else []
         self.confirmations = Confirmations(self.journal, self.household, self.message_book)
         # what it is made of, read online where its documentation is

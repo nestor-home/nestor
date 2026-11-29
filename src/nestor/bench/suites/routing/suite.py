@@ -327,7 +327,7 @@ def _agent(trial: Trial[RoutingKnobs]) -> tuple[Agent, TaskManager]:
     household = Household(p.to_person() for p in config.household)
     tasks = TaskManager(journal, trial.executors)
     delegation = Delegation(tasks)
-    messages = MessageTools(MessageBook(journal), household)
+    messages = MessageTools(MessageBook(journal), household, channels={})
     alerts = AlertTools(AlertBook(journal, SOURCES, timezone=config.persona.timezone))
     about = [AboutNestor(trial.made_of)] if trial.made_of is not None else []  # never reads the docs: no tool runs
     providers: Sequence[ToolProvider] = (delegation, messages, alerts, *about, *offered_tools(trial.tools))
