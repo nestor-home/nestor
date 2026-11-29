@@ -3,7 +3,8 @@ to its assistant (`layout`), and the live states of the entities that matter. Pu
 
 Reading rules (nothing is inferred beyond what Home Assistant states):
 - a person entity (`person.*`, or any tracker with the same states) is home when its state is
-  `home`, unknown when `unknown`/`unavailable`, away otherwise (`not_home` or another zone);
+  `home`, unknown when `unknown`/`unavailable`, away otherwise (`not_home`, or the name of the zone they are in, which
+  is their place); never their coordinates;
 - a room tracker's state is an area id, name or alias; anything else means the room is unknown;
 - an occupancy sensor marks its area occupied when its state is `on`; its area is the entity's
   own or, failing that, its device's.
@@ -233,7 +234,17 @@ class Installation:
                     device_class=(entry.device_class or entry.original_device_class if entry else None) or device_class,
                 )
             )
-        return lay_out(shown, self._owners, (area.area_id for area in self._area_list), self._covers)
+        areas = (area.area_id for area in self._area_list)
+        return lay_out(shown, self._owners, areas, self._covers, self._whereabouts_entities())
+
+    def _whereabouts_entities(self) -> frozenset[str]:
+        """What tells where someone is: `person` entities, the trackers each lists, and those the household maps."""
+        people = {e for e in (*self._states, *self._exposed) if e.startswith("person.")}
+        trackers = {
+            str(t) for e in people if (s := self._states.get(e)) for t in s.attributes.get("device_trackers") or ()
+        }
+        mapped = {*self._mapping.people.values(), *self._mapping.rooms.values()}
+        return frozenset(people | trackers | mapped)
 
     def residents(self) -> tuple[Resident, ...]:
         """The `person` entities, by their name in Home Assistant."""
@@ -250,12 +261,13 @@ class Installation:
     def _whereabouts(self, person: PersonId, entity: str) -> Whereabouts:
         state = self._state(entity)
         home = None if state is None or state in UNKNOWN_STATES else state == "home"
+        place = state if home is False and state != "not_home" else None
         room, since = None, self._changed(entity)
         if home and self.granularity is Granularity.PERSON_ROOM and (tracker := self._mapping.rooms.get(person)):
             room = self._areas.resolve(self._state(tracker))
             moved = self._changed(tracker)
             since = max(since, moved) if since and moved and room else since
-        return Whereabouts(home=home, room=room, since=since)
+        return Whereabouts(home=home, room=room, place=place, since=since)
 
     def _changed(self, entity: str) -> datetime | None:
         state = self._states.get(entity)

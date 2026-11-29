@@ -12,7 +12,12 @@ from nestor.modules.household import Household
 
 MAP = (
     "The home, as its system shows it to you. Names are its own: give them to its tools. What exists and where, answer "
-    "from here. States are not here: read them with its tools only when the question is about them."
+    "from here. States are not here: read them with its tools only when the question is about them. An action its "
+    "tool says was done is done: do not read the state again to check it, unless you are asked to."
+)
+WHO = (
+    "Who is home now (all you may say of where people are: never look a person or their phone up with the home's "
+    "tools):"
 )
 CUT = "(more devices than fit here: the home's tools list them)"
 LIMIT = 8000  # characters: past it, the parts go, then the devices that do not fit
@@ -34,7 +39,7 @@ class HomeContext(ContextProvider):
         if not overview.rooms and not overview.devices:
             return {}  # never connected: nothing known of the house
         sections = {Layer.HOUSEHOLD: self._map(overview)}  # the last known while it reconnects: the house is the same
-        if overview.connected and turn.speaker.private and (who := self._who(overview)):
+        if overview.connected and turn.speaker.private and (who := self._who(overview, turn)):
             sections[Layer.TURN] = who
         return sections
 
@@ -52,13 +57,15 @@ class HomeContext(ContextProvider):
         kept = brief[: self.limit - len(CUT) - 1].rsplit("\n", 1)[0]  # whole lines only, the note within the limit
         return f"{kept}\n{CUT}"
 
-    def _who(self, overview: HomeOverview) -> str | None:
+    def _who(self, overview: HomeOverview, turn: TurnContext) -> str | None:
         presence = self.home.presence.presence()
-        lines = [f"- {self.household.name_of(p, p)}: {said}" for p, said in presence.told(overview.rooms).items()]
+        places = self.household.places_told(turn.person.id if turn.person else None)
+        told = presence.told(overview.rooms, places)
+        lines = [f"- {self.household.name_of(p, p)}: {said}" for p, said in told.items()]
         if presence.granularity is Granularity.OCCUPIED_ROOMS:
             names = [r.name for r in overview.rooms if r.id in presence.occupied_rooms]
             lines.append(f"Occupied rooms: {', '.join(names) or 'none'}")
-        return "Who is home now:\n" + "\n".join(lines) if lines else None
+        return f"{WHO}\n" + "\n".join(lines) if lines else None
 
 
 def _render(overview: HomeOverview, satellites: dict[str, list[str]], *, parts: bool) -> str:

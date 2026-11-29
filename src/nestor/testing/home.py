@@ -38,9 +38,15 @@ class StaticPresence(PresenceSource):
         )
 
     def set(
-        self, person: str, *, home: bool | None, room: str | None = None, since: datetime | None = None
+        self,
+        person: str,
+        *,
+        home: bool | None,
+        room: str | None = None,
+        place: str | None = None,
+        since: datetime | None = None,
     ) -> "StaticPresence":
-        self.people[PersonId(person)] = Whereabouts(home=home, room=room, since=since)
+        self.people[PersonId(person)] = Whereabouts(home=home, room=room, place=place, since=since)
         return self
 
 

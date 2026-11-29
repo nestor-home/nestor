@@ -12,7 +12,7 @@ from nestor.admin.api.v1.shared import People
 from nestor.admin.state import AdminState
 from nestor.modules.accounts import Scope
 from nestor.modules.home import Whereabouts
-from nestor.modules.household import Person
+from nestor.modules.household import Location, Person
 
 
 class PresenceOut(BaseModel):
@@ -31,6 +31,7 @@ class PersonOut(BaseModel):
     channel_accounts: list[str]  # the accounts channels authenticate them by: "telegram:123"
     reach: str | None  # where the assistant writes to them
     presence: PresenceOut | None  # None: no presence source is plugged in
+    location: Location  # what others are told of where they are when out
     connections: list[ConnectionOut]  # only those the caller reaches
     account: AccountOut | None  # only for `accounts.manage`
 
@@ -46,6 +47,7 @@ class PersonOut(BaseModel):
             channel_accounts=[str(a) for a in person.accounts],
             reach=str(person.reach) if person.reach else None,
             presence=PresenceOut.of(whereabouts) if whereabouts else None,
+            location=person.location,
             connections=[
                 ConnectionOut.of(admin, c, caller.phrasebook, usage)
                 for c in connections

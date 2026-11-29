@@ -1,11 +1,19 @@
 """People of the household and their accounts on channels."""
 
 from dataclasses import dataclass
+from enum import StrEnum
 
 from nestor.core import ContractError, PersonId
 from nestor.modules.channels import Address
 
 ANYONE = "*"
+
+
+class Location(StrEnum):
+    """What the agent tells others of where someone is when they are out. Never coordinates: the agent reads none."""
+
+    HOME = "home"  # only whether they are home
+    PLACE = "place"  # also the named place the home system puts them in (a Home Assistant zone: "Work")
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +44,7 @@ class Person:
     accounts: tuple[Account, ...] = ()
     reach: Address | None = None  # where to write when they are not in the conversation
     may_message: tuple[str, ...] = (ANYONE,)  # whom else they may have the agent write to: person ids, or everyone
+    location: Location = Location.HOME  # what others are told of where they are
 
     def may_write_to(self, other: PersonId) -> bool:
         """Anyone may have the agent write to themselves (a reminder); `may_message` says whom else."""

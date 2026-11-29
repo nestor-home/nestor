@@ -12,7 +12,7 @@ Reading rules, Home Assistant's own:
 """
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass
 
 from nestor.modules.home import Device
@@ -53,10 +53,18 @@ class Layout:
     elsewhere: tuple[Device, ...]
 
 
-def lay_out(shown: Iterable[Shown], owners: Mapping[str, Owner], areas: Iterable[str], covers: Covers) -> Layout:
-    """The exposed entities as devices, in the `areas` that exist (a device in an unknown area is in none)."""
+def lay_out(
+    shown: Iterable[Shown],
+    owners: Mapping[str, Owner],
+    areas: Iterable[str],
+    covers: Covers,
+    people: Container[str] = (),
+) -> Layout:
+    """The exposed entities as devices, in the `areas` that exist (a device in an unknown area is in none). `people`:
+    the entities that tell where someone is, never devices (Nestor's presence tells it, as each person chooses); a
+    tracker of a thing (keys, a car) stays one."""
     groups: dict[tuple[str, str | None], list[Shown]] = defaultdict(list)
-    for entity in shown:
+    for entity in (e for e in shown if e.entity_id not in people):
         owned = entity.device_id if entity.device_id is not None and entity.device_id in owners else None
         area = entity.area_id or (owners[owned].area_id if owned else None)
         groups[owned or entity.entity_id, area].append(entity)

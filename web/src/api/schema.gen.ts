@@ -3065,6 +3065,12 @@ export interface components {
             /** Locale */
             locale: string | null;
         };
+        /**
+         * Location
+         * @description What the agent tells others of where someone is when they are out. Never coordinates: the agent reads none.
+         * @enum {string}
+         */
+        Location: "home" | "place";
         /** LoginIn */
         LoginIn: {
             /** Login */
@@ -3414,6 +3420,7 @@ export interface components {
             /** Reach */
             reach: string | null;
             presence: components["schemas"]["PresenceOut"] | null;
+            location: components["schemas"]["Location"];
             /** Connections */
             connections: components["schemas"]["ConnectionOut"][];
             account: components["schemas"]["AccountOut"] | null;
@@ -14789,6 +14796,7 @@ export const installKindValues: ReadonlyArray<FlattenedDeepRequired<components>[
 export const intervalValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Interval"]> = ["hour", "day", "week", "month"];
 export const invitationStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["InvitationStatus"]> = ["pending", "accepted", "expired", "revoked"];
 export const kindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Kind"]> = ["conversation", "delivery", "tool", "task", "alert", "memory", "connection", "presence", "satellite", "voice", "observation", "account", "usage", "other"];
+export const locationValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Location"]> = ["home", "place"];
 export const mediumValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Medium"]> = ["spoken", "written"];
 export const mentionKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MentionKind"]> = ["person", "room", "device", "executor", "connection", "task"];
 export const modelTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ModelType"]> = ["language", "embedding", "speaker", "transcription", "speech", "image"];

@@ -32,11 +32,10 @@ from nestor.testing.home import StaticPresence
 from nestor.testing.i18n import EchoLocalizer
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
-MATHIS_CHAT, MATHILDE_CHAT = Address("telegram", "42"), Address("telegram", "7")
-MATHIS = Person(id=PersonId("mathis"), name="Mathis", accounts=(Account.parse("telegram:42"),), reach=MATHIS_CHAT)
-MATHILDE = Person(
-    id=PersonId("mathilde"), name="Mathilde", accounts=(Account.parse("telegram:7"),), reach=MATHILDE_CHAT
-)
+# a Telegram bot named as the household calls it: a channel is asked for by its name or its kind
+MATHIS_CHAT, MATHILDE_CHAT = Address("Bot", "42"), Address("Bot", "7")
+MATHIS = Person(id=PersonId("mathis"), name="Mathis", accounts=(Account.parse("Bot:42"),), reach=MATHIS_CHAT)
+MATHILDE = Person(id=PersonId("mathilde"), name="Mathilde", accounts=(Account.parse("Bot:7"),), reach=MATHILDE_CHAT)
 LUCIE = Person(id=PersonId("lucie"), name="Lucie", may_message=("mathis",))
 JULES = Person(id=PersonId("jules"), name="Jules", may_message=())  # may have the agent write to no one else
 ODILE = Person(id=PersonId("odile"), name="Odile")  # no account anywhere: unreachable
@@ -62,7 +61,7 @@ class Home:
 
     def build(self, presence: StaticPresence) -> None:
         self.book = MessageBook(self.journal)
-        self.tools = MessageTools(self.book, self.household)
+        self.tools = MessageTools(self.book, self.household, channels={"Bot": "telegram", "voice": "satellites"})
         self.agent = Agent(
             attachments=Attachments(MemoryBlobStore()),
             models=ModelChoice.single(self.model),
@@ -73,7 +72,7 @@ class Home:
             toolbox=Toolbox(self.journal, providers=[self.tools]),
             context=[self.tools],
         )
-        self.voice, self.telegram = Satellite("voice"), InMemoryChannel("telegram")
+        self.voice, self.telegram = Satellite("voice"), InMemoryChannel("Bot")
         self.courier = Courier(
             self.journal,
             self.agent,
@@ -233,7 +232,12 @@ async def test_a_message_that_cannot_get_through_is_told_to_whoever_asked() -> N
         (LUCIE, {"person": "mathilde", "text": "Coucou"}, "Lucie may not have you write to Mathilde"),
         (JULES, {"person": "mathis", "text": "Coucou"}, "Jules may not have you write to Mathis"),
         (MATHIS, {"person": "Gaston", "text": "Coucou"}, "no one called Gaston"),
-        (MATHIS, {"person": "odile", "text": "Coucou", "channel": "telegram"}, "Odile has no account on telegram"),
+        (MATHIS, {"person": "odile", "text": "Coucou", "channel": "telegram"}, "Odile has no account on any channel"),
+        (
+            MATHIS,
+            {"person": "mathilde", "text": "Coucou", "channel": "signal"},
+            r"no account on signal; their channels: Bot \(telegram\)",
+        ),
         (MATHIS, {"person": "mathis", "text": "Oui", "answers": "nope"}, "no open question nope"),
     ],
 )
@@ -264,7 +268,7 @@ async def test_a_message_to_whom_the_answer_already_reaches_is_not_sent_twice() 
         here = await home.send(MATHIS, MATHIS_CHAT, False, person="mathis", text="Quel modèle ?")  # Nestor's own turn
         web = Address("web", "mathis/1")
         elsewhere = await home.send(MATHIS, web, True, person="mathis", text="Le lien", channel="telegram")
-        group = await home.send(MATHIS, Address("telegram", "-100"), True, person="mathis", text="Le code wifi")
+        group = await home.send(MATHIS, Address("Bot", "-100"), True, person="mathis", text="Le code wifi")
         to_her = await home.send(MATHIS, MATHIS_CHAT, True, person="mathilde", text="Dîner à 20 h.")
         await home.settled(3)
     assert here == {"status": "not sent: this answer already reaches Mathis here, write it in your answer"}

@@ -56,6 +56,7 @@ export function stress(db: Db, now = Date.now()): void {
     channel_accounts: [account],
     reach: account,
     presence: { home: true, room: LONG_ROOM, since: at(3) },
+    location: "home",
     account: null,
   });
   const mathis = db.accounts[0];

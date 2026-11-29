@@ -22,6 +22,15 @@ describe("a person's page", () => {
     );
   });
 
+  it("says on their presence what others are told of where they are", async () => {
+    renderApp("/people/lea/presence");
+    expect(
+      await screen.findByText(/^Out, others are told where Léa is when the home names the place/),
+    ).toBeInTheDocument();
+    renderApp("/people/jules/presence");
+    expect(await screen.findByText("Out, others are only told that Jules is not home.")).toBeInTheDocument();
+  });
+
   it("says so when nobody set a channel that comes first", async () => {
     const odile = db.people.find((p) => p.id === "odile");
     if (!odile) throw new Error("Odile is in the mocks");

@@ -321,15 +321,21 @@ class TestHomeAssistantPresence(PresenceSourceContract):
 
 
 @pytest.mark.parametrize(
-    ("state", "home_value"),
-    [("home", True), ("not_home", False), ("Work", False), ("unknown", None), ("unavailable", None)],
+    ("state", "whereabouts"),
+    [
+        ("home", Whereabouts(home=True)),
+        ("not_home", Whereabouts(home=False)),
+        ("Work", Whereabouts(home=False, place="Work")),  # a zone: the place they are in, by its name
+        ("unknown", Whereabouts()),
+        ("unavailable", Whereabouts()),
+    ],
 )
-async def test_a_person_entity_state_reads_as_home_away_or_unknown(
-    home: FakeHomeAssistant, started: Any, state: str, home_value: bool | None
+async def test_a_person_entity_state_reads_as_home_away_in_a_place_or_unknown(
+    home: FakeHomeAssistant, started: Any, state: str, whereabouts: Whereabouts
 ) -> None:
-    home.state("person.alice", state)
+    home.state("person.alice", state, latitude=43.53, longitude=5.45)
     source = await started(home.source(PresenceMapping(people={ALICE: "person.alice"})))
-    assert source.presence().of(ALICE) == Whereabouts(home=home_value)
+    assert source.presence().of(ALICE) == whereabouts, "never coordinates"
 
 
 async def test_a_person_without_an_entity_in_home_assistant_is_unknown(home: FakeHomeAssistant, started: Any) -> None:
@@ -664,6 +670,10 @@ async def test_the_home_shows_what_home_assistant_exposes_to_assist_by_room_and_
     home.expose("light.relay_2", "off", device_id="relay", area_id="living_room", friendly_name="Garage door")
     home.aliases["media_player.tv"] = [None, "Télé"]
     home.sensor("sensor.washing_machine_energy", "2.1", device_class="energy", device_id="washer")  # not exposed
+    # where people are is the presence's, as they choose: a person and her phone are not devices; a thing's tracker is
+    home.expose("person.alice", "Work", friendly_name="Alice", device_trackers=["device_tracker.alice_phone"])
+    home.expose("device_tracker.alice_phone", "Work", friendly_name="Alice's phone")
+    home.expose("device_tracker.keys", "not_home", friendly_name="Keys")
     raw = {"url": home.url, "token": TOKEN}
     built = plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
     assert isinstance(built, HomeAssistant)
@@ -686,9 +696,10 @@ async def test_the_home_shows_what_home_assistant_exposes_to_assist_by_room_and_
         Device(id="light.relay_2", name="Garage door", kinds=("light",), sensitive=True),  # its relay, set elsewhere
         Device(id="media_player.tv", name="TV", kinds=("media_player",), aliases=("Télé",)),
     )
-    assert overview.devices == (Device(id="lock.front_door", name="Front door", kinds=("lock",), sensitive=True),), (
-        "in no room"
-    )
+    assert overview.devices == (
+        Device(id="lock.front_door", name="Front door", kinds=("lock",), sensitive=True),
+        Device(id="device_tracker.keys", name="Keys", kinds=("device_tracker",)),
+    ), "in no room"
 
     home.expose("light.office", "off", area_id="office", friendly_name="Desk lamp")
     await home.registry_updated("entity_registry_updated")  # then its first state, as Home Assistant does

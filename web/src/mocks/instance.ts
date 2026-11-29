@@ -81,6 +81,7 @@ export function document(): ConfigDocument {
         name: "Léa",
         accounts: ["telegram:@lea_martin", "signal:+33655504102"],
         reach: "telegram:@lea_martin",
+        location: "place",
       },
       {
         id: "jules",
@@ -328,12 +329,13 @@ export function entries(doc: ConfigDocument, key: string): Record<string, unknow
 /** The people of the file: who they are, the accounts channels know them by, where they are written to first. */
 export function household(
   doc: ConfigDocument,
-): { id: string; name: string; accounts: string[]; reach: string | null }[] {
+): { id: string; name: string; accounts: string[]; reach: string | null; location: "home" | "place" }[] {
   return entries(doc, "household").map((p) => ({
     id: String(p.id),
     name: String(p.name),
     accounts: Array.isArray(p.accounts) ? p.accounts.map(String) : [],
     reach: typeof p.reach === "string" ? p.reach : null,
+    location: p.location === "place" ? "place" : "home",
   }));
 }
 

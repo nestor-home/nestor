@@ -3,9 +3,9 @@ layer, never a state; who is home, only for someone of the household; bounded; a
 
 from nestor.core import PersonId
 from nestor.modules.channels import Address
-from nestor.modules.conversation import Layer, MentionKind, Mentions, TurnContext
+from nestor.modules.conversation import Layer, MentionKind, Mentions, Sections, TurnContext
 from nestor.modules.home import Device, Granularity, HomeContext, HomeMentions, Room
-from nestor.modules.household import Account, Household, Person
+from nestor.modules.household import Account, Household, Location, Person
 from nestor.modules.identity import Identified, Speaker
 from nestor.testing.home import StaticHome, StaticPresence
 
@@ -50,7 +50,8 @@ async def test_the_map_names_each_room_what_is_in_it_and_nestors_satellites_with
         "- Chambre: nothing shown",
         "- No room: Shopping list (todo)",
     ], "a satellite in a room the home does not know is left out"
-    assert sections[Layer.TURN] == "Who is home now:\n- Mathis: home, in Salon\n- Mathilde: away"
+    assert sections[Layer.TURN].splitlines()[1:] == ["- Mathis: home, in Salon", "- Mathilde: away"]
+    assert "never look a person or their phone up" in sections[Layer.TURN]
 
 
 async def test_who_is_home_is_told_only_to_someone_of_the_household_and_nothing_when_the_home_is_gone() -> None:
@@ -63,6 +64,20 @@ async def test_who_is_home_is_told_only_to_someone_of_the_household_and_nothing_
 
     assert Layer.HOUSEHOLD in stranger and Layer.TURN not in stranger and Layer.TURN not in named
     assert gone == {}
+
+
+async def test_where_someone_out_is_says_their_place_only_to_themselves_or_when_they_share_it() -> None:
+    presence = StaticPresence().set("mathis", home=False, place="Bureau").set("mathilde", home=False, place="Aix")
+    sharing = Household([MATHIS, Person(id=PersonId("mathilde"), name="Mathilde", location=Location.PLACE)])
+
+    def told(sections: Sections) -> list[str]:
+        return sections[Layer.TURN].splitlines()[1:]
+
+    private = await HomeContext(home(presence), HOUSEHOLD).context(turn(Speaker.account(MATHIS.id)))
+    shared = await HomeContext(home(presence), sharing).context(turn(Speaker.account(MATHIS.id)))
+
+    assert told(private) == ["- Mathis: away, at Bureau", "- Mathilde: away"], "his own place, not hers"
+    assert told(shared) == ["- Mathis: away, at Bureau", "- Mathilde: away, at Aix"]
 
 
 async def test_a_map_too_long_drops_the_parts_then_says_what_it_left_out() -> None:

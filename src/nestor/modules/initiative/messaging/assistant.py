@@ -22,15 +22,19 @@ HOW_TO_MESSAGE = (
     'dinner", "send me the news on Telegram"), call message_person: it reaches them where they are (aloud in '
     "their room, or in writing), unless a channel or writing is asked for. Set expects_reply for a question: their "
     "answer comes back to you, and you pass it on with message_person to whoever asked, with answers set to the "
-    "question's id. Confirm briefly once it is sent; you will hear if it could not get through."
+    "question's id, in their own words: quote what they said, tone included, rather than tidying it up. Confirm "
+    "briefly once it is sent; you will hear if it could not get through."
 )
 
 
 class MessageTools(ToolProvider, ContextProvider, MentionSource):
+    """`channels`: the kind of each channel by its name (`Bot Mathis` is a `telegram`), so that a channel can be asked
+    for either way."""
+
     name = "message-tools"
 
-    def __init__(self, book: MessageBook, household: Household) -> None:
-        self.book, self.household = book, household
+    def __init__(self, book: MessageBook, household: Household, *, channels: Mapping[str, str]) -> None:
+        self.book, self.household, self.channels = book, household, dict(channels)
 
     def tools(self) -> Sequence[Tool]:
         people = [p.id for p in self.household.people]
@@ -41,7 +45,10 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
                 "text": {"type": "string", "description": "what to tell them, as you would tell it to them"},
                 "expects_reply": {"type": "boolean", "description": "a question whose answer you will pass on"},
                 "in_writing": {"type": "boolean", "description": "write it rather than say it"},
-                "channel": {"type": "string", "description": "the channel asked for, e.g. telegram"},
+                "channel": {
+                    "type": "string",
+                    "description": "the channel asked for, by its name or its kind (telegram)",
+                },
                 "answers": {"type": "string", "description": "the id of the question this message answers"},
             },
             "required": ["person", "text"],
@@ -81,9 +88,7 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
             raise ToolFailed(f"{sender.name} may not have you write to {to.name}")
         if sender is None and arguments.get("expects_reply") is True:
             raise ToolFailed("ask who is asking first: the answer must go back to someone")
-        channel = str(arguments["channel"]) if arguments.get("channel") else None
-        if channel and to.address_on(channel) is None:
-            raise ToolFailed(f"{to.name} has no account on {channel}")
+        channel = self._channel(to, str(arguments["channel"])) if arguments.get("channel") else None
         answers = str(arguments["answers"]) if arguments.get("answers") else None
         if answers and not any(q.message_id == answers for q in self.book.open_questions()):
             raise ToolFailed(f"no open question {answers}")
@@ -101,6 +106,23 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
             exchange=context.exchange,
         )
         return {"message_id": message.message_id, "status": "sending"}
+
+    def _channel(self, to: Person, wanted: str) -> str:
+        """The channel asked for among those `to` has an account on, by its name or, when it is the only one of its
+        kind there, by its kind."""
+        theirs = sorted({a.channel for a in to.accounts})
+        if not theirs:
+            raise ToolFailed(f"{to.name} has no account on any channel: leave channel out")
+        wanted, key = wanted.strip(), wanted.strip().casefold()
+        named = [c for c in theirs if c.casefold() == key] or [
+            c for c in theirs if self.channels.get(c, "").casefold() == key
+        ]
+        if len(named) == 1:
+            return named[0]
+        listed = ", ".join(f"{c} ({self.channels[c]})" if c in self.channels else c for c in theirs)
+        if named:
+            raise ToolFailed(f"{to.name} has several {wanted} accounts: name one of {listed}")
+        raise ToolFailed(f"{to.name} has no account on {wanted}; their channels: {listed}")
 
     def _person(self, wanted: str) -> Person:
         found = next(
