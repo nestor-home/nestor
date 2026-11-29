@@ -332,7 +332,7 @@ class Nestor:
         )
         alert_tools = AlertTools(self.alert_book)
         self.message_book = MessageBook(self.journal)
-        kinds = {c.channel_id: entry.plugin for c, entry in zip(self.channels, config.channels, strict=True)}
+        kinds = {p.name: p.id for p in self.plugged if p.family is Family.CHANNEL}  # `Bot Mathis` is a `telegram`
         message_tools = MessageTools(self.message_book, self.household, channels=kinds)
         self.connector_tools = connector_tools = [ConnectorTools(self.connections)] if self.connections else []
         self.confirmations = Confirmations(self.journal, self.household, self.message_book)

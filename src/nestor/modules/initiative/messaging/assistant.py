@@ -2,7 +2,6 @@
 questions still waiting for an answer, on both sides."""
 
 from collections.abc import Iterable, Mapping, Sequence
-from types import MappingProxyType
 
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
@@ -35,7 +34,7 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
     name = "message-tools"
 
     def __init__(self, book: MessageBook, household: Household, *, channels: Mapping[str, str]) -> None:
-        self.book, self.household, self.channels = book, household, MappingProxyType(dict(channels))
+        self.book, self.household, self.channels = book, household, dict(channels)
 
     def tools(self) -> Sequence[Tool]:
         people = [p.id for p in self.household.people]

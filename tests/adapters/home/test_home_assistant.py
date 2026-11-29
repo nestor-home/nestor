@@ -670,6 +670,8 @@ async def test_the_home_shows_what_home_assistant_exposes_to_assist_by_room_and_
     home.expose("light.relay_2", "off", device_id="relay", area_id="living_room", friendly_name="Garage door")
     home.aliases["media_player.tv"] = [None, "Télé"]
     home.sensor("sensor.washing_machine_energy", "2.1", device_class="energy", device_id="washer")  # not exposed
+    home.expose("person.alice", "Work", friendly_name="Alice")  # where people are is the presence's, as they choose
+    home.expose("device_tracker.alice_phone", "Work", friendly_name="Alice's phone")
     raw = {"url": home.url, "token": TOKEN}
     built = plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
     assert isinstance(built, HomeAssistant)
