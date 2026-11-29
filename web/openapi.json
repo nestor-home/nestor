@@ -17739,6 +17739,15 @@
         ],
         "title": "LocaleIn"
       },
+      "Location": {
+        "type": "string",
+        "enum": [
+          "home",
+          "place"
+        ],
+        "title": "Location",
+        "description": "What the agent tells others of where someone is when they are out. Never coordinates: the agent reads none."
+      },
       "LoginIn": {
         "properties": {
           "login": {
@@ -18636,6 +18645,9 @@
               }
             ]
           },
+          "location": {
+            "$ref": "#/components/schemas/Location"
+          },
           "connections": {
             "items": {
               "$ref": "#/components/schemas/ConnectionOut"
@@ -18661,6 +18673,7 @@
           "channel_accounts",
           "reach",
           "presence",
+          "location",
           "connections",
           "account"
         ],

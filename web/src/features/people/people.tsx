@@ -256,11 +256,16 @@ export function PersonConnections({ person: p }: { person: Person }) {
 export function PersonPresence({ person: p }: { person: Person }) {
   const t = useT();
   return (
-    <ActivityList
-      filters={{ person: p.id, kinds: ["presence"] }}
-      search={{ person: p.id, kinds: ["presence"] }}
-      limit={20}
-      empty={t("people-presence-empty")}
-    />
+    <div className="grid gap-4">
+      <p className="max-w-2xl text-body text-ink-muted">
+        {t("people-location-told", { name: p.name, location: p.location })}
+      </p>
+      <ActivityList
+        filters={{ person: p.id, kinds: ["presence"] }}
+        search={{ person: p.id, kinds: ["presence"] }}
+        limit={20}
+        empty={t("people-presence-empty")}
+      />
+    </div>
   );
 }

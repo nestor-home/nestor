@@ -34,6 +34,10 @@ people-connections-hint = Ses comptes connectés (mail, agenda) donnent des outi
 people-open-catalogue = Ouvrir le catalogue
 people-connections-empty = Aucun compte connecté pour { $name }.
 people-presence-empty = Aucun changement de présence connu.
+people-location-told = { $location ->
+    [place] Dehors, les autres savent où est { $name } quand la maison nomme le lieu (une zone comme Travail), jamais plus.
+   *[home] Dehors, les autres savent seulement que { $name } n'est pas à la maison.
+}
 people-reach-title = Comment { $assistant } lui parle
 people-reach-first = en premier
 people-open-account = Ouvrir le compte { $login }

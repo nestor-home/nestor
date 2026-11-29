@@ -234,7 +234,17 @@ class Installation:
                     device_class=(entry.device_class or entry.original_device_class if entry else None) or device_class,
                 )
             )
-        return lay_out(shown, self._owners, (area.area_id for area in self._area_list), self._covers)
+        areas = (area.area_id for area in self._area_list)
+        return lay_out(shown, self._owners, areas, self._covers, self._whereabouts_entities())
+
+    def _whereabouts_entities(self) -> frozenset[str]:
+        """What tells where someone is: `person` entities, the trackers each lists, and those the household maps."""
+        people = {e for e in (*self._states, *self._exposed) if e.startswith("person.")}
+        trackers = {
+            str(t) for e in people if (s := self._states.get(e)) for t in s.attributes.get("device_trackers") or ()
+        }
+        mapped = {*self._mapping.people.values(), *self._mapping.rooms.values()}
+        return frozenset(people | trackers | mapped)
 
     def residents(self) -> tuple[Resident, ...]:
         """The `person` entities, by their name in Home Assistant."""

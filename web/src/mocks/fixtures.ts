@@ -111,6 +111,7 @@ export function people(doc: ConfigDocument): MockPerson[] {
     name: p.name,
     channel_accounts: p.accounts,
     reach: p.reach,
+    location: p.location,
     ...(SEEN[p.id] ?? { presence: { home: null, room: null, since: null }, account: null }),
   }));
 }

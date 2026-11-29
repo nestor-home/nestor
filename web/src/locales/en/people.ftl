@@ -33,6 +33,10 @@ people-connections-hint = Their connected accounts (mail, calendar) give the ass
 people-open-catalogue = Open the catalogue
 people-connections-empty = No connected account for { $name }.
 people-presence-empty = No known presence change.
+people-location-told = { $location ->
+    [place] Out, others are told where { $name } is when the home names the place (a zone such as Work), never more.
+   *[home] Out, others are only told that { $name } is not home.
+}
 people-reach-title = How { $assistant } reaches them
 people-reach-first = first
 people-open-account = Open the account { $login }

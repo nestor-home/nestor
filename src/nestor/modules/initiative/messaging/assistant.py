@@ -113,9 +113,9 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
         theirs = sorted({a.channel for a in to.accounts})
         if not theirs:
             raise ToolFailed(f"{to.name} has no account on any channel: leave channel out")
-        wanted = wanted.strip().casefold()
-        named = [c for c in theirs if c.casefold() == wanted] or [
-            c for c in theirs if self.channels.get(c, "").casefold() == wanted
+        wanted, key = wanted.strip(), wanted.strip().casefold()
+        named = [c for c in theirs if c.casefold() == key] or [
+            c for c in theirs if self.channels.get(c, "").casefold() == key
         ]
         if len(named) == 1:
             return named[0]
