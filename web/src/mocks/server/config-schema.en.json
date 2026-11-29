@@ -125,6 +125,17 @@
       "type": "object"
     },
     "household": {
+      "$defs": {
+        "Location": {
+          "description": "What the agent tells others of where someone is when they are out. Never coordinates: the agent reads none.",
+          "enum": [
+            "home",
+            "place"
+          ],
+          "title": "Location",
+          "type": "string"
+        }
+      },
       "additionalProperties": false,
       "properties": {
         "id": {
@@ -253,6 +264,28 @@
             "variants": null,
             "title": "May send a message to",
             "help": "Through the assistant, to others: person identifiers, or * for everyone. Anyone may write to themselves."
+          }
+        },
+        "location": {
+          "$ref": "#/$defs/Location",
+          "default": "home",
+          "x-nestor": {
+            "field": "location",
+            "title_id": "config-household-location",
+            "help_id": "config-household-location-help",
+            "fallback_title_id": "config-field-location",
+            "secret": false,
+            "secret_values": false,
+            "advanced": false,
+            "group": "household",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Where others are told they are",
+            "help": "When out: only whether they are home, or also the place the home system names (a zone such as Work). Never coordinates."
           }
         }
       },

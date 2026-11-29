@@ -321,15 +321,21 @@ class TestHomeAssistantPresence(PresenceSourceContract):
 
 
 @pytest.mark.parametrize(
-    ("state", "home_value"),
-    [("home", True), ("not_home", False), ("Work", False), ("unknown", None), ("unavailable", None)],
+    ("state", "whereabouts"),
+    [
+        ("home", Whereabouts(home=True)),
+        ("not_home", Whereabouts(home=False)),
+        ("Work", Whereabouts(home=False, place="Work")),  # a zone: the place they are in, by its name
+        ("unknown", Whereabouts()),
+        ("unavailable", Whereabouts()),
+    ],
 )
-async def test_a_person_entity_state_reads_as_home_away_or_unknown(
-    home: FakeHomeAssistant, started: Any, state: str, home_value: bool | None
+async def test_a_person_entity_state_reads_as_home_away_in_a_place_or_unknown(
+    home: FakeHomeAssistant, started: Any, state: str, whereabouts: Whereabouts
 ) -> None:
-    home.state("person.alice", state)
+    home.state("person.alice", state, latitude=43.53, longitude=5.45)
     source = await started(home.source(PresenceMapping(people={ALICE: "person.alice"})))
-    assert source.presence().of(ALICE) == Whereabouts(home=home_value)
+    assert source.presence().of(ALICE) == whereabouts, "never coordinates"
 
 
 async def test_a_person_without_an_entity_in_home_assistant_is_unknown(home: FakeHomeAssistant, started: Any) -> None:

@@ -1,6 +1,6 @@
 """Presence values: what is known about each person, and how finely."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -26,6 +26,7 @@ class Whereabouts:
 
     home: bool | None = None
     room: str | None = None  # area id, only from a PERSON_ROOM source
+    place: str | None = None  # out, the named place the home system puts them in (a zone: "Work"), when it does
     # when these whereabouts started, when the source knows; not part of what they are (equality ignores it)
     since: datetime | None = field(default=None, compare=False)
 
@@ -53,18 +54,19 @@ class Presence:
             return self.occupied_rooms
         return None
 
-    def told(self, rooms: Iterable["Room"]) -> dict[PersonId, str]:
-        """Where each person is, as a model is told: `unknown`, `away`, `home`, or `home, in <room>` by its name."""
+    def told(self, rooms: Iterable["Room"], places: Container[PersonId] = ()) -> dict[PersonId, str]:
+        """Where each person is, as a model is told: `unknown`, `away`, `away, at <place>` for those whose named place
+        may be told (`places`), `home`, or `home, in <room>` by its name."""
         names = {room.id: room.name for room in rooms}
 
-        def said(where: Whereabouts) -> str:
+        def said(person: PersonId, where: Whereabouts) -> str:
             if where.home is None:
                 return "unknown"
             if not where.home:
-                return "away"
+                return f"away, at {where.place}" if where.place and person in places else "away"
             return f"home, in {names[where.room]}" if where.room in names else "home"
 
-        return {person: said(where) for person, where in self.people.items()}
+        return {person: said(person, where) for person, where in self.people.items()}
 
     def people_in(self, room: str) -> tuple[PersonId, ...]:
         """Who is known to be in this room: only a PERSON_ROOM source places people."""

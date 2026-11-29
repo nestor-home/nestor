@@ -12,8 +12,9 @@ def register(mcp: MCPServer, access: TaskAccess) -> None:
 
     @mcp.tool(description="Who is home now, and the occupied rooms, as the home system sees it.")
     async def home_state(task: str, ctx: Context) -> dict[str, object]:
-        await access.task(ctx, task, "home_state")
+        found = await access.task(ctx, task, "home_state")
         presence, rooms = source.presence(), nestor.home.overview().rooms if nestor.home else ()
-        people = {nestor.household.person(person).name: said for person, said in presence.told(rooms).items()}
+        told = presence.told(rooms, nestor.household.places_told(found.owner))
+        people = {nestor.household.person(person).name: said for person, said in told.items()}
         occupied = sorted(next((r.name for r in rooms if r.id == room), room) for room in presence.occupied_rooms)
         return {"people": people, "occupied_rooms": occupied}

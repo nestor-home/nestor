@@ -4,7 +4,7 @@ from collections.abc import Iterable
 
 from nestor.core import ContractError, PersonId
 from nestor.modules.channels import Sender
-from nestor.modules.household.types import Account, Person
+from nestor.modules.household.types import Account, Location, Person
 
 
 class SharedAccount(ContractError):
@@ -40,6 +40,11 @@ class Household:
         """The person's name, or `default` for nobody known."""
         found = self._people.get(person_id) if person_id is not None else None
         return found.name if found else default
+
+    def places_told(self, to: PersonId | None) -> frozenset[PersonId]:
+        """Whose named place `to` may be told: their own, and that of everyone who shares it."""
+        sharing = {p.id for p in self._people.values() if p.location is Location.PLACE}
+        return frozenset(sharing | ({to} if to is not None else set()))
 
     def identify(self, channel: str, sender: Sender) -> Person | None:
         """The person behind a sender: the one the channel signed in and names, else the owner of the account;

@@ -22,7 +22,7 @@ from nestor.core import ModelType, NestorError, PersonId, Unit
 from nestor.modules.channels import Address
 from nestor.modules.cognition.tools.results import RESULT_CHARS
 from nestor.modules.conversation import AgentSettings
-from nestor.modules.household import Account, Person
+from nestor.modules.household import Account, Location, Person
 from nestor.modules.identity import VoiceSettings
 from nestor.modules.initiative import QuietHours
 from nestor.modules.memory.recall import RecallSettings, Strategy
@@ -113,6 +113,7 @@ class PersonConfig(Section):
     may_message: tuple[str, ...] = (
         "*",
     )  # whom else they may have the agent write to: person ids, or "*" (themselves always)
+    location: Location = Location.HOME  # what others are told of where they are when out
 
     @field_validator("accounts")
     @classmethod
@@ -128,6 +129,7 @@ class PersonConfig(Section):
             accounts=tuple(Account.parse(a) for a in self.accounts),
             reach=Address.parse(self.reach) if self.reach else None,
             may_message=self.may_message,
+            location=self.location,
         )
 
 
