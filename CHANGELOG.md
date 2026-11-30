@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.19.0](https://github.com/nestor-home/nestor/compare/v0.18.0...v0.19.0) (2026-11-30)
+
+
+### Features
+
+* where someone is is told as they choose, message_person takes a channel by name or kind ([#266](https://github.com/nestor-home/nestor/issues/266)) ([0c5b5f7](https://github.com/nestor-home/nestor/commit/0c5b5f714780564bc87b61dad79686250d7e64d9))
+
+
+### Bug Fixes
+
+* **deps:** update dependency lucide-react to v1.82.0 ([#261](https://github.com/nestor-home/nestor/issues/261)) ([e57bba2](https://github.com/nestor-home/nestor/commit/e57bba2adb28260b8af64e39dc6d418b99fad73e))
+* **deps:** update dependency lucide-react to v1.83.0 ([#265](https://github.com/nestor-home/nestor/issues/265)) ([087f5a2](https://github.com/nestor-home/nestor/commit/087f5a270b855e765076b4d4765ca6b88211d453))
+* **deps:** update dependency simple-icons to v16.39.0 ([#269](https://github.com/nestor-home/nestor/issues/269)) ([c837ac5](https://github.com/nestor-home/nestor/commit/c837ac5268b5aae923ca0e6263adde3ee26d53a0))
+* **deps:** update tiptap monorepo to v3.35.1 ([#263](https://github.com/nestor-home/nestor/issues/263)) ([c009c52](https://github.com/nestor-home/nestor/commit/c009c520a8e44b775f4c4b73fbc4a468f340c62c))
+
 ## [0.18.0](https://github.com/nestor-home/nestor/compare/v0.17.0...v0.18.0) (2026-11-27)
 
 
