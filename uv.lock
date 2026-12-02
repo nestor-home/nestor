@@ -191,7 +191,7 @@ wheels = [
 
 [[package]]
 name = "aiortc"
-version = "1.17.0"
+version = "1.17.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aioice" },
@@ -202,9 +202,9 @@ dependencies = [
     { name = "pylibsrtp" },
     { name = "pyopenssl" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/04/f0/7ea7fd109ddb1fd347c071ebb1e626f92adf24999231b5d8019ea3bccea8/aiortc-1.17.0.tar.gz", hash = "sha256:69c14be1699839b36ab8d8910b155cd95882f31e94b52edfb293cd827164df54", size = 1235508, upload-time = "2026-11-25T17:19:30.555Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1f/2c/f90022600a7007d01ce29987b976861a7c237441878dea2269b28876a43e/aiortc-1.17.1.tar.gz", hash = "sha256:1dd53ab310aff7e989b11abd63a00f4cf930435a9c7d98823c6dd6e91ae673e0", size = 1237649, upload-time = "2026-12-02T15:58:16.088Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4e/e8/023c8d0258ab3e59150c356050bd570b36874433b129405136c04e512840/aiortc-1.17.0-py3-none-any.whl", hash = "sha256:b9c24008d90313de290a9876e11940f5c44bb29ae9cd256b32afa88f149bdb5a", size = 110993, upload-time = "2026-11-25T17:19:29.057Z" },
+    { url = "https://files.pythonhosted.org/packages/5b/f5/917e27f1183d3d78fa9b757e0da1f0617006afe90784fc494756dc900745/aiortc-1.17.1-py3-none-any.whl", hash = "sha256:8c946b360a63e5eaba0143fa5376391e8ebc8022dc52d88ca7e597057a4a9aad", size = 111697, upload-time = "2026-12-02T15:58:14.539Z" },
 ]
 
 [[package]]
@@ -1303,7 +1303,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aioimaplib", specifier = ">=2.0.3" },
-    { name = "aiortc", marker = "extra == 'media'", specifier = "==1.17.0" },
+    { name = "aiortc", marker = "extra == 'media'", specifier = "==1.17.1" },
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "fastapi", specifier = ">=0.162.0" },
     { name = "fluent-runtime", specifier = ">=0.4.0" },
