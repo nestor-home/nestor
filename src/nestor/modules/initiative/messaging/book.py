@@ -1,5 +1,4 @@
-"""The messages the agent was asked to pass on, rebuilt from the journal: which wait to be delivered,
-which questions are still open."""
+"""The messages the agent was asked to pass on, rebuilt from the journal: which wait to be delivered."""
 
 from nestor.core import Component, PersonId, new_id
 from nestor.modules.channels import Address, Exchange
@@ -20,7 +19,6 @@ class MessageBook(Component):
         self.journal = journal
         self._messages: dict[str, MessageRequested] = {}
         self._settled: set[str] = set()  # delivered, or given up on
-        self._answered: set[str] = set()
 
     async def start(self) -> None:
         for event in await self.journal.history(MessageRequested, MessageDelivered, MessageUndelivered):
@@ -35,8 +33,6 @@ class MessageBook(Component):
         origin: Address | None = None,
         in_writing: bool = False,
         channel: str | None = None,
-        expects_reply: bool = False,
-        answers: str | None = None,
         exchange: Exchange | None = None,
     ) -> MessageRequested:
         event = MessageRequested(
@@ -49,8 +45,6 @@ class MessageBook(Component):
             origin=origin,
             in_writing=in_writing,
             channel=channel,
-            expects_reply=expects_reply,
-            answers=answers,
             exchange=exchange,
         )
         await self._publish(event)
@@ -71,14 +65,6 @@ class MessageBook(Component):
         """Asked for but neither delivered nor given up on (a restart in between), oldest first."""
         return tuple(m for m in self._messages.values() if m.message_id not in self._settled)
 
-    def open_questions(self) -> tuple[MessageRequested, ...]:
-        """Questions passed on and not answered yet, oldest first."""
-        return tuple(
-            m
-            for m in self._messages.values()
-            if m.expects_reply and m.message_id in self._settled and m.message_id not in self._answered
-        )
-
     async def _publish(self, event: MessageRequested | MessageDelivered | MessageUndelivered) -> None:
         await self.journal.publish(event)
         self._take(event)
@@ -86,10 +72,5 @@ class MessageBook(Component):
     def _take(self, event: object) -> None:
         if isinstance(event, MessageRequested):
             self._messages[event.message_id] = event
-            if event.answers:
-                self._answered.add(event.answers)
-        elif isinstance(event, MessageDelivered):
+        elif isinstance(event, MessageDelivered | MessageUndelivered):
             self._settled.add(event.message_id)
-        elif isinstance(event, MessageUndelivered):
-            self._settled.add(event.message_id)
-            self._answered.add(event.message_id)  # a question that never left cannot be answered

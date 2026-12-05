@@ -71,11 +71,13 @@ class Notification:
     asked to pass on, a confirmation to ask for, where saying nothing is a failure.
 
     `thread` is what it continues: an alert that rings again and the tasks started from its turns share one, so that
-    what was told in it is read back before the next one is answered, and only what is new is told."""
+    what was told in it is read back before the next one is answered, and only what is new is told. `acts`: its turn
+    may call tools; a message passed on from someone is only told, whoever decided acts in their own conversation."""
 
     text: str
     about: About
     must_tell: bool = False
+    acts: bool = True
     files: tuple[FileRef, ...] = ()  # what a tool made, to go with the answer
     thread: str | None = None
     seen: tuple[FileRef, ...] = ()  # pictures a tool took, for the model to look at

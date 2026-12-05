@@ -1,5 +1,5 @@
-"""What waits on the household, as the admin shows it: messages and questions on their way, and sensitive actions
-waiting for their person, each visible to whom it concerns."""
+"""What waits on the household, as the admin shows it: messages on their way, and sensitive actions waiting for their
+person, each visible to whom it concerns."""
 
 from pathlib import Path
 
@@ -12,27 +12,25 @@ from nestor.modules.identity import Identified, Speaker
 
 from ....harness import Harness
 
-TELEGRAM = Address("telegram", "42")
 SALON = Address("speaker", "salon")
 MATHIS, MATHILDE = PersonId("mathis"), PersonId("mathilde")
 
 
-async def test_open_questions_show_to_whom_they_concern(tmp_path: Path) -> None:
+async def test_messages_on_their_way_show_to_whom_they_concern(tmp_path: Path) -> None:
     async with Harness(tmp_path) as admin:
         book = admin.nestor.message_book
-        await admin.nestor.messenger.close()  # the test delivers it: Mathilde has no channel here
-        question = await book.request(MATHILDE, "Tu rentres à quelle heure ?", requested_by=MATHIS, expects_reply=True)
-        await book.delivered(question.message_id, TELEGRAM)
+        await admin.nestor.messenger.close()  # nothing delivers it: it stays on its way
+        message = await book.request(MATHILDE, "Tu rentres à quelle heure ?", requested_by=MATHIS)
         for login in ("mathilde", "lucie"):
             await admin.account(login, Role.MEMBER, login)
         seen = {
-            login: [m["id"] for m in (await (await admin.api(login)).get("/api/v1/messages")).json()["questions"]]
+            login: [m["id"] for m in (await (await admin.api(login)).get("/api/v1/messages")).json()["pending"]]
             for login in ("mathis", "mathilde", "lucie")
         }
-        asked = (await (await admin.api()).get("/api/v1/messages")).json()["questions"][0]
+        (waiting,) = (await (await admin.api()).get("/api/v1/messages")).json()["pending"]
 
-    assert seen == {"mathis": [question.message_id], "mathilde": [question.message_id], "lucie": []}
-    assert (asked["to"]["id"], asked["requested_by"]["id"], asked["expects_reply"]) == ("mathilde", "mathis", True)
+    assert seen == {"mathis": [message.message_id], "mathilde": [message.message_id], "lucie": []}
+    assert (waiting["to"]["id"], waiting["requested_by"]["id"]) == ("mathilde", "mathis")
 
 
 async def test_a_sensitive_action_waits_for_its_person_who_alone_answers_it_here(tmp_path: Path) -> None:

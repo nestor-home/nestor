@@ -17,7 +17,6 @@ act-archived-hide = Hide archived
 act-archived-title = Archived
 act-archived-empty = Nothing archived.
 act-awaits-approval = Waits for your approval
-act-awaits-reply = Question asked, no reply yet
 act-on-its-way = Message on its way
 act-kind-task = Task
 act-kind-alert = Alert

@@ -196,7 +196,7 @@ class Confirmations(InWriting, ToolProvider, ContextProvider):
             self.courier.deliver(
                 person,
                 Notification(
-                    f"{person.name} asked aloud, in {context.address.conversation}, for {call.name} "
+                    f"{person.name} asked, {_where(context)}, for {call.name} "
                     f"{json.dumps(request.arguments, ensure_ascii=False)} ({about}). It is sensitive: ask "
                     f"{person.name} to confirm or refuse it here, saying exactly what will happen. Without an answer "
                     f"within {minutes} minutes, nothing happens. Its id is {request.confirmation_id}.",
@@ -273,3 +273,12 @@ class Confirmations(InWriting, ToolProvider, ContextProvider):
         task = asyncio.create_task(work)
         self._sending.add(task)
         task.add_done_callback(self._sending.discard)
+
+
+def _where(context: ToolContext) -> str:
+    """Where a call waiting in writing was asked: aloud in a room, or in a turn nobody took part in (an alert)."""
+    if context.speaker.by is Identified.ACCOUNT:
+        return f"in {context.address.conversation}"
+    if context.exchange is not None and context.asked:
+        return f"aloud, in {context.address.conversation}"
+    return "through something Nestor followed up by itself (an alert, a task)"

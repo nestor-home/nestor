@@ -1,5 +1,5 @@
-"""Messages passed on: those not delivered yet and the questions waiting for an answer, each visible to whoever
-it concerns (`messages.read.own`: the account's person sent or receives it; `messages.read.all`: every one)."""
+"""Messages passed on and not delivered yet, each visible to whoever it concerns (`messages.read.own`: the
+account's person sent or receives it; `messages.read.all`: every one)."""
 
 from typing import Annotated
 
@@ -18,16 +18,11 @@ Reader = Annotated[Caller, Depends(allowed(Scope.MESSAGES_READ_ALL, Scope.MESSAG
 
 @router.get("/messages")
 async def list_messages(request: Request, caller: Reader) -> MessagesOut:
-    """Each list oldest first, as the book keeps them."""
+    """Oldest first, as the book keeps them."""
     nestor = state(request).nestor
     book, people = nestor.message_book, People(nestor.household)
     return MessagesOut(
         pending=[
             PassedMessageOut.of(m, people) for m in book.pending() if reaches_message_of(caller, m.to, m.requested_by)
-        ],
-        questions=[
-            PassedMessageOut.of(m, people)
-            for m in book.open_questions()
-            if reaches_message_of(caller, m.to, m.requested_by)
         ],
     )

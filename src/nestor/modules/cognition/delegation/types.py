@@ -110,13 +110,6 @@ class Assignment:
         return "\n\n".join(parts)
 
 
-class Notify(StrEnum):
-    """Where the person wants what a turn comes back with."""
-
-    AUTO = "auto"  # in the conversation if they are still in it, else where they can be reached
-    MESSAGE = "message"  # in writing, wherever they are ("écris-moi quand c'est fini")
-
-
 @dataclass(frozen=True, slots=True)
 class Outcome:
     """How a turn ended: its report, the question it asks its owner, or why it failed. `files` are what the executor

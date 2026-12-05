@@ -8616,7 +8616,7 @@
           "messages"
         ],
         "summary": "List Messages",
-        "description": "Each list oldest first, as the book keeps them.",
+        "description": "Oldest first, as the book keeps them.",
         "operationId": "listMessages",
         "responses": {
           "200": {
@@ -18240,19 +18240,11 @@
             },
             "type": "array",
             "title": "Pending"
-          },
-          "questions": {
-            "items": {
-              "$ref": "#/components/schemas/PassedMessageOut"
-            },
-            "type": "array",
-            "title": "Questions"
           }
         },
         "type": "object",
         "required": [
-          "pending",
-          "questions"
+          "pending"
         ],
         "title": "MessagesOut"
       },
@@ -18478,10 +18470,6 @@
               }
             ]
           },
-          "expects_reply": {
-            "type": "boolean",
-            "title": "Expects Reply"
-          },
           "channel": {
             "anyOf": [
               {
@@ -18505,7 +18493,6 @@
           "to",
           "text",
           "requested_by",
-          "expects_reply",
           "channel",
           "at"
         ],

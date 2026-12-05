@@ -99,11 +99,7 @@ journal-delivery-considered = { $known ->
 } : { journal-subject }
 journal-delivered = Message transmis : { journal-subject }
 journal-delivery-withheld = Rien à dire : { journal-subject }
-journal-message-requested = { $kind ->
-    [question] Question de { $by } pour { $to }
-    [answer] Réponse de { $by } pour { $to }
-   *[other] Message de { $by } pour { $to }
-}
+journal-message-requested = Message de { $by } pour { $to }
 journal-message-delivered = Message { $id } remis
 journal-message-undelivered = Message { $id } non remis
 journal-delivery-failed = Message non transmis : { journal-subject }

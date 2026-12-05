@@ -42,7 +42,10 @@ class Messenger(Component):
         sent = await self.courier.deliver(
             person,
             Notification(
-                self._instruction(message, person, sender), About(Source.MESSAGE, message.message_id), must_tell=True
+                self._instruction(message, person, sender),
+                About(Source.MESSAGE, message.message_id),
+                must_tell=True,
+                acts=False,  # told only: whoever decided acts in their own conversation
             ),
             # the conversation it was asked in is a way back only to whoever asked: never someone else's
             origin=message.origin if sender is not None and sender.id == person.id else None,
@@ -66,21 +69,17 @@ class Messenger(Component):
             )
 
     def _instruction(self, message: MessageRequested, person: Person, sender: Person | None) -> str:
-        question = self.book.get(message.answers) if message.answers else None
-        if question is not None:
-            asked = self.household.person(question.to).name
-            lines = [f"{asked} answered the question you passed on for {person.name} ({question.text}): {message.text}"]
-        elif sender is not None and sender.id != person.id:
-            lines = [f"{sender.name} asked you to pass this on to {person.name}: {message.text}"]
-        elif sender is None and message.origin is not None:  # someone at home nobody knows, on a shared device
+        """What to tell, from whom; passed on for someone else, what they say back about it goes back to them."""
+        if sender is not None and sender.id != person.id:
+            return (
+                f"{sender.name} asked you to pass this on to {person.name}: {message.text}\n"
+                f"Tell it, nothing else. What {person.name} says back about it, you pass on to {sender.name} with "
+                "message_person."
+            )
+        if sender is None and message.origin is not None:  # someone at home nobody knows, on a shared device
             place = message.origin.conversation
-            lines = [f"Someone at home, in {place}, asked you to pass this on to {person.name}: {message.text}"]
-        else:
-            lines = [f"What to tell {person.name}: {message.text}"]
-        if message.expects_reply:
-            whom = sender.name if sender else "you"
-            lines.append(f"It is a question: ask it, and say their answer will reach {whom}.")
-        return "\n".join(lines)
+            return f"Someone at home, in {place}, asked you to pass this on to {person.name}: {message.text}"
+        return f"What to tell {person.name}: {message.text}"
 
     async def _listen(self, subscription: Subscription) -> None:
         async for event in subscription:

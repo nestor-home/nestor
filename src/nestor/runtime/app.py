@@ -328,7 +328,7 @@ class Nestor:
             timezone=config.persona.timezone,
             recall=recall,
             ties=self.memory_ties,
-            notes=lambda task, person: found.notes if (found := self.tasks.theirs(task, person)) else None,
+            notes=lambda task, person: found.notes if (found := self.tasks.visible(task, person)) else None,
         )
         alert_tools = AlertTools(self.alert_book)
         self.message_book = MessageBook(self.journal)
