@@ -437,10 +437,7 @@ class EventDescriber:
             MessageRequested: lambda e: self._line(
                 e,
                 Message.of(
-                    "journal-message-requested",
-                    to=self.name(e.to),
-                    kind="answer" if e.answers else "question" if e.expects_reply else "message",
-                    by=self.name(e.requested_by) or self.assistant,
+                    "journal-message-requested", to=self.name(e.to), by=self.name(e.requested_by) or self.assistant
                 ),
                 detail=e.text,
                 people=[e.requested_by, e.to],

@@ -17,7 +17,6 @@ act-archived-hide = Masquer les archivées
 act-archived-title = Archivées
 act-archived-empty = Rien d'archivé.
 act-awaits-approval = Attend votre accord
-act-awaits-reply = Question posée, sans réponse
 act-on-its-way = Message en route
 act-kind-task = Tâche
 act-kind-alert = Alerte

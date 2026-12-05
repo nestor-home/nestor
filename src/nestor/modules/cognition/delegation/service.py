@@ -45,7 +45,6 @@ from nestor.modules.cognition.delegation.types import (
     Assignment,
     Handle,
     NestorTools,
-    Notify,
     Outcome,
     Progress,
     TaskState,
@@ -97,10 +96,10 @@ class Turn:
     id: str
     instruction: str
     by: PersonId | None
-    origin: Address  # the conversation its instruction was given in: where what it comes back with is told
+    origin: Address  # the conversation its instruction was given in, else the task's: what its executor reads back
     started_at: datetime
     given: tuple[FileRef, ...] = ()
-    notify: Notify = Notify.AUTO
+    given_in: Address | None = None  # where what it comes back with is told; `None` from the admin: written to `by`
     exchange: Exchange | None = None
     capability: str | None = None  # the digest of what its executor calls Nestor's MCP server with for it
     asked: bool = False
@@ -132,10 +131,11 @@ class Task:
     title: str  # the short name the household knows it by
     executor: str
     owner: PersonId | None
-    origin: Address  # where it was asked: its first turn, and every turn given outside a conversation, come back there
+    origin: Address  # where it was asked
     created_at: datetime
     last_activity: datetime
     thread: str | None = None
+    private: bool = False  # it starts from something of the owner's own: only those who gave it an instruction see it
     session: str | None = None  # what the next turn continues, as the executor named it
     turns: list[Turn] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # the latest `NOTES`
@@ -146,6 +146,15 @@ class Task:
     def turn(self) -> Turn:
         """The latest turn: a task always has one."""
         return self.turns[-1]
+
+    def seen_by(self, person: PersonId) -> bool:
+        """Whether `person` sees it: anyone of the household, unless it is private and they never gave it an
+        instruction."""
+        return (
+            not self.private
+            or person == self.owner
+            or any(person in (t.by, *(s.by for s in t.steered)) for t in self.turns)
+        )
 
     def turn_of(self, turn_id: str) -> Turn | None:
         return next((t for t in self.turns if t.id == turn_id), None)
@@ -284,12 +293,12 @@ class TaskManager(Component):
         exchange: Exchange | None = None,
         thread: str | None = None,
         given: Sequence[FileRef] = (),
-        notify: Notify = Notify.AUTO,
+        private: bool = False,
         asked: bool = False,
     ) -> Task:
         """A new task for `owner`, its first turn started. `title`: the short name the household knows it by;
-        `given`: the files sent with the instruction; `asked`: a person asked for it in their own turn, so what it
-        comes back with is always told."""
+        `given`: the files sent with the instruction; `private`: it starts from something of the owner's own;
+        `asked`: a person asked for it in their own turn, so what it comes back with is always told."""
         if self._writer is None:
             raise ContractError("the task manager must be started before delegating")
         chosen = self.executors.get(executor)
@@ -307,12 +316,12 @@ class TaskManager(Component):
             executor=chosen.name,
             owner=owner,
             origin=origin,
+            private=private,
             thread=thread,
             turn_id=new_id()[:8],
             instruction=instruction,
             by=owner,
             given=named,
-            notify=notify,
             exchange=exchange,
             capability=digest(assignment.task) if assignment.task else None,
             asked=asked,
@@ -330,7 +339,6 @@ class TaskManager(Component):
         by: PersonId | None,
         origin: Address | None = None,
         given: Sequence[FileRef] = (),
-        notify: Notify = Notify.AUTO,
         exchange: Exchange | None = None,
         asked: bool = False,
     ) -> Directed:
@@ -377,7 +385,6 @@ class TaskManager(Component):
                 origin=origin,
                 by=by,
                 given=named,
-                notify=notify,
                 exchange=exchange,
                 capability=digest(assignment.task) if assignment.task else None,
                 asked=asked,
@@ -483,12 +490,12 @@ class TaskManager(Component):
         return [t for t in self.tasks.values() if t.state is TaskState.WORKING]
 
     def of(self, person: PersonId | None = None, *, archived: bool = False) -> list[Task]:
-        """The tasks `person` owns (every task without one), archived or not: those not archived waiting on their
-        owner first, then working, then the latest active first; the archived ones, the latest first."""
+        """The tasks `person` sees (every task for nobody in particular), archived or not: those waiting on an answer
+        first, then working, then the latest active first; the archived ones, the latest first."""
         found = [
             t
             for t in self.tasks.values()
-            if (person is None or t.owner == person) and (t.state is TaskState.ARCHIVED) == archived
+            if (person is None or t.seen_by(person)) and (t.state is TaskState.ARCHIVED) == archived
         ]
         return sorted(found, key=lambda t: (ORDER[t.state], -t.last_activity.timestamp()))
 
@@ -497,10 +504,10 @@ class TaskManager(Component):
         task = self.tasks.get(task_id)
         return task is not None and task.state is not TaskState.ARCHIVED
 
-    def theirs(self, task_id: str, person: PersonId | None) -> Task | None:
-        """The task, when it is `person`'s: nobody reaches another's, even in a shared conversation."""
+    def visible(self, task_id: str, person: PersonId | None) -> Task | None:
+        """The task, when `person` sees it: a task of the household, or a private one they gave an instruction."""
         task = self.tasks.get(task_id)
-        return task if task is not None and person is not None and task.owner == person else None
+        return task if task is not None and person is not None and task.seen_by(person) else None
 
     def _task(self, task_id: str) -> Task:
         task = self.tasks.get(task_id)
@@ -678,6 +685,7 @@ class TaskManager(Component):
                     executor=event.executor,
                     owner=event.owner,
                     origin=event.origin,
+                    private=event.private,
                     created_at=event.at,
                     last_activity=event.at,
                     thread=event.thread,
@@ -784,7 +792,7 @@ def _opened(event: TaskCreated | TurnStarted, origin: Address) -> Turn:
         origin=origin,
         started_at=event.at,
         given=event.given,
-        notify=event.notify,
+        given_in=event.origin,
         exchange=event.exchange,
         capability=event.capability,
         asked=event.asked,

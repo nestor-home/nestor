@@ -528,7 +528,9 @@ class AgentReply(Reply):
     async def _round(self, messages: list[Message]) -> tuple[str, tuple[ToolCall, ...]]:
         """One model call: stream its text out, collect its tool calls."""
         agent = self._agent
-        request = ModelRequest(messages=tuple(messages), tools=agent.toolbox.specs())
+        opening = self._opening
+        quiet = isinstance(opening, Notification) and not opening.acts  # only told: nothing to call
+        request = ModelRequest(messages=tuple(messages), tools=() if quiet else agent.toolbox.specs())
         text: list[str] = []
         calls: list[ToolCall] = []
         model = agent.models.of(self._medium)

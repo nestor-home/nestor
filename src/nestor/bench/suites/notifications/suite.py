@@ -10,7 +10,7 @@ Its dataset (`cases.jsonl`) starts with a header, then notifications with the an
     {"case": "n21", "source": "message", "text": "Léa asked you to pass this on…", "must_tell": true,
      "expected": "tell"}
 
-A task's notification (`objective`, then `result`, or `error` with `status` "failed"; `written` unless false) and an
+A task's notification (`objective`, then `result`, or `error` with `status` "failed") and an
 alert's (`title`, `instruction`, and `condition` with the mail that rang it, `from`, `subject`, `body`, matched as
 `summary` says; due now without a mail) are written by the code that writes them in the house; other sources give
 their `text`. `expected` is `tell` or `silent`.
@@ -188,7 +188,7 @@ def _text(data: Mapping[str, Any], timezone: str = "UTC") -> str:
             created_at=now,
             last_activity=now,
         )
-        return turn_instruction(task, str(data["objective"]), ended, written=bool(data.get("written", True)))
+        return turn_instruction(task, str(data["objective"]), ended)
     if source is Source.ALERT:
         return _rang(data, timezone)
     if not isinstance(data["text"], str):
