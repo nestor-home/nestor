@@ -103,3 +103,8 @@ today-rooms-more = { $count ->
     [one] Une autre pièce
    *[other] { $count } autres pièces
 }
+home-dnd = Ne pas déranger : { $where }
+home-dnd-home = toute la maison
+home-dnd-until = Jusqu'à { $until }. { $assistant } répond toujours à qui le réveille.
+home-dnd-lift = Lever
+home-dnd-lifted = { $assistant } peut de nouveau prendre la parole.

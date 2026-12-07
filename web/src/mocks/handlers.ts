@@ -1690,6 +1690,7 @@ export const handlers = [
     const soon = new Date(Date.now() + 25 * 60_000).toISOString();
     return HttpResponse.json({
       quiet_hours: hours,
+      do_not_disturb: db.doNotDisturb,
       upcoming: [
         {
           delivery: "alert:a-2b77",
@@ -1700,6 +1701,22 @@ export const handlers = [
         },
       ],
     } satisfies In<"InitiativeOut">);
+  }),
+
+  http.post(`${API}/agent/do-not-disturb/:id/end`, ({ request, params }) => {
+    const refused = guard(request);
+    if (refused) return refused;
+    const ended = db.doNotDisturb.find((d) => d.id === params.id);
+    if (!ended) return fail(404, "do_not_disturb_unknown");
+    db.doNotDisturb = db.doNotDisturb.filter((d) => d !== ended);
+    journalize({
+      type: "initiative.do_not_disturb.ended",
+      title: "Do not disturb ended",
+      people: signedIn()?.person ? [signedIn()?.person as In<"PersonRef">] : [],
+      links: {},
+    });
+    save();
+    return noContent();
   }),
 
   // -- configuration ----------------------------------------------------------------------------

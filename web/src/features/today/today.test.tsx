@@ -22,6 +22,16 @@ describe("today: the household as one picture, then what it asks, does and plans
     expect((await part(/^What I need from you/)).querySelectorAll("li").length).toBeGreaterThan(0);
   });
 
+  it("shows where the agent was asked to be quiet, and lifts it", async () => {
+    const user = userEvent.setup();
+    renderApp("/");
+    const next = await part("Coming up");
+    expect(await within(next).findByText("Do not disturb: bedroom")).toBeInTheDocument();
+    await user.click(within(next).getByRole("button", { name: "Lift" }));
+    await waitFor(() => expect(within(next).queryByText("Do not disturb: bedroom")).not.toBeInTheDocument());
+    expect(db.doNotDisturb).toEqual([]);
+  });
+
   it("opens a room in place: who is there, its devices and what one may do through them", async () => {
     const user = userEvent.setup();
     renderApp("/");

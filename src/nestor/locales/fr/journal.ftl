@@ -403,3 +403,11 @@ journal-system-update-requested = Mise à jour de { $running } vers { $target } 
 journal-system-update-failed = Échec de l'installation de { $target } : Nestor reste sur sa version
 journal-usage-recorded = { $consumer } pour { usage-purpose } : { USD($cost) }
 journal-usage-unknown = { $consumer } pour { usage-purpose } : coût inconnu
+journal-do-not-disturb-started = Ne pas déranger : { $where ->
+    [home] toute la maison
+   *[rooms] { $rooms }
+}
+journal-do-not-disturb-ended = { $reason ->
+    [expired] Ne pas déranger terminé, à son heure
+   *[ended] Ne pas déranger levé
+}

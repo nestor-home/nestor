@@ -1,10 +1,11 @@
 """The courier: presence-aware delivery, its logged reason, and the written follow-up."""
 
 import asyncio
+from datetime import timedelta
 
 import pytest
 
-from nestor.core import PersonId, ProviderError
+from nestor.core import PersonId, ProviderError, utc_now
 from nestor.core.i18n import Message
 from nestor.modules.channels import Address, Attachment, AttachmentKind, InboundMessage, Medium, Sender
 from nestor.modules.cognition.tools import Toolbox
@@ -31,6 +32,7 @@ from nestor.modules.initiative import (
     DeliveryFailed,
     DeliveryPolicy,
     DeliveryWithheld,
+    DoNotDisturbBook,
     Sent,
 )
 from nestor.modules.initiative.delivery.courier import FILES_NOTICE
@@ -72,8 +74,10 @@ def courier(
     model: ScriptedModel | None = None,
     blobs: MemoryBlobStore | None = None,
     speech: ScriptedSpeech | None = None,
+    journal: Journal | None = None,
+    do_not_disturb: DoNotDisturbBook | None = None,
 ) -> tuple[Courier, Journal, Satellite, InMemoryChannel]:
-    journal = Journal(MemoryEventLog())
+    journal = journal or Journal(MemoryEventLog())
     agent = Agent(
         attachments=Attachments(blobs or MemoryBlobStore(), speech=speech),
         channels={"telegram": ChannelProfile(sends=Messaging.sends)},
@@ -92,6 +96,7 @@ def courier(
             [voice, telegram],
             policy=DeliveryPolicy(main_room="salon"),
             presence=presence,
+            do_not_disturb=do_not_disturb,
             follow_up_after_s=follow_up_after_s,
         ),
         journal,
@@ -333,3 +338,19 @@ async def test_a_result_for_someone_speaking_by_voice_message_goes_back_as_one()
         assert recorded == ([(AttachmentKind.VOICE, OGG + "La mise à jour est finie.".encode())] if voiced else []), (
             kind
         )
+
+
+async def test_under_do_not_disturb_nothing_is_said_there_it_is_written() -> None:
+    journal = Journal(MemoryEventLog())
+    async with DoNotDisturbBook(journal) as quiet:
+        await quiet.begin({"salon"}, utc_now() + timedelta(hours=1))
+        sender, _, voice, telegram = courier(
+            StaticPresence().set("mathis", home=True), journal=journal, do_not_disturb=quiet
+        )
+        async with sender:
+            assert await sender.deliver(MATHIS, Notification("Le colis est arrivé.", PARCEL)) == Sent(
+                TELEGRAM, said=True
+            )
+    assert voice.sent == [] and [a for a, _ in telegram.sent] == [TELEGRAM]
+    [considered] = await journal.history(DeliveryConsidered)
+    assert considered.reason == Message.of("delivery-do-not-disturb", person="Mathis", room="salon")

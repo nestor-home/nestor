@@ -67,6 +67,8 @@ from nestor.modules.initiative import (
     AlertTools,
     Courier,
     DeliveryPolicy,
+    DoNotDisturbBook,
+    DoNotDisturbTools,
     InboundEventSource,
     MessageBook,
     MessageTools,
@@ -331,6 +333,12 @@ class Nestor:
             notes=lambda task, person: found.notes if (found := self.tasks.theirs(task, person)) else None,
         )
         alert_tools = AlertTools(self.alert_book)
+        self.do_not_disturb = DoNotDisturbBook(self.journal)
+        quiet_tools = DoNotDisturbTools(
+            self.do_not_disturb,
+            rooms=lambda: frozenset(s.room for s in self.pairing.satellites()),
+            timezone=config.persona.timezone,
+        )
         self.message_book = MessageBook(self.journal)
         kinds = {p.name: p.id for p in self.plugged if p.family is Family.CHANNEL}  # `Bot Mathis` is a `telegram`
         message_tools = MessageTools(self.message_book, self.household, channels=kinds)
@@ -346,6 +354,7 @@ class Nestor:
                 delegation,
                 memory,
                 alert_tools,
+                quiet_tools,
                 message_tools,
                 self.confirmations,
                 about,
@@ -381,6 +390,7 @@ class Nestor:
                 delegation,
                 memory,
                 alert_tools,
+                quiet_tools,
                 message_tools,
                 self.confirmations,
                 about,
@@ -416,6 +426,7 @@ class Nestor:
                 timezone=config.persona.timezone,
             ),
             presence=self.presence,
+            do_not_disturb=self.do_not_disturb,
             follow_up_after_s=initiative.follow_up_after_s,
         )
 
@@ -533,6 +544,7 @@ class Nestor:
             self.toolbox,  # after its tools: its calls in the background stop first
             self.tasks,
             *self.channels,
+            self.do_not_disturb,
             self.courier,
             self.returns,
             self.message_book,

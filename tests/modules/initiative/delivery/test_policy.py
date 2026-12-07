@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 
@@ -31,7 +32,7 @@ CHANNELS = [Satellite("voice", "salon"), Satellite("voice-bureau", "bureau"), In
 POLICY = DeliveryPolicy(quiet_hours=QuietHours.parse("22:30-07:30"), main_room="salon")
 
 
-def plan(presence: Presence | None, *, origin: Address | None = None, now: datetime = NOON, **kwargs: bool) -> Plan:
+def plan(presence: Presence | None, *, origin: Address | None = None, now: datetime = NOON, **kwargs: Any) -> Plan:
     return POLICY.plan(MATHIS, channels=CHANNELS, presence=presence, origin=origin, now=now, **kwargs)
 
 
@@ -155,3 +156,22 @@ def test_a_main_satellite_nobody_is_connected_to_means_a_message() -> None:
         MATHIS, channels=[Offline("voice")], presence=at(Granularity.HOME, home=True), origin=None, now=NOON
     )
     assert (result.spoken, result.written) == (None, TELEGRAM)
+
+
+def test_a_room_under_do_not_disturb_is_a_room_without_a_satellite() -> None:
+    """Another satellite where the person is, else in writing; the main satellite is skipped too, and so is a spoken
+    conversation going on there."""
+    hushed = lambda room: room == "salon"  # noqa: E731
+    elsewhere = Presence(
+        granularity=Granularity.OCCUPIED_ROOMS,
+        people={MATHIS.id: Whereabouts(home=True)},
+        occupied_rooms=frozenset({"salon", "bureau"}),
+    )
+    assert plan(elsewhere, silenced=hushed).spoken == Address("voice-bureau", "bureau")
+    in_salon = plan(at(Granularity.PERSON_ROOM, home=True, room="salon"), silenced=hushed)
+    only_home = plan(at(Granularity.HOME, home=True), silenced=hushed)
+    for written in (in_salon, only_home):
+        assert (written.spoken, written.written, written.listen) == (None, TELEGRAM, False)
+        assert written.reason == Message.of("delivery-do-not-disturb", person="Mathis", room="salon")
+    going_on = plan(None, origin=Address("voice", "salon"), origin_open=True, silenced=hushed)
+    assert (going_on.spoken, going_on.written) == (None, TELEGRAM)

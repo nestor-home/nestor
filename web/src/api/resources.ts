@@ -285,6 +285,12 @@ export const api = {
     unwrap(client.POST("/api/v1/tasks/{task_id}/archive", { params: { path: { task_id: id } } })),
   alerts: () => unwrap(client.GET("/api/v1/alerts")),
   alert: (id: Id) => unwrap(client.GET("/api/v1/alerts/{alert_id}", { params: { path: { alert_id: id } } })),
+  endDoNotDisturb: (id: Id) =>
+    done(
+      client.POST("/api/v1/agent/do-not-disturb/{do_not_disturb_id}/end", {
+        params: { path: { do_not_disturb_id: id } },
+      }),
+    ),
   cancelAlert: (id: Id) =>
     done(client.POST("/api/v1/alerts/{alert_id}/cancel", { params: { path: { alert_id: id } } })),
   messages: () => unwrap(client.GET("/api/v1/messages")),

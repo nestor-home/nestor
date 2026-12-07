@@ -53,6 +53,7 @@ ErrorCode = Literal[
     "connector_unknown",
     "cross_origin",
     "csrf_failed",
+    "do_not_disturb_unknown",
     "empty_memory",
     "executor_unavailable",
     "executor_unknown",

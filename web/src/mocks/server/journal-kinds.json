@@ -11,6 +11,8 @@
   "initiative.delivered": "delivery",
   "initiative.withheld": "delivery",
   "initiative.undeliverable": "delivery",
+  "initiative.do_not_disturb.started": "delivery",
+  "initiative.do_not_disturb.ended": "delivery",
   "message.requested": "delivery",
   "message.delivered": "delivery",
   "message.undelivered": "delivery",

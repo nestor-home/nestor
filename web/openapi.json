@@ -2497,6 +2497,112 @@
         }
       }
     },
+    "/api/v1/agent/do-not-disturb/{do_not_disturb_id}/end": {
+      "post": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "End Do Not Disturb",
+        "description": "The agent may speak up again there; 404 when it already ended.",
+        "operationId": "endDoNotDisturb",
+        "parameters": [
+          {
+            "name": "do_not_disturb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Do Not Disturb Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chats": {
       "get": {
         "tags": [
@@ -16372,6 +16478,45 @@
         ],
         "title": "DirectedOut"
       },
+      "DoNotDisturbOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "rooms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rooms"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Until"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "rooms",
+          "until",
+          "by"
+        ],
+        "title": "DoNotDisturbOut",
+        "description": "Rooms, or the whole home, where the agent says nothing unprompted until `until` (`POST …/end` lifts it)."
+      },
       "DocumentIn": {
         "properties": {
           "document": {
@@ -16411,6 +16556,7 @@
               "connector_unknown",
               "cross_origin",
               "csrf_failed",
+              "do_not_disturb_unknown",
               "empty_memory",
               "executor_unavailable",
               "executor_unknown",
@@ -17046,6 +17192,13 @@
               }
             ]
           },
+          "do_not_disturb": {
+            "items": {
+              "$ref": "#/components/schemas/DoNotDisturbOut"
+            },
+            "type": "array",
+            "title": "Do Not Disturb"
+          },
           "upcoming": {
             "items": {
               "$ref": "#/components/schemas/ScheduledDeliveryOut"
@@ -17057,6 +17210,7 @@
         "type": "object",
         "required": [
           "quiet_hours",
+          "do_not_disturb",
           "upcoming"
         ],
         "title": "InitiativeOut"

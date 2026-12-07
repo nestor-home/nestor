@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from nestor.core import Event, PersonId, utc_now
 from nestor.modules.accounts import Role
 from nestor.modules.conversation import About, Notification, Source
+from nestor.modules.initiative import DoNotDisturbEnded
 from nestor.modules.memory import MemoryRecorded
 from nestor.modules.satellites import SatelliteSlept, SatelliteWoke, Sleep, Wake
 
@@ -112,5 +113,24 @@ async def test_without_quiet_hours_the_agent_may_speak_at_any_hour(tmp_path: Pat
     async with Harness(tmp_path) as admin:
         assert (await (await admin.api()).get("/api/v1/agent/initiative")).json() == {
             "quiet_hours": None,
+            "do_not_disturb": [],
             "upcoming": [],
         }
+
+
+async def test_a_do_not_disturb_is_listed_and_lifted_by_whoever_may_talk_to_the_agent(tmp_path: Path) -> None:
+    """Anyone who may talk to the agent may lift it, as they could aloud: a guest included."""
+    async with Harness(tmp_path) as admin:
+        until = utc_now() + timedelta(hours=3)
+        quiet = await admin.nestor.do_not_disturb.begin({"salon"}, until, by=PersonId("mathis"))
+        await admin.account("lucie", Role.GUEST, "lucie")
+        owner, guest = await admin.api(), await admin.api("lucie")
+        [listed] = (await owner.get("/api/v1/agent/initiative")).json()["do_not_disturb"]
+        assert (listed["id"], listed["rooms"], listed["by"]["id"]) == (quiet.id, ["salon"], "mathis")
+        lift = f"/api/v1/agent/do-not-disturb/{quiet.id}/end"
+        assert (await guest.post(lift)).status_code == 204
+        assert not admin.nestor.do_not_disturb.silenced("salon")
+        [ended] = await admin.nestor.journal.history(DoNotDisturbEnded)
+        assert ended.by == PersonId("lucie")
+        again = await owner.post(lift)
+        assert again.status_code == 404 and again.json()["error"]["code"] == "do_not_disturb_unknown"

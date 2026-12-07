@@ -76,6 +76,8 @@ from nestor.modules.initiative import (
     DeliveryConsidered,
     DeliveryFailed,
     DeliveryWithheld,
+    DoNotDisturbEnded,
+    DoNotDisturbStarted,
     MessageDelivered,
     MessageRequested,
     MessageUndelivered,
@@ -170,6 +172,8 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         Delivered,
         DeliveryWithheld,
         DeliveryFailed,
+        DoNotDisturbStarted,
+        DoNotDisturbEnded,
         MessageRequested,
         MessageDelivered,
         MessageUndelivered,
@@ -444,6 +448,16 @@ class EventDescriber:
             ),
             TaskReminded: lambda e: self._line(e, Message.of("journal-task-reminded", task=e.task_id)),
             DeliveryConsidered: self._considered,
+            DoNotDisturbStarted: lambda e: self._line(
+                e,
+                Message.of(
+                    "journal-do-not-disturb-started", where="rooms" if e.rooms else "home", rooms=", ".join(e.rooms)
+                ),
+                people=[e.by],
+            ),
+            DoNotDisturbEnded: lambda e: self._line(
+                e, Message.of("journal-do-not-disturb-ended", reason=e.reason.value), people=[e.by]
+            ),
             MessageRequested: lambda e: self._line(
                 e,
                 Message.of(

@@ -156,6 +156,7 @@ const TITLES: [RegExp, (m: RegExpMatchArray) => Message][] = [
     /^Recurring alert set: (.+)$/,
     (m) => msg("journal-alert-created", { trigger: "times", kinds: "", title: m[1] ?? "" }),
   ],
+  [/^Do not disturb ended$/, () => msg("journal-do-not-disturb-ended", { reason: "ended" })],
   [
     /^Alert set for a moment: (.+)$/,
     (m) => msg("journal-alert-created", { trigger: "at", kinds: "", title: m[1] ?? "" }),

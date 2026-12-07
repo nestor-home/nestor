@@ -14,6 +14,7 @@ from nestor.modules.channels import Address, AttachmentKind, Channel, Medium
 from nestor.modules.conversation import About, Agent, Notification, Silence, UserTurn
 from nestor.modules.home import PresenceSource
 from nestor.modules.household import Person
+from nestor.modules.initiative.delivery.disturb import DoNotDisturbBook
 from nestor.modules.initiative.delivery.events import Delivered, DeliveryConsidered, DeliveryFailed, DeliveryWithheld
 from nestor.modules.initiative.delivery.policy import DeliveryPolicy, Plan
 from nestor.modules.journal import FileRef, Journal
@@ -62,9 +63,11 @@ class Courier(Component):
         *,
         policy: DeliveryPolicy | None = None,
         presence: PresenceSource | None = None,
+        do_not_disturb: DoNotDisturbBook | None = None,
         follow_up_after_s: float = 180.0,
     ) -> None:
         self.journal, self.agent = journal, agent
+        self.do_not_disturb = do_not_disturb
         self.channels: Mapping[str, Channel] = {c.channel_id: c for c in channels}
         self.policy = policy or DeliveryPolicy()
         self.presence = presence
@@ -111,6 +114,7 @@ class Courier(Component):
                 now=utc_now(),
                 written=written,
                 origin_open=await self._open(origin),
+                silenced=self.do_not_disturb.silenced if self.do_not_disturb else lambda _room: False,
             )
         )
         await self.journal.publish(

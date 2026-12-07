@@ -53,6 +53,7 @@ import { hourMinute, longDate, moment, startOfToday } from "@/lib/dates";
 import { say } from "@/lib/messages";
 import { useCan, useMe } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { DoNotDisturbRow } from "./do-not-disturb";
 import { RoomSheet } from "./room-sheet";
 import { Scene } from "./scene";
 
@@ -378,6 +379,9 @@ function Next() {
               : t("home-quiet-later", { from: clock(quiet.from), to: clock(quiet.to) })}
           </li>
         ) : null}
+        {(initiative.data?.do_not_disturb ?? []).map((quiet) => (
+          <DoNotDisturbRow key={quiet.id} quiet={quiet} />
+        ))}
         {coming.map((c) => (
           <li key={c.key} className="surface p-3.5">
             <CardHead
@@ -405,7 +409,9 @@ function Next() {
             </Link>
           </li>
         ) : null}
-        {!quiet && !coming.length && !waiting.length ? <Empty>{t("today-nothing-next")}</Empty> : null}
+        {!quiet && !coming.length && !waiting.length && !initiative.data?.do_not_disturb.length ? (
+          <Empty>{t("today-nothing-next")}</Empty>
+        ) : null}
       </ul>
     </Section>
   );
