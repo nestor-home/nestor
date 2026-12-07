@@ -62,10 +62,12 @@ class SatelliteVoice(AudioOffers):
             self._calling = calling
 
     async def hang_up(self, link: SatelliteLink) -> None:
-        """The device's link ended: its audio ends too (A3), and its answered offers are forgotten."""
+        """The device's `link` ended, or a call takes its audio: the voice session of that link ends (A3), and the
+        device's answered offers are forgotten unless a newer link of it took over (they are that link's)."""
         device = link.satellite.id
-        self._owners = {pc: owner for pc, owner in self._owners.items() if owner != device}
-        if session := self._sessions.get(device):
+        if self._links.get(device) in (None, link):
+            self._owners = {pc: owner for pc, owner in self._owners.items() if owner != device}
+        if (session := self._sessions.get(device)) and session.wake is link.wake:
             await session.stop()
 
     async def offer(self, device_id: str, body: dict[str, Any]) -> dict[str, Any]:

@@ -348,3 +348,12 @@ async def test_a_link_that_breaks_is_told_apart_from_a_device_leaving(journal: J
     await asyncio.wait_for(running, 5)
     [ended] = await logged(journal, SatelliteDisconnected)
     assert isinstance(ended, SatelliteDisconnected) and ended.reason is LinkEnd.LOST
+
+
+async def test_a_device_whose_audio_only_serves_calls_never_wakes(journal: Journal) -> None:
+    """Without a voice the core does not talk (`welcome.voice` false): nothing listens to a wake."""
+    async with linked(journal, voice=False) as (link, socket):
+        socket.deliver(wire.encode(wire.WakeObservation(by=WakeTrigger.MANUAL)))
+        await settle()
+        assert not link.wake.awake
+    assert not await logged(journal, SatelliteWoke)

@@ -180,8 +180,8 @@ class SatellitesChannel(Channel, SatelliteHost):
                 del self._links[satellite.id]
                 if self._media is not None:
                     await self._media.left(satellite.id)
-                if self._voice is not None:
-                    await self._voice.hang_up(link)
+            if self._voice is not None:  # replaced too: its session follows this link's wake, asleep for good
+                await self._voice.hang_up(link)
 
     async def _typed(self, link: SatelliteLink, text: str) -> None:
         """A typed turn: answered in writing where it shows text, otherwise aloud (T3)."""

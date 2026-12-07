@@ -157,13 +157,13 @@ class AssistantBridge(FrameProcessor):
         if not text or not self._gate.awake:  # asleep: the person cut the listening before the turn ended
             return
         await self._cut()
-        await self._gate.answering()
+        start = LLMFullResponseStartFrame()
+        await self._gate.answering(start.id)
         wait_s = self._assistant.voice_wait_s
         heard = await self._listener.heard(wait_s) if self._listener is not None and wait_s else None
         reply = self._assistant.respond(
             InboundMessage(address=self._address, sender=None, text=text, medium=Medium.SPOKEN, heard=heard)
         )
-        start = LLMFullResponseStartFrame()
         self._answer = _Answer(reply, start, self.create_task(self._stream(reply, start)))
 
     async def _stream(self, reply: Reply, start: LLMFullResponseStartFrame) -> None:

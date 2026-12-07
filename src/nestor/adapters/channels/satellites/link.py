@@ -88,7 +88,7 @@ class SatelliteLink(Online):
         self._typed: asyncio.Queue[str | None] = asyncio.Queue()
         self._pictures: dict[str, asyncio.Future[bytes]] = {}  # by the id of the intent that asked for each
         self._closed = asyncio.Event()
-        self.wake = Wakefulness(satellite, journal, self.send, hears=AUDIO_CAPTURE in allowed,
+        self.wake = Wakefulness(satellite, journal, self.send, hears=voice and AUDIO_CAPTURE in allowed,
                                 awaits_answers=awaits_answers)  # fmt: skip
 
     @property

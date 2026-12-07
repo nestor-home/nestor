@@ -58,7 +58,7 @@ class Wakefulness:
         hears: bool,
         awaits_answers: Callable[[], bool],
     ) -> None:
-        """`hears`: the device was allowed `audio.capture`."""
+        """`hears`: the device was allowed `audio.capture` and the core talks with it."""
         self._satellite, self._journal, self._send = satellite, journal, send
         self._hears = hears
         self._awaits_answers = awaits_answers
@@ -73,8 +73,9 @@ class Wakefulness:
         return not (self.awake or self.talking)
 
     async def wake(self, by: Wake, *, word: str | None = None, score: float | None = None) -> None:
-        """The microphone opens, unless it is already open (W4: the word said again changes nothing)."""
-        if self.awake:
+        """The microphone opens, unless it is already open (W4: the word said again changes nothing) or the core does
+        not talk with the device (its audio only serves calls)."""
+        if self.awake or not self._hears:
             return
         self.awake, self._turn = True, False
         self.talking = False  # awake, the core hears the room itself; asleep again, the device reports anew (W7)

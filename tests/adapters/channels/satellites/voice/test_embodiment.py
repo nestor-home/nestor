@@ -89,6 +89,8 @@ async def test_unknown_tags_are_not_expressions() -> None:
         ("Tu veux que je l'allume ?»", True),
         ("Il a dit « on y va ? » ", True),
         ("Ça te va ? [laughs]", True),
+        ("你吃药了吗\uff1f", True),
+        ("هل أخذت دواءك؟", True),
         ("C'est fait.", False),
         ("Pourquoi ? Parce qu'il pleut.", False),
         ("", False),

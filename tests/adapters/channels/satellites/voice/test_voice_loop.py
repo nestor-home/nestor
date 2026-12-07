@@ -528,3 +528,24 @@ async def test_cutting_the_listening_on_the_device_cuts_the_reply_on_its_way() -
     assert stops is not None and stops - cut_at < 0.5, f"cut after {stops and stops - cut_at:.2f} s"
     assert assistant.replies[0].heard is not None, "the reply did not learn it was cut"
     assert not [m for m in link.sent if isinstance(m, wire.SleepIntent)], "the device cut it itself"
+
+
+async def test_hanging_up_a_replaced_link_ends_its_session_only() -> None:
+    """A newer link of the device took over: hanging up the old one leaves the newer one's session alone."""
+    transport, newer = ReplayTransport([], tail_s=2), ReplayTransport([], tail_s=2)
+    speech = FakeSpeech(lambda: ScriptedSTT(transport, []), lambda: ToneTTS(transport.clock))
+    voice = SatelliteVoice("satellites", speech=speech, settings=SessionSettings(stt_phrase=STT_PHRASE))
+    old_link, new_link = FakeLink(), FakeLink()
+    voice.serve(FakeAssistant([]), {new_link.satellite.id: cast(SatelliteLink, new_link)})
+    room = Room(voice, 30.0)
+    try:
+        old = asyncio.create_task(room.attach(transport, old_link))
+        await asyncio.sleep(0.3)
+        new = asyncio.create_task(room.attach(newer, new_link))
+        await asyncio.sleep(0.3)
+        await voice.hang_up(cast(SatelliteLink, old_link))
+        await asyncio.sleep(0.3)
+        assert room.reachable(ROOM), "the newer link's session ended too"
+    finally:
+        await room.close()
+    await asyncio.gather(old, new)

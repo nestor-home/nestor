@@ -140,14 +140,17 @@ async def test_the_room_is_heard_for_the_answer_only_where_presence_places_the_p
 
 
 async def test_a_private_message_is_only_announced_aloud_and_written_at_once() -> None:
-    """Others may be in the room: they hear that something came, not what it says."""
-    sender, _, voice, telegram = courier(StaticPresence().set("mathis", home=True), follow_up_after_s=10)
+    """Others may be in the room: they hear that something came, not what it says; the person there may answer."""
+    presence = StaticPresence(Granularity.PERSON_ROOM).set("mathis", home=True, room="salon")
+    sender, journal, voice, telegram = courier(presence, follow_up_after_s=10)
     async with sender:
         assert await sender.deliver(
             MATHIS, Notification("Mail de la banque.", About(Source.ALERT, "banque")), private=True
         ) == Sent(TELEGRAM, said=True)
         assert sender.scheduled() == (), "already written: no follow-up"
     assert [a for a, _ in voice.sent] == [SALON] and [a for a, _ in telegram.sent] == [TELEGRAM]
+    [considered] = await journal.history(DeliveryConsidered)
+    assert voice.listened == [considered.listen] == [True], "the journal says how it was said"
 
 
 async def test_a_result_with_a_file_is_written_with_it_and_the_room_hears_what_it_brings() -> None:

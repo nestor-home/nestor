@@ -39,7 +39,7 @@ class WakeGate(FrameProcessor, WakeListener):
         super().__init__()
         self._wake, self._listen_s = wake, listen_s
         self._timer: asyncio.Task[None] | None = None
-        self._replying = False  # a reply to the current turn is on its way
+        self._reply: int | None = None  # the start frame's id of the reply on its way to the current turn
         self._questions: set[int] = set()  # the announcements whose answer may be heard, by their start frame's id
         self._bot_speaking = False
 
@@ -71,17 +71,18 @@ class WakeGate(FrameProcessor, WakeListener):
         if direction is FrameDirection.UPSTREAM:
             if isinstance(frame, UserStartedSpeakingFrame) and self._wake.awake:
                 self._wake.opened()
-                self._replying = False  # a new turn: the reply to the previous one, if any, is cut
+                self._reply = None  # a new turn: the reply to the previous one, if any, is cut
                 await self._disarm()
-            elif isinstance(frame, UserStoppedSpeakingFrame) and self._wake.awake and not self._replying:
+            elif isinstance(frame, UserStoppedSpeakingFrame) and self._wake.awake and self._reply is None:
                 await self._arm()  # a turn that brings no reply leaves the listening to run out
             elif isinstance(frame, BotStartedSpeakingFrame | BotStoppedSpeakingFrame):
                 self._bot_speaking = isinstance(frame, BotStartedSpeakingFrame)
         await self.push_frame(frame, direction)
 
-    async def answering(self) -> None:
-        """A turn's reply is on its way: the listening waits for it to be played."""
-        self._replying = True
+    async def answering(self, response: int) -> None:
+        """A turn's reply, starting with the frame `response`, is on its way: the listening waits for it to be
+        played."""
+        self._reply = response
         await self._disarm()
 
     def hear_answer_to(self, response: int) -> None:
@@ -90,16 +91,19 @@ class WakeGate(FrameProcessor, WakeListener):
         self._questions.add(response)
 
     async def played(self, response: int, text: str) -> None:
-        """The response starting with the frame `response` was played to its end."""
-        self._replying = False
+        """The response starting with the frame `response` was played to its end: the reply to the turn ends the
+        listening unless it asks something; an announcement asking a question of the person known to be there opens
+        it. Any other announcement leaves it as it is (one may end just as the device wakes)."""
         answerable = response in self._questions
         self._questions.clear()  # one at a time: an earlier one cut before its end is forgotten
-        if not asks(text):
-            await self._wake.sleep(Sleep.ANSWERED)  # nothing happens if it was asleep: an announcement
-        elif self._wake.awake:
-            await self.push_frame(WakeFrame(awake=True))
-            await self._arm()
-        elif answerable:
+        if response == self._reply:
+            self._reply = None
+            if not asks(text):
+                await self._wake.sleep(Sleep.ANSWERED)
+            elif self._wake.awake:
+                await self.push_frame(WakeFrame(awake=True))
+                await self._arm()
+        elif answerable and asks(text):
             await self._wake.listen()
 
     async def woke(self, by: Wake) -> None:
@@ -110,8 +114,8 @@ class WakeGate(FrameProcessor, WakeListener):
 
     async def slept(self, reason: Sleep) -> None:
         await self._disarm()
+        self._reply = None
         if reason in (Sleep.CANCELLED, Sleep.LOST):
-            self._replying = False
             await self.broadcast_interruption()  # the person cut it: a reply on its way stops
         await self.push_frame(WakeFrame(awake=False))
 

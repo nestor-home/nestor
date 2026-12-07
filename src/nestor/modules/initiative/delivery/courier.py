@@ -137,7 +137,7 @@ class Courier(Component):
             if written_to.said:
                 said = NOTICE if private else FILES_NOTICE
                 notice = replace(notification, text=f"{notification.text}\n\n{said}", files=())
-                await self._send(person, plan.spoken, Medium.SPOKEN, notice)
+                await self._send(person, plan.spoken, Medium.SPOKEN, notice, listen=plan.listen)
             return written_to
         aloud = plan.spoken and not (private and written_first)
         if (

@@ -517,9 +517,8 @@ class FakeCore:
                 t = np.arange(int(AUDIO_RATE * TONE_S)) / AUDIO_RATE
                 track.add_audio_bytes((6000 * np.sin(2 * np.pi * 440 * t)).astype(np.int16).tobytes())
                 played = time.monotonic() + TONE_S
-                findings.add(Message.of("conformance-receives-audio"),
-                             await _within(_reports_reception(connection), 5.0),
-                             Message.of("conformance-no-receiver-report"))  # fmt: skip
+                # the receiver report may come late: the listen is asked right after the voice all the same (W5)
+                reception = asyncio.ensure_future(_within(_reports_reception(connection), 5.0))
                 if microphone is not None:  # W5: woken right after the core's voice, then W4: asleep again
                     await asyncio.sleep(max(0.0, played + 0.2 - time.monotonic()))
                     asked = time.monotonic()
@@ -530,6 +529,8 @@ class FakeCore:
                     link.send(wire.encode(wire.SleepIntent(reason=SleepReason.ANSWERED)))
                     await asyncio.sleep(SLEEP_GRACE_S)
                     await microphone.silent(Message.of("conformance-silent-after-sleep"), findings)
+                findings.add(Message.of("conformance-receives-audio"), await reception,
+                             Message.of("conformance-no-receiver-report"))  # fmt: skip
         finally:
             if microphone is not None:
                 await microphone.close()

@@ -35,6 +35,7 @@ VOICE_TAGS = {
 }
 _TAG = re.compile(r"\[([a-z ]+)\]")
 _CLOSING = " \t\n\u00a0\"'\u00bb\u201d\u2019)]"  # what may close a sentence after its last mark
+_QUESTION_MARKS = ("?", "\uff1f", "\u061f", "\u037e")  # Latin, full-width, Arabic, Greek
 
 
 @dataclass
@@ -55,7 +56,7 @@ def words_in(text: str) -> int:
 
 def asks(text: str) -> bool:
     """Whether what was said ends with a question, whatever closes it (quotes, brackets, a voice tag)."""
-    return _TAG.sub(" ", text.lower()).rstrip(_CLOSING).endswith("?")
+    return _TAG.sub(" ", text.lower()).rstrip(_CLOSING).endswith(_QUESTION_MARKS)
 
 
 class Embodiment(BaseObserver):

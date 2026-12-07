@@ -61,7 +61,7 @@ class VoiceSession:
     ) -> None:
         """`wake` is the device's wake state; `body` is animated in sync with the played audio; `shown` receives what
         is said, to show it."""
-        self.address = address
+        self.address, self.wake = address, wake
         gate = WakeGate(wake, listen_s=settings.listen_s)
         played = PlayedText(gate.played)
         listener = VoiceListener(assistant, address) if assistant.voice_wait_s else None

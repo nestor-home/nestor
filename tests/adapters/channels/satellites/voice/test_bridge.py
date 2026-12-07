@@ -213,3 +213,14 @@ async def test_an_announcement_waits_until_the_device_sleeps_and_nobody_speaks_n
     down = await run(bridge, [SleepFrame(1.2)])
     await told
     assert spoken(down) == "Ta lessive est terminée."
+
+
+async def test_an_announcement_ending_as_the_device_wakes_leaves_it_listening() -> None:
+    """Only the reply to a turn ends the listening: an announcement already on its way when the person woke the device
+    does not put it back to sleep."""
+    wake = FakeLink().wake
+    gate = WakeGate(wake, listen_s=60)
+    announced = LLMFullResponseStartFrame()  # the bridge started it while the device slept
+    await wake.wake(Wake.WORD, word="hey jarvis", score=0.9)
+    await gate.played(announced.id, "Ta lessive est terminée.")
+    assert wake.awake
