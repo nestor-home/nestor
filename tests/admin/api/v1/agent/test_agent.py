@@ -7,11 +7,11 @@ from datetime import timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from nestor.core import PersonId, utc_now
+from nestor.core import Event, PersonId, utc_now
 from nestor.modules.accounts import Role
 from nestor.modules.conversation import About, Notification, Source
 from nestor.modules.memory import MemoryRecorded
-from nestor.modules.satellites import SpeechActivityObserved
+from nestor.modules.satellites import SatelliteSlept, SatelliteWoke, Sleep, Wake
 
 from ....harness import EventStream, Harness
 
@@ -22,8 +22,11 @@ def around_now(hours: int) -> str:
     return "-".join((local + timedelta(hours=h)).strftime("%H:%M") for h in (-hours, hours))
 
 
-def heard(active: bool) -> SpeechActivityObserved:
-    return SpeechActivityObserved(source="satellite", device_id="reachy-1", room="salon", active=active)
+def heard(awake: bool) -> Event:
+    """A satellite of the living room wakes, or sleeps again."""
+    if awake:
+        return SatelliteWoke(source="satellite", device_id="reachy-1", room="salon", by=Wake.WORD, word="hey", score=1)
+    return SatelliteSlept(source="satellite", device_id="reachy-1", room="salon", reason=Sleep.ANSWERED, turn=True)
 
 
 async def test_a_member_reads_what_the_agent_is_doing(tmp_path: Path) -> None:
@@ -56,7 +59,7 @@ async def test_the_journal_stream_says_what_the_agent_does_as_it_changes(tmp_pat
         back = await stream.activity()
         assert back["state"] == "sleeping"
         _, item = await stream.event()
-        assert item["type"] == "observation.speech.activity", "entries still come, with their position"
+        assert item["type"] in ("satellite.woke", "satellite.slept"), "entries still come, with their position"
 
 
 async def test_an_account_without_the_agents_scope_gets_entries_but_no_activity(tmp_path: Path) -> None:
