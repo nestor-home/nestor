@@ -9,7 +9,7 @@ interruptions included. The gate also decides when the listening ends:
 - nobody speaking within `listen_s` of the wake, of such a question, or of a turn that brought no reply, puts it back
   to sleep too (`intent.sleep {no_speech}`), without a turn or a call to the model;
 - an announcement played to its end that asks a question reopens the microphone for the answer (`intent.listen`),
-  where the household lets it (C9).
+  when it was said to the person known to be there and the household lets the device wait for answers (C9).
 
 The person cutting the listening on the device, or the link going down, cuts a reply on its way, as speech over it
 would. Each change goes down the pipeline as a `WakeFrame`, so the body shows it in order with the rest.
@@ -40,6 +40,7 @@ class WakeGate(FrameProcessor, WakeListener):
         self._wake, self._listen_s = wake, listen_s
         self._timer: asyncio.Task[None] | None = None
         self._replying = False  # a reply to the current turn is on its way
+        self._questions: set[int] = set()  # the announcements whose answer may be heard, by their start frame's id
         self._bot_speaking = False
 
     @property
@@ -83,15 +84,22 @@ class WakeGate(FrameProcessor, WakeListener):
         self._replying = True
         await self._disarm()
 
-    async def played(self, text: str) -> None:
-        """A response was played to its end."""
+    def hear_answer_to(self, response: int) -> None:
+        """The announcement starting with the frame `response` is said to the person known to be there: should it end
+        with a question, the room may be heard for the answer."""
+        self._questions.add(response)
+
+    async def played(self, response: int, text: str) -> None:
+        """The response starting with the frame `response` was played to its end."""
         self._replying = False
+        answerable = response in self._questions
+        self._questions.clear()  # one at a time: an earlier one cut before its end is forgotten
         if not asks(text):
             await self._wake.sleep(Sleep.ANSWERED)  # nothing happens if it was asleep: an announcement
         elif self._wake.awake:
             await self.push_frame(WakeFrame(awake=True))
             await self._arm()
-        else:
+        elif answerable:
             await self._wake.listen()
 
     async def woke(self, by: Wake) -> None:

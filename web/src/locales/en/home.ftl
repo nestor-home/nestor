@@ -51,7 +51,7 @@ home-talking = Talking with { $people }
 home-talking-someone = Conversation under way
 home-nothing-now = Nothing right now.
 home-next = Coming up
-home-quiet-now = Silence until { $until }, unless urgent.
+home-quiet-now = Silence until { $until }: messages go in writing.
 home-quiet-later = Quiet hours from { $from } to { $to }.
 home-upcoming-unless = Unless someone answers first.
 

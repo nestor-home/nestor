@@ -134,7 +134,6 @@ class AlertKeeper(Component):
                 owner,
                 notification,
                 origin=alert.created_in,
-                urgent=alert.urgent,
                 private=item is not None and item.owner is not None,  # a mail is its owner's
             )
         except Exception:  # one alert failing never stops the others

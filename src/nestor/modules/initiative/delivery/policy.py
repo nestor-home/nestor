@@ -5,9 +5,13 @@ Spoken only when the home is sure, written otherwise:
 - they are in a room with a satellite → said there; when the home only knows that they are home, by the
   household's main satellite; then a message if nobody reacts;
 - they are in a room without a satellite → message;
-- quiet hours → nothing spoken unless urgent; the message still goes (the phone decides how to ring);
+- quiet hours → nothing spoken, ever; the message still goes in writing (the phone decides how to ring);
 - no presence information → message; said only back into a spoken conversation still going on, or when
   there is nowhere to write (someone without a phone).
+
+A question said aloud may be answered there without the wake word (`listen`) only where the person is known to be:
+the room presence places them in, or the spoken conversation still going on. Elsewhere they answer by waking the
+device, or the written follow-up comes.
 """
 
 from collections.abc import Iterable
@@ -47,6 +51,7 @@ class Plan:
     spoken: Address | None
     written: Address | None
     reason: Message  # why, rendered in the reader's language by a Localizer
+    listen: bool = False  # said to the person known to be there: the room may be heard for their answer
 
     @property
     def follow_up(self) -> bool:
@@ -69,7 +74,6 @@ class DeliveryPolicy:
         origin: Address | None,
         now: datetime,
         written: bool = False,
-        urgent: bool = False,
         origin_open: bool = False,
     ) -> Plan:
         """`origin_open`: the conversation it came from is spoken and still going on."""
@@ -84,12 +88,17 @@ class DeliveryPolicy:
 
         if written:
             return Plan(spoken=None, written=fallback, reason=Message.of("delivery-asked-in-writing"))
-        if self.quiet_hours and self.quiet_hours.contains(local) and not urgent:
+        if self.quiet_hours and self.quiet_hours.contains(local):
             return Plan(spoken=None, written=reach, reason=Message.of("delivery-quiet-hours"))
         if person is None or presence is None:
             back = origin if origin and origin.channel in spoken_ids else None
             if back is not None and (origin_open or reach is None):
-                return Plan(spoken=back, written=reach, reason=Message.of("delivery-back-in-conversation"))
+                return Plan(
+                    spoken=back,
+                    written=reach,
+                    reason=Message.of("delivery-back-in-conversation"),
+                    listen=origin_open,
+                )
             return Plan(spoken=None, written=reach or origin, reason=Message.of("delivery-no-presence"))
         if presence.of(person.id).home is False:
             return Plan(spoken=None, written=fallback, reason=Message.of("delivery-away", person=person.name))
@@ -101,6 +110,7 @@ class DeliveryPolicy:
                     spoken=satellites[here[0]],
                     written=reach,
                     reason=Message.of("delivery-in-room", person=person.name, room=here[0]),
+                    listen=True,
                 )
             return Plan(
                 spoken=None, written=fallback, reason=Message.of("delivery-room-without-satellite", person=person.name)

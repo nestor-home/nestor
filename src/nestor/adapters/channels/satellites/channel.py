@@ -123,12 +123,14 @@ class SatellitesChannel(Channel, SatelliteHost):
             return self._voice is not None and self._voice.reachable(to)
         return bool(self._showing(to.conversation))
 
-    async def send(self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...]) -> None:
+    async def send(
+        self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...], *, listen: bool = False
+    ) -> None:
         """Says or shows `text`; a satellite shows no file."""
         self.check_serves(to, medium)
         if medium is Medium.SPOKEN:
             assert self._voice is not None
-            await self._voice.say(to, text, self._send_timeout_s)
+            await self._voice.say(to, text, self._send_timeout_s, listen=listen)
             return
         showing = self._showing(to.conversation)
         if not showing:

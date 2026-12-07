@@ -376,7 +376,7 @@ async def test_a_household_alert_never_reads_someones_own_mail() -> None:
     assert home.triage_model.requests == []
 
 
-async def test_how_urgent_an_alert_is_was_set_when_it_was_created() -> None:
+async def test_in_quiet_hours_even_an_urgent_alert_is_written_and_the_model_never_decides_urgency() -> None:
     home = Home("Urgent.", "Pas urgent.", quiet=ALL_DAY)
     async with home.running() as keeper:
         await keeper.book.create(on_mail("la convocation", urgent=True, owner=MATHIS.id))
@@ -384,7 +384,7 @@ async def test_how_urgent_an_alert_is_was_set_when_it_was_created() -> None:
         home.inbox.deliver(parcel("URGENT : convocation et facture", owner=MATHIS.id))
         await home.settle()
     reasons = [e.reason.id for e in await home.journal.history(DeliveryConsidered)]
-    assert sorted(reasons) == ["delivery-home-main-satellite", "delivery-quiet-hours"]
+    assert reasons == ["delivery-quiet-hours", "delivery-quiet-hours"], "nothing is said aloud in the quiet hours"
     assert "urgent" not in home.triage_model.requests[0].messages[0].content, "the model is not asked"
 
 

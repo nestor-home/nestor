@@ -42,10 +42,10 @@ class PlayedText(FrameProcessor):
     """Placed after the transport output, where text arrives only once its audio has been played.
 
     It follows one response at a time (from its start frame): the words played so far, and whether
-    its end has been played too; `ended` hears the words of each response played to its end.
+    its end has been played too; `ended` hears each response played to its end: its start frame's id, its words.
     """
 
-    def __init__(self, ended: Callable[[str], Awaitable[None]] | None = None) -> None:
+    def __init__(self, ended: Callable[[int, str], Awaitable[None]] | None = None) -> None:
         super().__init__()
         self._ended = ended
         self._response: int | None = None
@@ -68,8 +68,8 @@ class PlayedText(FrameProcessor):
             self._words.append(word)
         elif isinstance(frame, LLMFullResponseEndFrame):
             self._finished = self._response
-            if self._ended is not None:
-                await self._ended(" ".join(self._words))
+            if self._ended is not None and self._response is not None:
+                await self._ended(self._response, " ".join(self._words))
         await self.push_frame(frame, direction)
 
 
@@ -116,12 +116,13 @@ class AssistantBridge(FrameProcessor):
         self._answer: _Answer | None = None
         self._bot_speaking = False
         self._speaking = asyncio.Lock()  # a response's frames are never interleaved with another's
-        self._announcements: asyncio.Queue[tuple[str, asyncio.Future[None]]] = asyncio.Queue()
+        self._announcements: asyncio.Queue[tuple[str, bool, asyncio.Future[None]]] = asyncio.Queue()
 
-    async def announce(self, text: str) -> None:
-        """Speak `text` when nobody is speaking; returns once it is on its way to the synthesis."""
+    async def announce(self, text: str, *, listen: bool = False) -> None:
+        """Speak `text` when nobody is speaking; returns once it is on its way to the synthesis. `listen`: the room
+        may be heard for the answer, should it end with a question."""
         spoken = asyncio.get_running_loop().create_future()
-        self._announcements.put_nowait((text, spoken))
+        self._announcements.put_nowait((text, listen, spoken))
         await spoken
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
@@ -146,7 +147,7 @@ class AssistantBridge(FrameProcessor):
     async def cleanup(self) -> None:
         await self.cancel_task(self._announcer)
         while not self._announcements.empty():
-            _abandon(self._announcements.get_nowait()[1])
+            _abandon(self._announcements.get_nowait()[2])
         await self._cut()
         await super().cleanup()
 
@@ -204,13 +205,16 @@ class AssistantBridge(FrameProcessor):
 
     async def _announce_when_quiet(self) -> None:
         while True:
-            text, spoken = await self._announcements.get()
+            text, listen, spoken = await self._announcements.get()
             try:
                 await self._until_quiet()
                 if spoken.done():
                     continue  # the sender gave up waiting: too late to say it
                 async with self._speaking:  # free unless a reply is streaming, which is not quiet
-                    await self.push_frame(LLMFullResponseStartFrame())
+                    start = LLMFullResponseStartFrame()
+                    if listen:
+                        self._gate.hear_answer_to(start.id)
+                    await self.push_frame(start)
                     await self.push_frame(LLMTextFrame(text))
                     await self.push_frame(LLMFullResponseEndFrame())
                 self._show(text)

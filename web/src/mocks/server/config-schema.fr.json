@@ -883,7 +883,7 @@
             "suggest_values": null,
             "variants": null,
             "title": "Heures calmes",
-            "help": "Ex. 22:30-07:30. Rien à voix haute, sauf urgence."
+            "help": "Ex. 22:30-07:30. Rien à voix haute : les messages partent par écrit."
           }
         },
         "main_room": {

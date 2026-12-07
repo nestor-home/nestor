@@ -134,7 +134,7 @@ class PersonConfig(Section):
 
 
 class InitiativeConfig(Section):
-    quiet_hours: str | None = None  # "22:30-07:30", in the persona's timezone: nothing spoken unless urgent
+    quiet_hours: str | None = None  # "22:30-07:30", in the persona's timezone: nothing spoken, messages go in writing
     main_room: str | None = None  # the satellite to speak through when the home only knows someone is home
     # spoken but unanswered → written after this delay
     follow_up_after_s: float = Field(default=180.0, gt=0, json_schema_extra=ADVANCED)

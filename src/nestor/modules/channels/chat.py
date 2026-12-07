@@ -176,7 +176,9 @@ class ChatChannel(Channel):
         self._assistant = assistant
         await self._closing.wait()
 
-    async def send(self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...]) -> None:
+    async def send(
+        self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...], *, listen: bool = False
+    ) -> None:
         self.check_serves(to, medium)
         if self._closing.is_set():
             raise ProviderError(self.name, "the channel is closed", transient=False)

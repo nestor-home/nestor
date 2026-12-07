@@ -92,14 +92,15 @@ class SatelliteVoice(AudioOffers):
     def reachable(self, to: Address) -> bool:
         return any(s.address == to for s in self._sessions.values())
 
-    async def say(self, to: Address, text: str, timeout_s: float) -> None:
-        """Speak an unprompted message in a room once nobody is speaking there."""
+    async def say(self, to: Address, text: str, timeout_s: float, *, listen: bool = False) -> None:
+        """Speak an unprompted message in a room once nobody is speaking there; `listen`: said to the person known to
+        be there, who may answer a question it ends with without waking the device."""
         sessions = [s for s in self._sessions.values() if s.address == to]
         if not sessions:
             raise ProviderError(PROVIDER, f"nobody is connected in {to}", transient=True)
         try:
             async with asyncio.timeout(timeout_s):
-                await sessions[-1].say(text)
+                await sessions[-1].say(text, listen=listen)
         except TimeoutError:
             raise ProviderError(PROVIDER, f"nobody stopped speaking in {to}", transient=True) from None
 

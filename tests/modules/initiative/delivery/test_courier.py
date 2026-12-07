@@ -2,9 +2,11 @@
 
 import asyncio
 
-from nestor.core import PersonId, ProviderError, new_id
+import pytest
+
+from nestor.core import PersonId, ProviderError
 from nestor.core.i18n import Message
-from nestor.modules.channels import Address, Attachment, AttachmentKind, Exchange, InboundMessage, Medium, Sender
+from nestor.modules.channels import Address, Attachment, AttachmentKind, InboundMessage, Medium, Sender
 from nestor.modules.cognition.tools import Toolbox
 from nestor.modules.conversation import (
     SILENT,
@@ -22,7 +24,6 @@ from nestor.modules.conversation import (
 )
 from nestor.modules.home import Granularity
 from nestor.modules.household import Account, Household, Person
-from nestor.modules.identity import Speaker
 from nestor.modules.initiative import (
     Courier,
     Delivered,
@@ -56,10 +57,12 @@ class Messaging(InMemoryChannel):
     sends = frozenset(AttachmentKind)
     refuses = False  # nothing written gets through
 
-    async def send(self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...]) -> None:
+    async def send(
+        self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...], *, listen: bool = False
+    ) -> None:
         if self.refuses:
             raise ProviderError(self.channel_id, "unreachable", transient=True)
-        await super().send(to, text, medium, attachments)
+        await super().send(to, text, medium, attachments, listen=listen)
 
 
 def courier(
@@ -115,6 +118,25 @@ async def test_an_unanswered_announcement_is_followed_by_a_message() -> None:
     assert [a for a, _ in telegram.sent] == [TELEGRAM]
     considered = (await journal.history(DeliveryConsidered))[0]
     assert considered.reason == Message.of("delivery-home-main-satellite", person="Mathis", room="salon")
+
+
+@pytest.mark.parametrize(
+    ("presence", "listens"),
+    [
+        (StaticPresence(Granularity.PERSON_ROOM).set("mathis", home=True, room="salon"), True),
+        (StaticPresence().set("mathis", home=True), False),
+    ],
+    ids=["in the room", "only home"],
+)
+async def test_the_room_is_heard_for_the_answer_only_where_presence_places_the_person(
+    presence: StaticPresence, listens: bool
+) -> None:
+    sender, journal, voice, _ = courier(presence, follow_up_after_s=10)
+    async with sender:
+        await sender.deliver(MATHIS, Notification("Tu as pris ton médicament ?", PARCEL))
+    assert voice.listened == [listens]
+    [considered] = await journal.history(DeliveryConsidered)
+    assert considered.listen is listens
 
 
 async def test_a_private_message_is_only_announced_aloud_and_written_at_once() -> None:
@@ -183,23 +205,20 @@ async def test_a_private_message_with_nothing_to_tell_is_neither_written_nor_ann
     assert [w.reason for w in await journal.history(DeliveryWithheld)] == ["une publicité"]
 
 
-async def test_a_reaction_cancels_the_follow_up() -> None:
+async def test_an_answer_said_in_the_room_joins_the_announcement_and_cancels_the_follow_up() -> None:
+    """The person heard it and answers aloud (waking the device): the answer is a turn of the conversation the
+    announcement opened, and nothing is written after."""
     sender, journal, _, telegram = courier(StaticPresence().set("mathis", home=True))
     async with sender:
         await sender.deliver(MATHIS, Notification("Le colis est arrivé.", PARCEL))
-        await journal.publish(
-            UserTurn(
-                medium=Medium.WRITTEN,
-                exchange=Exchange(conversation_id="c1", turn_id=new_id()),
-                source="voice",
-                session=SALON.session,
-                address=SALON,
-                text="Super, merci",
-                speaker=Speaker.unknown(),
-            )
-        )
+        heard = InboundMessage(address=SALON, sender=None, text="Super, merci", medium=Medium.SPOKEN)
+        await sender.agent.respond(heard).collect()
         await followed(sender)
     assert telegram.sent == []
+    [announced] = await journal.history(NotificationTurn)
+    [answer] = await journal.history(UserTurn)
+    assert answer.session == announced.address.session == SALON.session
+    assert answer.exchange.conversation_id == announced.exchange.conversation_id
 
 
 async def test_closing_drops_pending_follow_ups() -> None:

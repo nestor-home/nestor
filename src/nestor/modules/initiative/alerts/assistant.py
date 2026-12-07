@@ -53,7 +53,7 @@ class AlertTools(ToolProvider, ContextProvider):
             "condition": {"type": "string", "description": "what must hold to tell, in the person's words"},
             "frequency": {"type": "string", "enum": list(Frequency)},
             "until": {"type": "string", "description": "the local date and time it ends at the latest"},
-            "urgent": {"type": "boolean", "description": "tell at once, even in quiet hours (default false)"},
+            "urgent": {"type": "boolean", "description": "tell at once, in writing during quiet hours (default false)"},
         }
         if self.book.kinds:
             properties["kinds"] = {"type": "array", "items": {"type": "string", "enum": sorted(self.book.kinds)}}

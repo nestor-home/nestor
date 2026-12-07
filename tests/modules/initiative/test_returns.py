@@ -64,10 +64,12 @@ class VoiceChannel(InMemoryChannel):
     def reachable(self, to: Address, medium: Medium) -> bool:
         return self.connected and super().reachable(to, medium)
 
-    async def send(self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...]) -> None:
+    async def send(
+        self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...], *, listen: bool = False
+    ) -> None:
         if self.broken:
             raise ProviderError("voice", "speaker unplugged", transient=True)
-        await super().send(to, text, medium, attachments)
+        await super().send(to, text, medium, attachments, listen=listen)
 
 
 class Home:

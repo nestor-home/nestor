@@ -163,8 +163,12 @@ class Channel(Component, ABC):
     async def serve(self, assistant: Assistant) -> None: ...
 
     @abstractmethod
-    async def send(self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...]) -> None:
-        """Send `text` by itself (a notification, a message to pass on) with `attachments` of the kinds it `sends`."""
+    async def send(
+        self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...], *, listen: bool = False
+    ) -> None:
+        """Send `text` by itself (a notification, a message to pass on) with `attachments` of the kinds it `sends`.
+        `listen`: said aloud to the person known to be there, so a spoken channel may hear the room for the answer to a
+        question it ends with; a written channel ignores it."""
 
     @property
     def rooms(self) -> frozenset[str]:

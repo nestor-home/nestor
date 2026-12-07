@@ -63,8 +63,8 @@ class Room:
     def reachable(self, to: Address) -> bool:
         return self.voice.reachable(to)
 
-    async def send(self, to: Address, text: str) -> None:
-        await self.voice.say(to, text, self.send_timeout_s)
+    async def send(self, to: Address, text: str, *, listen: bool = False) -> None:
+        await self.voice.say(to, text, self.send_timeout_s, listen=listen)
 
     async def close(self) -> None:
         await self.voice.close()
@@ -129,9 +129,9 @@ async def wake_at(link: FakeLink, transport: ReplayTransport, at_s: float, by: W
     return transport.clock.now()
 
 
-async def send_at(channel: Room, transport: ReplayTransport, at_s: float, text: str) -> None:
+async def send_at(channel: Room, transport: ReplayTransport, at_s: float, text: str, *, listen: bool = False) -> None:
     await transport.clock.sleep_until(at_s)
-    await channel.send(ROOM, text)
+    await channel.send(ROOM, text, listen=listen)
 
 
 @needs_recordings("complet-01")
@@ -426,24 +426,26 @@ async def test_a_wake_nobody_speaks_after_goes_back_to_sleep_without_a_turn() ->
 
 
 @pytest.mark.parametrize(
-    ("announced", "awaits", "listens"),
+    ("announced", "to_someone_there", "awaits", "listens"),
     [
-        ("Mamie, tu as pris ton médicament ?", True, True),
-        ("Mamie, tu as pris ton médicament ?", False, False),
-        ("Ta lessive est terminée.", True, False),
+        ("Mamie, tu as pris ton médicament ?", True, True, True),
+        ("Mamie, tu as pris ton médicament ?", False, True, False),
+        ("Mamie, tu as pris ton médicament ?", True, False, False),
+        ("Ta lessive est terminée.", True, True, False),
     ],
-    ids=["question", "not here", "no question"],
+    ids=["question", "maybe nobody there", "not here", "no question"],
 )
 async def test_a_question_said_unprompted_opens_the_microphone_once_played_where_it_may(
-    announced: str, awaits: bool, listens: bool
+    announced: str, to_someone_there: bool, awaits: bool, listens: bool
 ) -> None:
-    """C9: `intent.listen` follows the question once it has been played whole (W5 counts from there), only where the
-    household lets the assistant wait for an answer; nobody answering, the device sleeps again."""
+    """C9: `intent.listen` follows the question once it has been played whole (W5 counts from there), only when it
+    was said to the person known to be there and the household lets the device wait for answers; nobody answering,
+    the device sleeps again."""
     transport = ReplayTransport([], tail_s=4)
     link = FakeLink(clock=transport.clock)
     link.awaits_answers = awaits
     async with serving(FakeAssistant([]), ScriptedSTT(transport, []), ToneTTS(transport.clock), listen_s=0.5) as room:
-        announcement = asyncio.create_task(send_at(room, transport, 0.3, announced))
+        announcement = asyncio.create_task(send_at(room, transport, 0.3, announced, listen=to_someone_there))
         await converse(room, transport, link)
         await announcement
 

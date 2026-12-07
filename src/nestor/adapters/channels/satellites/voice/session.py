@@ -113,9 +113,9 @@ class VoiceSession:
     async def stop(self) -> None:
         await self._runner.cancel()
 
-    async def say(self, text: str) -> None:
-        """Speak an unprompted message once nobody is speaking."""
-        await self._bridge.announce(text)
+    async def say(self, text: str, *, listen: bool = False) -> None:
+        """Speak an unprompted message once nobody is speaking; `listen`: the room may be heard for the answer."""
+        await self._bridge.announce(text, listen=listen)
 
     async def _log_latency(self, _observer: UserBotLatencyObserver, breakdown: LatencyBreakdown) -> None:
         logger.info("voice: turn latency in %s\n%s", self.address, "\n".join(breakdown.turn_contribution_lines()))

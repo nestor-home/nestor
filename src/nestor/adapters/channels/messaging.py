@@ -179,7 +179,9 @@ class MessagingChannel(Channel, ABC):
         finally:
             await conversations.aclose()
 
-    async def send(self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...]) -> None:
+    async def send(
+        self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...], *, listen: bool = False
+    ) -> None:
         self.check_serves(to, medium)
         if self.closed:
             raise ProviderError(self.brand or self.name, "the channel is closed", transient=False)

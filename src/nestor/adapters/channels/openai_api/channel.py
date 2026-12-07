@@ -71,7 +71,9 @@ class OpenAIApiChannel(Channel):
         self._server = EmbeddedServer(self.app(assistant), host=self._host, port=self._port)
         await self._server.serve()
 
-    async def send(self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...]) -> None:
+    async def send(
+        self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...], *, listen: bool = False
+    ) -> None:
         raise ProviderError(self.name, "an API answers its clients, it cannot write to them", transient=False)
 
     def reachable(self, to: Address, medium: Medium) -> bool:

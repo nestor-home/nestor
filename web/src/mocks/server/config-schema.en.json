@@ -883,7 +883,7 @@
             "suggest_values": null,
             "variants": null,
             "title": "Quiet hours",
-            "help": "E.g. 22:30-07:30. Nothing aloud, unless urgent."
+            "help": "E.g. 22:30-07:30. Nothing aloud: messages go in writing."
           }
         },
         "main_room": {

@@ -40,3 +40,4 @@ class DeliveryConsidered(Event, event_type="initiative.considered"):
     spoken: Address | None = None
     written: Address | None = None
     person: PersonId | None = None
+    listen: bool = False  # said aloud to the person known to be there: the room may be heard for the answer
