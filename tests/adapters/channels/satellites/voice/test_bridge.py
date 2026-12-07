@@ -45,6 +45,7 @@ async def woken(
     assistant: Assistant, *, quiet_s: float = 0.5, awake: bool = True
 ) -> tuple[AssistantBridge, Wakefulness]:
     wake = FakeLink().wake
+    await wake.audio(True)
     if awake:
         await wake.wake(Wake.MANUAL)
     gate = WakeGate(wake, listen_s=60)
@@ -219,6 +220,7 @@ async def test_an_announcement_ending_as_the_device_wakes_leaves_it_listening() 
     """Only the reply to a turn ends the listening: an announcement already on its way when the person woke the device
     does not put it back to sleep."""
     wake = FakeLink().wake
+    await wake.audio(True)
     gate = WakeGate(wake, listen_s=60)
     announced = LLMFullResponseStartFrame()  # the bridge started it while the device slept
     await wake.wake(Wake.WORD, word="hey jarvis", score=0.9)

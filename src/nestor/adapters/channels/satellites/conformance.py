@@ -509,6 +509,7 @@ class FakeCore:
             return
         microphone = _Microphone(connection.audio_input_track()) if AUDIO_CAPTURE in wanted else None
         confirmations = _Confirmations(link) if microphone is not None else None
+        reception: asyncio.Future[bool] | None = None
         try:
             if microphone is not None and confirmations is not None:  # W1, then W5 before it played the core's voice
                 findings.add(Message.of("conformance-silent-asleep"), *_held(await microphone.silence()))
@@ -546,6 +547,8 @@ class FakeCore:
                 findings.add(Message.of("conformance-receives-audio"), await reception,
                              Message.of("conformance-no-receiver-report"))  # fmt: skip
         finally:
+            if reception is not None:
+                reception.cancel()
             if confirmations is not None:
                 await confirmations.close()
             if microphone is not None:

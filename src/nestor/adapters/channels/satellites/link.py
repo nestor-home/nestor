@@ -83,6 +83,7 @@ class SatelliteLink(Online):
         self._typed: asyncio.Queue[str | None] = asyncio.Queue()
         self._pictures: dict[str, asyncio.Future[bytes]] = {}  # by the id of the intent that asked for each
         self._closed = asyncio.Event()
+        self.ended = asyncio.Event()  # its end is journaled: asleep, disconnected
         self.wake = Wakefulness(satellite, journal, self.send, hears=voice and AUDIO_CAPTURE in self.allowed,
                                 awaits_answers=awaits_answers)  # fmt: skip
 
@@ -167,14 +168,15 @@ class SatelliteLink(Online):
             await self._journal.publish(
                 SatelliteDisconnected(source=SOURCE, device_id=satellite.id, room=satellite.room, reason=ended)
             )
+            self.ended.set()
 
     async def _read(self) -> LinkEnd:
         """Read the device until the link ends; why it ended."""
         while True:
             try:
                 received = await self._connection.socket.receive()
-            except RuntimeError:  # closed from the core's side
-                received = {"type": "websocket.disconnect"}
+            except RuntimeError:  # closed under it from the core's side
+                return CLOSED[closer] if (closer := self._connection.closed_by) else LinkEnd.LOST
             if received["type"] == "websocket.disconnect":
                 if (closer := self._connection.closed_by) is not None:
                     return CLOSED[closer]

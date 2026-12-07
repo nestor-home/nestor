@@ -55,7 +55,8 @@ class WakeGate(FrameProcessor, WakeListener):
     async def setup(self, setup: FrameProcessorSetup) -> None:
         await super().setup(setup)
         self._wake.listener = self
-        if self._wake.awake:  # it woke before its audio came
+        if self._wake.awake:  # it woke between its audio coming up and this session starting
+            await self.push_frame(WakeFrame(awake=True))
             await self._arm()
 
     async def cleanup(self) -> None:

@@ -123,7 +123,7 @@ class SatelliteVoice(AudioOffers):
         device = link.satellite
         if previous := self._sessions.pop(device.id, None):  # its own end leaves the device to this one
             await previous.stop()
-            await link.wake.audio(False)  # its earlier connection is gone: the device sleeps (W4)
+            await previous.wake.audio(False)  # its earlier connection is gone: the device sleeps (W4)
         body = RemoteBody(link)
         shown = link.show if TEXT_DISPLAY in link.allowed else None
         session = VoiceSession(

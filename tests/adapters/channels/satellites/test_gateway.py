@@ -304,6 +304,10 @@ async def test_a_new_link_of_a_satellite_replaces_the_previous_one() -> None:
                 await channel.send(KITCHEN, "Toujours là.", Medium.WRITTEN, ())
                 assert await received(new) == wire.TextIntent(text="Toujours là.")
                 assert await ended(journal) == [LinkEnd.REPLACED]
+                kinds = [type(e) for e in await journal.history(SatelliteConnected, SatelliteDisconnected)]
+                assert kinds == [SatelliteConnected, SatelliteDisconnected, SatelliteConnected], (
+                    "the old one ends first"
+                )
 
 
 async def test_a_device_closing_its_link_is_journaled_as_gone_by_itself() -> None:

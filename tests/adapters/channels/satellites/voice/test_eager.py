@@ -42,6 +42,7 @@ async def test_the_first_sentence_is_not_held_back_while_the_assistant_calls_a_t
     clock = ScenarioClock()
     tts = ToneTTS(clock, ttfb_s=0.0, secs_per_char=0.001)
     link = FakeLink()
+    await link.wake.audio(True)
     await link.wake.wake(Wake.MANUAL)
     gate = WakeGate(link.wake, listen_s=60)
     played = PlayedText(gate.played)

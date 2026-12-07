@@ -467,7 +467,7 @@ async def test_a_question_said_unprompted_opens_the_microphone_once_played_where
 
 
 async def test_a_device_that_does_not_take_intent_listen_is_never_said_to_listen() -> None:
-    """W5 leaves it to the device: unconfirmed, nothing opens and the journal says nothing woke (rule 13)."""
+    """W5 leaves it to the device: unconfirmed, nothing opens and the journal says nothing woke."""
     transport = ReplayTransport([], tail_s=4)
     link = FakeLink(clock=transport.clock)
     link.confirms = False
@@ -567,3 +567,7 @@ async def test_hanging_up_a_replaced_link_ends_its_session_only() -> None:
     finally:
         await room.close()
     await asyncio.gather(old, new)
+    audio = [SatelliteAudioConnected, SatelliteAudioDisconnected]
+    old_audio = [type(e) for e in await old_link.journal.history(*audio)]
+    new_audio = [type(e) for e in await new_link.journal.history(*audio)]
+    assert (old_audio, new_audio) == (audio, audio), "each link's audio goes down once, on its own link"

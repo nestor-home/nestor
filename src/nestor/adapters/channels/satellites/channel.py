@@ -157,6 +157,8 @@ class SatellitesChannel(Channel, SatelliteHost):
     async def _linked(self, connection: Connection, satellite: Satellite, manifest: Manifest) -> None:
         assert self._hosting is not None
         pairing, journal = self._hosting
+        if previous := self._links.get(satellite.id):  # replaced: the gateway closed it, its end is told first
+            await previous.ended.wait()
         link = SatelliteLink(
             connection,
             satellite,

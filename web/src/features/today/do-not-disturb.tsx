@@ -4,6 +4,7 @@ import { api, type DoNotDisturb, keys } from "@/api";
 import { CardHead } from "@/components/card";
 import { IconTile } from "@/components/marks";
 import { useNotify } from "@/components/notices";
+import { FormError } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";
 import { moment } from "@/lib/dates";
@@ -17,10 +18,8 @@ export function DoNotDisturbRow({ quiet }: { quiet: DoNotDisturb }) {
   const notify = useNotify();
   const lift = useMutation({
     mutationFn: () => api.endDoNotDisturb(quiet.id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: keys.initiative });
-      notify(t("home-dnd-lifted", { assistant: me.assistant }));
-    },
+    onSuccess: () => notify(t("home-dnd-lifted", { assistant: me.assistant })),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.initiative }),
   });
   const where = quiet.rooms.length ? quiet.rooms.join(", ") : t("home-dnd-home");
   return (
@@ -37,6 +36,7 @@ export function DoNotDisturbRow({ quiet }: { quiet: DoNotDisturb }) {
           ) : null
         }
       />
+      <FormError error={lift.error} />
     </li>
   );
 }
