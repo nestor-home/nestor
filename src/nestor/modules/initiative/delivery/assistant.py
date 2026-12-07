@@ -32,8 +32,8 @@ class DoNotDisturbTools(ToolProvider, ContextProvider):
                 "until": {"type": "string", "description": "the local date and time it ends: 2026-11-03T21:00"},
                 "rooms": {
                     "type": "array",
-                    "items": {"type": "string", "enum": sorted(self._rooms())},
-                    "description": "where; the room you are spoken to in when left out",
+                    "items": {"type": "string"},
+                    "description": "rooms with a satellite, by name; the room you are spoken to in when left out",
                 },
                 "home": {"type": "boolean", "description": "the whole home (default false)"},
             },
