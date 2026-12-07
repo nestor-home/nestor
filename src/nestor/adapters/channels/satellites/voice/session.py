@@ -1,6 +1,7 @@
 """One satellite's voice: its own realtime pipeline from the microphone to the speaker.
 
-transport in → (voice listener) → STT → user turns (VAD, Smart Turn, backchannels) → assistant bridge
+transport in → wake gate (asleep: nothing further) → (voice listener) → STT → user turns (VAD, Smart Turn,
+backchannels) → assistant bridge
 → response watcher → say → TTS (eager flush) → play → transport out → played text
 """
 
@@ -15,12 +16,15 @@ from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.transports.base_transport import BaseTransport
 from pipecat.workers.runner import WorkerRunner
 
+from nestor.adapters.channels.satellites.settings import LISTEN_S
 from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, PlayedText
 from nestor.adapters.channels.satellites.voice.embodiment import Embodiment
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
 from nestor.adapters.channels.satellites.voice.resilience import Injector, Outage, SpeechFallbacks
 from nestor.adapters.channels.satellites.voice.speech import Speech
 from nestor.adapters.channels.satellites.voice.turns import TurnSettings, user_turns
+from nestor.adapters.channels.satellites.voice.waking import WakeGate
+from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.adapters.models.pipecat import SAMPLE_RATE
 from nestor.adapters.models.pipecat.eager import ResponseWatcher
 from nestor.modules.behavior import Body
@@ -37,6 +41,7 @@ class SessionSettings:
     stt_phrase: str  # said when the transcription fails (`voice-stt-down` in the household's language)
     clips: Mapping[Outage, OutputAudioRawFrame] = field(default_factory=dict)
     quiet_s: float = 0.5  # silence required before an unprompted message is spoken
+    listen_s: float = LISTEN_S  # how long the microphone stays open for speech after a wake or a question
 
 
 class VoiceSession:
@@ -50,20 +55,30 @@ class VoiceSession:
         assistant: Assistant,
         address: Address,
         settings: SessionSettings,
+        wake: Wakefulness,
         body: Body | None = None,
         shown: Callable[[str], None] | None = None,
     ) -> None:
-        """`body` is animated in sync with the played audio; `shown` receives what is said, to show it."""
+        """`wake` is the device's wake state; `body` is animated in sync with the played audio; `shown` receives what
+        is said, to show it."""
         self.address = address
-        played = PlayedText()
+        gate = WakeGate(wake, listen_s=settings.listen_s)
+        played = PlayedText(gate.played)
         listener = VoiceListener(assistant, address) if assistant.voice_wait_s else None
         self._bridge = AssistantBridge(
-            assistant, address=address, played=played, listener=listener, quiet_s=settings.quiet_s, shown=shown
+            assistant,
+            address=address,
+            played=played,
+            gate=gate,
+            listener=listener,
+            quiet_s=settings.quiet_s,
+            shown=shown,
         )
         say, play = Injector(name="say"), Injector(name="play")
         pipeline = Pipeline(
             [
                 transport.input(),
+                gate,
                 *([listener] if listener else []),
                 speech.stt(),
                 user_turns(settings.turns),

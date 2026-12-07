@@ -224,7 +224,16 @@ def secure(scope: Mapping[str, Any]) -> bool:
         return False
 
 
+CLOSED_BY = "nestor.closed_by"  # in a link's ASGI scope once the core closes it: its `Close`
+
+
+def closed_by(socket: WebSocket) -> Close | None:
+    """Why the core closed the link of `socket`, when it did."""
+    return socket.scope.get(CLOSED_BY)
+
+
 async def _close(socket: WebSocket, code: Close) -> None:
+    socket.scope[CLOSED_BY] = code
     with contextlib.suppress(RuntimeError):  # closed already, or the device left first
         await socket.close(code)
 

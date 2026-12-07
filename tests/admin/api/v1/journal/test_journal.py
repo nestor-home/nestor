@@ -278,11 +278,19 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
     from nestor.modules.satellites import (
         DeclaredCapability,
         Device,
+        LinkEnd,
         Manifest,
         PersonDetected,
+        SatelliteAnswersSet,
+        SatelliteAudioConnected,
+        SatelliteAudioDisconnected,
         SatelliteConnected,
         SatelliteDisconnected,
+        SatelliteSlept,
+        SatelliteWoke,
+        Sleep,
         SpeechActivityObserved,
+        Wake,
     )
 
     mathis = PersonId("mathis")
@@ -377,7 +385,16 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
             SatelliteConnected(
                 source="voice", device_id="reachy-salon", room="salon", software=SOFTWARE, protocol=PROTOCOL
             ),
-            SatelliteDisconnected(source="voice", device_id="reachy-salon", room="salon"),
+            SatelliteDisconnected(source="voice", device_id="reachy-salon", room="salon", reason=LinkEnd.LEFT),
+            SatelliteAudioConnected(source="voice", device_id="reachy-salon", room="salon"),
+            SatelliteWoke(
+                source="voice", device_id="reachy-salon", room="salon", by=Wake.WORD, word="hey jarvis", score=0.82
+            ),
+            SatelliteSlept(source="voice", device_id="reachy-salon", room="salon", reason=Sleep.NO_SPEECH, turn=False),
+            SatelliteWoke(source="voice", device_id="reachy-salon", room="salon", by=Wake.LISTEN),
+            SatelliteSlept(source="voice", device_id="reachy-salon", room="salon", reason=Sleep.CANCELLED, turn=True),
+            SatelliteAudioDisconnected(source="voice", device_id="reachy-salon", room="salon"),
+            SatelliteAnswersSet(source="admin", device_id="reachy-salon", awaits=False),
             PersonDetected(source="voice", device_id="reachy-salon", room="salon", count=2, confidence=0.87),
             PersonDetected(source="voice", device_id="reachy-salon", room="salon", count=1, confidence=0.5),
             SpeechActivityObserved(source="voice", device_id="reachy-salon", room="salon", active=True),
@@ -424,7 +441,13 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
             ("journal-detail-allowed", {"count": 2}),
             ("journal-satellite-revoked", {"device": "reachy-salon"}),
             ("journal-satellite-connected", {"device": "reachy-salon"}),
-            ("journal-satellite-disconnected", {"device": "reachy-salon"}),
+            ("journal-satellite-disconnected", {"device": "reachy-salon", "reason": "left"}),
+            ("journal-satellite-audio-connected", {"device": "reachy-salon"}),
+            ("journal-satellite-woke", {"device": "reachy-salon", "by": "word"}),
+            ("journal-satellite-slept", {"device": "reachy-salon", "reason": "no_speech", "turn": "no"}),
+            ("journal-satellite-woke", {"device": "reachy-salon", "by": "listen"}),
+            ("journal-satellite-audio-disconnected", {"device": "reachy-salon"}),
+            ("journal-satellite-answers", {"device": "reachy-salon", "awaits": "no"}),
             ("journal-person-detected", {"count": 2, "device": "reachy-salon"}),
             ("journal-detail-confidence", {"confidence": 0.87}),
             ("journal-speech-activity", {"active": "yes", "device": "reachy-salon"}),
@@ -444,6 +467,10 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
             "2 personnes vues par reachy-salon",
             "1 personne vue par reachy-salon",
             "Confiance : 87\N{NO-BREAK SPACE}%",
+            "Satellite reachy-salon déconnecté (salon) : il a fermé sa liaison",
+            "reachy-salon a entendu son mot de réveil (salon)\n« hey jarvis », confiance 82\N{NO-BREAK SPACE}%",
+            "reachy-salon n'écoute plus (salon) : personne n'a parlé",
+            "reachy-salon n'écoute plus (salon) : coupé sur l'appareil",
             "bla bla…",
         ):
             assert sentence in said, sentence

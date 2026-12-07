@@ -159,8 +159,16 @@ class SatellitesChannel(Channel, SatelliteHost):
     ) -> None:
         assert self._hosting is not None
         pairing, journal = self._hosting
-        link = SatelliteLink(socket, satellite, manifest, journal, allowed=allowed, voice=self._voice is not None,
-                             reported=lambda status: pairing.reported(satellite.id, status))  # fmt: skip
+        link = SatelliteLink(
+            socket,
+            satellite,
+            manifest,
+            journal,
+            allowed=allowed,
+            voice=self._voice is not None,
+            reported=lambda status: pairing.reported(satellite.id, status),
+            awaits_answers=lambda: (pairing.satellite(satellite.id) or satellite).awaits_answers,
+        )
         self._links[satellite.id] = link
         try:
             with pairing.online(satellite.id, link, manifest):

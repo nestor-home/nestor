@@ -13,6 +13,7 @@ from nestor.runtime.config import SPEECH_MODEL, TRANSCRIPTION_MODEL
 from nestor.runtime.plugins import ChannelSettings, Services
 
 VOICE_REQUIREMENT = "nestor-home[voice]"
+LISTEN_S = 5.0  # not measured yet: the wake bench will set it
 PORT = 8471  # the admin's default plus one; clear of Gradio (7860), llama.cpp (8080) and other usual ports
 
 
@@ -27,6 +28,9 @@ class VoiceSettings(BaseModel):
     stt_fallback: str | None = None  # said when the transcription fails; default: `voice-stt-down`
     fallback_clips: Path | None = None  # `stt.wav` and `tts.wav`, played when the synthesis is down
     quiet_s: float = Field(default=0.5, ge=0)  # silence before an unprompted message is spoken
+    # How long a device's microphone stays open for speech after it wakes or after a question, before it sleeps
+    # again (`intent.sleep {no_speech}`); not measured yet.
+    listen_s: float = Field(default=LISTEN_S, gt=0)
 
 
 class SatellitesSettings(ChannelSettings):
@@ -64,6 +68,7 @@ def build(settings: SatellitesSettings, name: str, services: Services) -> Compon
                 if said.stt_fallback is not None
                 else services.localizer.format(Message.of("voice-stt-down"), services.locale),
                 quiet_s=said.quiet_s,
+                listen_s=said.listen_s,
                 clips=load_clips(said.fallback_clips),
             ),
         )

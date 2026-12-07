@@ -2,16 +2,19 @@
 
 Text comes back out of the transport output only when it is played (the synthesis's word
 timestamps, or the sentence once its audio is out): a `[laughs]` animates the body when the laugh
-is heard, not when the agent writes it. Behaviour follows the turns: listening while the user
-speaks, thinking until the answer starts, speaking, then idle.
+is heard, not when the agent writes it. Behaviour follows the turns and the wake cycle: listening once the device
+wakes and while the user speaks, thinking until the answer starts, speaking, listening again when the answer asks
+something, and idle while the device sleeps.
 """
 
 import re
+from dataclasses import dataclass
 
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
     InterruptionFrame,
+    SystemFrame,
     TTSTextFrame,
     UserStartedSpeakingFrame,
     UserStoppedSpeakingFrame,
@@ -31,6 +34,14 @@ VOICE_TAGS = {
     "clears throat": Expression.AHEM,
 }
 _TAG = re.compile(r"\[([a-z ]+)\]")
+_CLOSING = " \t\n\u00a0\"'\u00bb\u201d\u2019)]"  # what may close a sentence after its last mark
+
+
+@dataclass
+class WakeFrame(SystemFrame):
+    """The device listens (again), or sleeps (`voice.waking`)."""
+
+    awake: bool
 
 
 def expressions_in(text: str) -> list[Expression]:
@@ -42,6 +53,11 @@ def words_in(text: str) -> int:
     return len(_TAG.sub(" ", text).split())
 
 
+def asks(text: str) -> bool:
+    """Whether what was said ends with a question, whatever closes it (quotes, brackets, a voice tag)."""
+    return _TAG.sub(" ", text.lower()).rstrip(_CLOSING).endswith("?")
+
+
 class Embodiment(BaseObserver):
     """`output` is the transport output, behind which text means "just played"."""
 
@@ -50,6 +66,7 @@ class Embodiment(BaseObserver):
         self._body = body
         self._output = output
         self._user_speaking = False
+        self._awake = False
         self._partial = ""  # a tag split by word timestamps: "[clears" then "throat]"
 
     async def on_push_frame(self, data: FramePushed) -> None:
@@ -60,7 +77,11 @@ class Embodiment(BaseObserver):
             return
         if not data.first_push:
             return
-        if isinstance(frame, UserStartedSpeakingFrame | InterruptionFrame):
+        if isinstance(frame, WakeFrame):
+            self._awake = frame.awake
+            self._user_speaking = self._user_speaking and frame.awake
+            self._body.set_behavior(Behavior.LISTENING if frame.awake else Behavior.IDLE)
+        elif isinstance(frame, UserStartedSpeakingFrame | InterruptionFrame):
             self._user_speaking = True
             self._partial = ""
             self._body.set_behavior(Behavior.LISTENING)
@@ -69,8 +90,8 @@ class Embodiment(BaseObserver):
             self._body.set_behavior(Behavior.THINKING)
         elif isinstance(frame, BotStartedSpeakingFrame):
             self._body.set_behavior(Behavior.SPEAKING)
-        elif isinstance(frame, BotStoppedSpeakingFrame) and not self._user_speaking:
-            self._body.set_behavior(Behavior.IDLE)  # cut off by the user: it keeps listening instead
+        elif isinstance(frame, BotStoppedSpeakingFrame) and not (self._user_speaking or self._awake):
+            self._body.set_behavior(Behavior.IDLE)  # awake, the wake cycle says what comes next
 
     def _played(self, text: str) -> None:
         text = self._partial + text

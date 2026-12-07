@@ -58,7 +58,10 @@ async def test_the_reference_satellite_conforms() -> None:
         "claims its token once its device code is typed (P2)",
         "opens its link with its token, a hello first, as the paired device (L1)",
         "receives the core's audio (A1, A2)",
-        "sends its microphone audio (A1, A2)",
+        "sends its microphone audio once told to listen right after the core's voice (A1, W5)",
+        "sends only silence before it is woken (W1)",
+        "ignores intent.listen when it has not just played the core's voice (W5)",
+        "sends only silence again once told to sleep (W4)",
         "acknowledges intent.text within 1 s",
         "forgets a refused token and pairs again (L2, P8)",
         "offers no audio when audio is not allowed (A1)",
@@ -87,6 +90,7 @@ async def test_a_device_is_only_checked_on_what_it_declared(manifest: Manifest) 
     assert not {"acknowledges intent.identify within 1 s", "keeps polling after a pending identify (I1)"} & checks
     assert "reports where its software stands (U1)" not in checks
     assert ("receives the core's audio (A1, A2)" in checks) is (manifest is SPEAKER)
+    assert ("sends only silence again once told to sleep (W4)" in checks) is (manifest is SPEAKER)
 
 
 async def test_a_driver_can_be_any_program() -> None:
@@ -122,6 +126,10 @@ async def test_a_driver_program_that_exits_is_reported() -> None:
         (Faults(installs_unreported=True), "never installs a version it did not report (U2)"),
         (Faults(opens_unasked_media=True), "opens no media connection unless asked (M1)"),
         (Faults(ends_media=False), "ends the session when told (M2)"),
+        (Faults(streams_asleep=True), "sends only silence before it is woken (W1)"),
+        (Faults(listens_unprompted=True), "ignores intent.listen when it has not just played the core's voice (W5)"),
+        (Faults(listens=False), "sends its microphone audio once told to listen right after the core's voice (A1, W5)"),
+        (Faults(sleeps=False), "sends only silence again once told to sleep (W4)"),
     ],
     ids=[
         "no acks",
@@ -141,6 +149,10 @@ async def test_a_driver_program_that_exits_is_reported() -> None:
         "installs what it is told",
         "opens media unasked",
         "never ends media",
+        "streams asleep",
+        "listens unprompted",
+        "never listens",
+        "never sleeps",
     ],
 )
 async def test_a_broken_satellite_is_caught(faults: Faults, failing: str) -> None:

@@ -7816,6 +7816,30 @@
                     "title": "Silence before speaking up (seconds)",
                     "help": null
                   }
+                },
+                "listen_s": {
+                  "default": 5.0,
+                  "exclusiveMinimum": 0,
+                  "title": "Listen S",
+                  "type": "number",
+                  "x-nestor": {
+                    "field": "listen_s",
+                    "title_id": "config-channel-satellites-voicesettings-listen_s",
+                    "help_id": "config-channel-satellites-voicesettings-listen_s-help",
+                    "fallback_title_id": "config-field-listen_s",
+                    "secret": false,
+                    "secret_values": false,
+                    "advanced": false,
+                    "group": "channel-satellites-voicesettings",
+                    "reference": null,
+                    "model_type": null,
+                    "brands": null,
+                    "suggest_keys": null,
+                    "suggest_values": null,
+                    "variants": null,
+                    "title": "Listening after a wake or a question (seconds)",
+                    "help": "Nobody speaks within it: the satellite goes back to sleep."
+                  }
                 }
               },
               "required": [

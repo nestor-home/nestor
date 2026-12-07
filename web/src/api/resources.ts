@@ -212,6 +212,13 @@ export const api = {
     );
     return { blob: blob as Blob, name };
   },
+  setAnswers: (device: string, awaits: boolean) =>
+    unwrap(
+      client.PUT("/api/v1/satellites/{device_id}/answers", {
+        params: { path: { device_id: device } },
+        body: { awaits },
+      }),
+    ),
   setMediaAccess: (device: string, body: MediaAccessChange) =>
     unwrap(
       client.PUT("/api/v1/satellites/{device_id}/media/access", { params: { path: { device_id: device } }, body }),

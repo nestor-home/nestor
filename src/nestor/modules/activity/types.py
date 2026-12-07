@@ -8,7 +8,7 @@ from enum import StrEnum
 class Activity(StrEnum):
     """What the agent is doing, the first that holds in this order."""
 
-    LISTENING = "listening"  # a satellite hears someone speak
+    LISTENING = "listening"  # a satellite is awake: its microphone is open to the conversation
     SPEAKING = "speaking"  # an answer's words are coming out
     THINKING = "thinking"  # an answer is being prepared (model, tools), or an unprompted message composed
     WORKING = "working"  # delegated tasks are running, nothing else
@@ -22,7 +22,7 @@ class AgentActivity:
     since: datetime  # when it entered this state, as this instance saw it
     replies: int  # answers being produced
     tasks: int  # delegated tasks running
-    listening_rooms: tuple[str, ...]  # where a satellite hears someone speak, sorted
+    listening_rooms: tuple[str, ...]  # where a satellite is awake, sorted
     quiet: bool  # within the quiet hours
 
     def same_as(self, other: "AgentActivity | None") -> bool:

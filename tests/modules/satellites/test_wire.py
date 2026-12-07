@@ -14,7 +14,9 @@ from nestor.modules.satellites import (
     PairingState,
     PairingStatus,
     PairingTicket,
+    SleepReason,
     UpdateState,
+    WakeTrigger,
     wire,
 )
 from nestor.modules.satellites.types import DeclaredCapability
@@ -46,6 +48,11 @@ MESSAGES: list[wire.Message] = [
     wire.MediaCloseIntent(session="s1"),
     wire.SnapshotIntent(),
     wire.SnapshotReport(of="intent-2", jpeg="/9j/4AAQSkZJRg=="),
+    wire.WakeObservation(by=WakeTrigger.WORD, word="hey jarvis", score=0.87),
+    wire.WakeObservation(by=WakeTrigger.MANUAL),
+    wire.WakeCancelled(),
+    wire.ListenIntent(),
+    wire.SleepIntent(reason=SleepReason.NO_SPEECH),
 ]
 
 
@@ -121,6 +128,13 @@ OFF_CONTRACT = {
     ),
     "notes with nothing to install": _with(
         wire.UpdateStatusReport(state=UpdateState.CURRENT), notes="https://example.org/notes"
+    ),
+    "a wake word without its score": _with(wire.WakeObservation(by=WakeTrigger.MANUAL), by="word", word="hey"),
+    "a word for a manual wake": _with(wire.WakeObservation(by=WakeTrigger.MANUAL), word="hey", score=0.5),
+    "an empty wake word": _with(wire.WakeObservation(by=WakeTrigger.WORD, word="hey", score=0.5), word=""),
+    "a wake score above 1": _with(wire.WakeObservation(by=WakeTrigger.WORD, word="hey", score=0.5), score=1.2),
+    "a device sleeping for a reason of its own": _with(
+        wire.SleepIntent(reason=SleepReason.ANSWERED), reason="cancelled"
     ),
     "brand that is not a slug": _manifest(
         device={"id": "d", "model": "m", "room": "salon", "brand": "Pollen Robotics"}

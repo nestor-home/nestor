@@ -249,7 +249,33 @@ journal-media-closed = { $device } : session terminée après { $seconds } s, { 
 }
 journal-media-snapshot = Image prise par { $device } ({ $room })
 journal-satellite-connected = Satellite { $device } connecté ({ $room })
-journal-satellite-disconnected = Satellite { $device } déconnecté ({ $room })
+journal-satellite-disconnected = Satellite { $device } déconnecté ({ $room }) : { $reason ->
+    [left] il a fermé sa liaison
+    [replaced] une liaison plus récente a pris le relais
+    [stopped] le cœur s'est arrêté
+   *[lost] la connexion a été perdue
+}
+journal-satellite-audio-connected = { $device } : audio connecté ({ $room })
+journal-satellite-audio-disconnected = { $device } : audio déconnecté ({ $room })
+journal-satellite-woke = { $by ->
+    [word] { $device } a entendu son mot de réveil ({ $room })
+    [listen] { $device } écoute la réponse ({ $room })
+   *[manual] { $device } a été réveillé à la main ({ $room })
+}
+journal-detail-wake-word = « { $word } », confiance { NUMBER($score, style: "percent") }
+journal-satellite-slept = { $device } n'écoute plus ({ $room }) : { $reason ->
+    [answered] réponse donnée
+    [no_speech] { $turn ->
+        [yes] plus rien n'a été dit
+       *[no] personne n'a parlé
+    }
+    [cancelled] coupé sur l'appareil
+   *[lost] connexion perdue
+}
+journal-satellite-answers = { $device } : { $awaits ->
+    [yes] { $assistant } peut attendre une réponse ici
+   *[no] { $assistant } n'attend plus de réponse ici
+}
 journal-detail-software = { $name } { $version }
 journal-satellite-update-requested = { $device } : mise à jour de { $running } vers { $target } demandée
 journal-satellite-update-reported = { $state ->

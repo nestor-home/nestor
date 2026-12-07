@@ -1,7 +1,9 @@
+import pytest
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
     Frame,
+    InterruptionFrame,
     TTSTextFrame,
     UserStartedSpeakingFrame,
     UserStoppedSpeakingFrame,
@@ -9,7 +11,7 @@ from pipecat.frames.frames import (
 from pipecat.observers.base_observer import FramePushed
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
-from nestor.adapters.channels.satellites.voice.embodiment import Embodiment
+from nestor.adapters.channels.satellites.voice.embodiment import Embodiment, WakeFrame, asks
 from nestor.modules.behavior import Behavior, Expression
 from nestor.testing.behavior import RecordingBody
 
@@ -40,6 +42,20 @@ async def test_the_body_follows_the_turns() -> None:
     assert scene.behaviors == [Behavior.LISTENING, Behavior.THINKING, Behavior.SPEAKING, Behavior.IDLE]
 
 
+async def test_the_body_follows_the_wake_cycle() -> None:
+    """Listening once woken, idle once asleep; awake after an answer, the wake cycle says what comes next."""
+    scene = Scene()
+    for frame in (WakeFrame(awake=True), UserStartedSpeakingFrame(), UserStoppedSpeakingFrame(),
+                  BotStartedSpeakingFrame(), WakeFrame(awake=True), BotStoppedSpeakingFrame()):  # fmt: skip
+        await scene.push(frame)
+    assert scene.behaviors == [Behavior.LISTENING, Behavior.THINKING, Behavior.SPEAKING, Behavior.LISTENING]
+    await scene.push(InterruptionFrame())  # the person cut the listening while it answered
+    await scene.push(WakeFrame(awake=False))
+    await scene.push(BotStartedSpeakingFrame())  # then an announcement, asleep
+    await scene.push(BotStoppedSpeakingFrame())
+    assert scene.behaviors[-3:] == [Behavior.IDLE, Behavior.SPEAKING, Behavior.IDLE]
+
+
 async def test_cut_off_by_the_user_the_body_keeps_listening() -> None:
     scene = Scene()
     await scene.push(BotStartedSpeakingFrame())
@@ -64,3 +80,19 @@ async def test_unknown_tags_are_not_expressions() -> None:
     scene = Scene()
     await scene.played("[dances] Voilà.")
     assert not scene.body.expressions
+
+
+@pytest.mark.parametrize(
+    ("said", "question"),
+    [
+        ("Tu as pris ton médicament ?", True),
+        ("Tu veux que je l'allume ?»", True),
+        ("Il a dit « on y va ? » ", True),
+        ("Ça te va ? [laughs]", True),
+        ("C'est fait.", False),
+        ("Pourquoi ? Parce qu'il pleut.", False),
+        ("", False),
+    ],
+)
+def test_a_question_is_what_ends_with_a_question_mark_whatever_closes_it(said: str, question: bool) -> None:
+    assert asks(said) is question

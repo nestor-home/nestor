@@ -4,12 +4,13 @@ The assistant is not a Pipecat service: it lives behind the `Assistant` port. `A
 takes its place in the pipeline. For each user turn it streams the assistant's reply as LLM text
 frames, so that the synthesis and the eager sentence flush work as with a language model; when the
 user cuts in, it tells the reply what was actually heard, as reported by `PlayedText` behind the
-speaker.
+speaker. Turns only reach the assistant while the device is awake (`WakeGate`), and announcements wait until it
+sleeps and nobody speaks near it.
 """
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from pipecat.frames.frames import (
@@ -22,13 +23,12 @@ from pipecat.frames.frames import (
     LLMFullResponseStartFrame,
     LLMTextFrame,
     TTSTextFrame,
-    UserStartedSpeakingFrame,
-    UserStoppedSpeakingFrame,
 )
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor, FrameProcessorSetup
 
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
+from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.core import ProviderError
 from nestor.modules.channels import Address, Assistant, InboundMessage, Medium, Reply
 
@@ -42,11 +42,12 @@ class PlayedText(FrameProcessor):
     """Placed after the transport output, where text arrives only once its audio has been played.
 
     It follows one response at a time (from its start frame): the words played so far, and whether
-    its end has been played too.
+    its end has been played too; `ended` hears the words of each response played to its end.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, ended: Callable[[str], Awaitable[None]] | None = None) -> None:
         super().__init__()
+        self._ended = ended
         self._response: int | None = None
         self._words: list[str] = []
         self._finished: int | None = None
@@ -67,6 +68,8 @@ class PlayedText(FrameProcessor):
             self._words.append(word)
         elif isinstance(frame, LLMFullResponseEndFrame):
             self._finished = self._response
+            if self._ended is not None:
+                await self._ended(" ".join(self._words))
         await self.push_frame(frame, direction)
 
 
@@ -82,10 +85,12 @@ class _Answer:
 class AssistantBridge(FrameProcessor):
     """Turns each user turn into a message for the assistant and streams its reply to the synthesis.
 
-    - Whoever speaks is answered: a satellite is a place. `listener`, when voices are recognised, says who it was.
+    - Whoever speaks to the awake device is answered: a satellite is a place. `listener`, when voices are
+      recognised, says who it was.
     - One reply at a time: a new turn or the user cutting in drops the current one, and a reply cut
       before its end is interrupted with the text played so far.
-    - `announce` speaks an unprompted message once nobody has spoken for `quiet_s`.
+    - `announce` speaks an unprompted message once the device has been asleep, with nobody speaking near it
+      and nothing playing, for `quiet_s`.
     - `shown`, when given, receives the words of each reply and announcement as they go to the
       synthesis (a satellite with a screen shows what it says).
     """
@@ -96,6 +101,7 @@ class AssistantBridge(FrameProcessor):
         *,
         address: Address,
         played: PlayedText,
+        gate: WakeGate,
         listener: VoiceListener | None = None,
         quiet_s: float = 0.5,
         shown: Callable[[str], None] | None = None,
@@ -105,9 +111,9 @@ class AssistantBridge(FrameProcessor):
         self._address, self._listener = address, listener
         self._shown = shown
         self._played = played
+        self._gate = gate
         self._quiet_s = quiet_s
         self._answer: _Answer | None = None
-        self._user_speaking = False
         self._bot_speaking = False
         self._speaking = asyncio.Lock()  # a response's frames are never interleaved with another's
         self._announcements: asyncio.Queue[tuple[str, asyncio.Future[None]]] = asyncio.Queue()
@@ -129,8 +135,6 @@ class AssistantBridge(FrameProcessor):
             await self.push_frame(frame, direction)
             await self._tell_heard(answer)
             return
-        elif isinstance(frame, UserStartedSpeakingFrame | UserStoppedSpeakingFrame):
-            self._user_speaking = isinstance(frame, UserStartedSpeakingFrame)
         elif isinstance(frame, BotStartedSpeakingFrame | BotStoppedSpeakingFrame):
             self._bot_speaking = isinstance(frame, BotStartedSpeakingFrame)
         await self.push_frame(frame, direction)
@@ -149,9 +153,10 @@ class AssistantBridge(FrameProcessor):
     async def _on_turn(self, context: LLMContext) -> None:
         text = _last_user_text(context)
         context.set_messages([])  # the conversation lives in the assistant, not in the pipeline
-        if not text:
+        if not text or not self._gate.awake:  # asleep: the person cut the listening before the turn ended
             return
         await self._cut()
+        await self._gate.answering()
         wait_s = self._assistant.voice_wait_s
         heard = await self._listener.heard(wait_s) if self._listener is not None and wait_s else None
         reply = self._assistant.respond(
@@ -195,7 +200,7 @@ class AssistantBridge(FrameProcessor):
 
     def _quiet(self) -> bool:
         answering = self._answer is not None and not self._played.finished(self._answer.start.id)
-        return not (self._user_speaking or self._bot_speaking or answering)
+        return self._gate.quiet and not (self._bot_speaking or answering)
 
     async def _announce_when_quiet(self) -> None:
         while True:

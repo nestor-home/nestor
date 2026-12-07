@@ -5479,6 +5479,129 @@
         }
       }
     },
+    "/api/v1/satellites/{device_id}/answers": {
+      "put": {
+        "tags": [
+          "satellites"
+        ],
+        "summary": "Set Answers",
+        "description": "Whether the assistant, after a question it says unprompted on the device, listens there for the answer.",
+        "operationId": "setAnswers",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Device Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswersIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/journal": {
       "get": {
         "tags": [
@@ -14540,6 +14663,20 @@
         ],
         "title": "AnsweredOut"
       },
+      "AnswersIn": {
+        "properties": {
+          "awaits": {
+            "type": "boolean",
+            "title": "Awaits"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "awaits"
+        ],
+        "title": "AnswersIn"
+      },
       "ApprovalIn": {
         "properties": {
           "code": {
@@ -19785,6 +19922,14 @@
           },
           "access": {
             "$ref": "#/components/schemas/MediaAccessOut"
+          },
+          "hears": {
+            "type": "boolean",
+            "title": "Hears"
+          },
+          "awaits_answers": {
+            "type": "boolean",
+            "title": "Awaits Answers"
           }
         },
         "type": "object",
@@ -19806,7 +19951,9 @@
           "connected",
           "films",
           "calls",
-          "access"
+          "access",
+          "hears",
+          "awaits_answers"
         ],
         "title": "SatelliteOut"
       },

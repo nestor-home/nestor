@@ -20,15 +20,23 @@ from nestor.modules.satellites import (
     TEXT_INPUT,
     UPDATE,
     Device,
+    LinkEnd,
     Manifest,
     PersonDetected,
     Satellite,
+    SatelliteAudioConnected,
+    SatelliteAudioDisconnected,
     SatelliteConnected,
     SatelliteDisconnected,
+    SatelliteSlept,
+    SatelliteWoke,
+    Sleep,
     Software,
     SpeechActivityObserved,
     UpdateState,
     UpdateStatus,
+    Wake,
+    WakeTrigger,
     wire,
 )
 from nestor.testing.behavior import BodyContract
@@ -56,6 +64,7 @@ class Socket:
     is delivered by the test."""
 
     def __init__(self) -> None:
+        self.scope: dict[str, Any] = {}
         self.sent: list[wire.Envelope] = []
         self._inbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
@@ -70,8 +79,8 @@ class Socket:
             {"type": "websocket.receive", "text": data if isinstance(data, str) else json.dumps(data)}
         )
 
-    def leave(self) -> None:
-        self._inbox.put_nowait({"type": "websocket.disconnect"})
+    def leave(self, code: int = 1000) -> None:
+        self._inbox.put_nowait({"type": "websocket.disconnect", "code": code})
 
     def messages(self) -> list[wire.Message]:
         return [e.message for e in self.sent]
@@ -285,3 +294,57 @@ async def test_a_device_not_allowed_to_update_is_not_heard_about_its_software(jo
         socket.deliver(wire.encode(wire.UpdateStatusReport(state=UpdateState.AVAILABLE, version="0.6.0")))
         await settle()
     assert not reported
+
+
+async def test_the_device_sleeps_from_its_welcome_and_wakes_and_sleeps_as_it_says(journal: Journal) -> None:
+    """C7: asleep at welcome; awake on its word, asleep when the person cuts it or its audio or link goes down."""
+    async with linked(journal) as (link, socket):
+        assert not link.wake.awake
+        socket.deliver(wire.encode(wire.WakeObservation(by=WakeTrigger.WORD, word="hey jarvis", score=0.83)))
+        await settle()
+        assert link.wake.awake
+        socket.deliver(wire.encode(wire.WakeCancelled()))
+        await settle()
+        assert not link.wake.awake
+        socket.deliver(wire.encode(wire.WakeObservation(by=WakeTrigger.MANUAL)))
+        await settle()
+        await link.audio(False)
+        assert not link.wake.awake
+        await link.audio(True)
+        socket.deliver(wire.encode(wire.WakeObservation(by=WakeTrigger.MANUAL)))
+        await settle()
+
+    woke = await logged(journal, SatelliteWoke)
+    assert [(e.by, e.word, e.score) for e in woke if isinstance(e, SatelliteWoke)] == [
+        (Wake.WORD, "hey jarvis", 0.83), (Wake.MANUAL, None, None), (Wake.MANUAL, None, None)
+    ]  # fmt: skip
+    slept = await logged(journal, SatelliteSlept)
+    assert [e.reason for e in slept if isinstance(e, SatelliteSlept)] == [Sleep.CANCELLED, Sleep.LOST, Sleep.LOST]
+    audio = await logged(journal, SatelliteAudioConnected, SatelliteAudioDisconnected)
+    assert [type(e) for e in audio] == [SatelliteAudioDisconnected, SatelliteAudioConnected]
+    [ended] = await logged(journal, SatelliteDisconnected)
+    assert isinstance(ended, SatelliteDisconnected) and ended.reason is LinkEnd.LEFT
+    assert not [m for m in socket.messages() if isinstance(m, wire.SleepIntent)], "it said it sleeps: nothing to tell"
+
+
+async def test_a_device_not_allowed_its_microphone_never_wakes(journal: Journal) -> None:
+    async with linked(journal, frozenset({TEXT_INPUT})) as (link, socket):
+        socket.deliver(wire.encode(wire.WakeObservation(by=WakeTrigger.MANUAL)))
+        await settle()
+        assert not link.wake.awake
+        assert not await link.wake.listen(), "the core never opens a microphone it was not allowed"
+    assert not await logged(journal, SatelliteWoke)
+
+
+async def test_a_link_that_breaks_is_told_apart_from_a_device_leaving(journal: Journal) -> None:
+    socket = Socket()
+
+    async def report(_status: UpdateStatus) -> None: ...
+
+    link = SatelliteLink(cast(WebSocket, socket), CUISINE, MANIFEST, journal, allowed=ALLOWED, reported=report)
+    running = asyncio.create_task(link.run(lambda _link, _text: asyncio.sleep(0)))
+    await settle()
+    socket.leave(1006)
+    await asyncio.wait_for(running, 5)
+    [ended] = await logged(journal, SatelliteDisconnected)
+    assert isinstance(ended, SatelliteDisconnected) and ended.reason is LinkEnd.LOST

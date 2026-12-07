@@ -1330,6 +1330,22 @@ export const handlers = [
     });
   }),
 
+  http.put(`${API}/satellites/:id/answers`, async ({ request, params }) => {
+    const refused = guard(request);
+    if (refused) return refused;
+    if (!scopes().includes("satellites.manage")) return fail(403, "forbidden");
+    const satellite = db.satellites.find((x) => x.id === params.id);
+    if (!satellite) return notFound("satellite");
+    satellite.awaits_answers = ((await request.json()) as In<"AnswersIn">).awaits;
+    journalize({
+      type: "satellite.answers.set",
+      title: `${satellite.id}: ${db.system.agent.name} waits for answers: ${satellite.awaits_answers ? "yes" : "no"}`,
+      people: signedIn()?.person ? [signedIn()?.person as In<"PersonRef">] : [],
+      links: { satellite: satellite.id },
+    });
+    save();
+    return json(satellite satisfies In<"SatelliteOut">);
+  }),
   http.put(`${API}/satellites/:id/media/access`, async ({ request, params }) => {
     const refused = guard(request);
     if (refused) return refused;
@@ -2045,6 +2061,8 @@ function pair(
     can_update: pending.capabilities.some((c) => c.name === "device.update"),
     update: null,
     access: { viewers: [], callers: [], camera: true, privacy: NO_RULE() },
+    hears: has("audio.capture") && has("audio.playback"),
+    awaits_answers: true,
   };
   db.pairing = db.pairing.filter((p) => p.pairing_id !== pending.pairing_id);
   db.satellites = [...db.satellites.filter((s) => s.id !== satellite.id), satellite];

@@ -790,6 +790,8 @@ export function satellites(): Satellite[] {
         notes: "https://github.com/nestor-home/nestor-reachy/releases/tag/v0.4.1",
       },
       access: { viewers: [ref("lea")], callers: [ref("jules"), ref("lea")], camera: true, privacy: NO_RULE() },
+      hears: true,
+      awaits_answers: true,
     },
     {
       id: "reachy-office",
@@ -810,6 +812,8 @@ export function satellites(): Satellite[] {
       can_update: false,
       update: null,
       access: { viewers: [], callers: [], camera: false, privacy: NO_RULE() },
+      hears: true,
+      awaits_answers: false,
     },
     {
       id: "pi-bedroom",
@@ -830,6 +834,8 @@ export function satellites(): Satellite[] {
       can_update: true,
       update: { state: "current", version: null, notes: null },
       access: { viewers: [], callers: [ref("lea")], camera: true, privacy: NO_RULE() },
+      hears: true,
+      awaits_answers: true,
     },
   ];
 }

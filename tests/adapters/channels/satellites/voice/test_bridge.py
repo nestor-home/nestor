@@ -13,16 +13,20 @@ from pipecat.frames.frames import (
     LLMTextFrame,
     TTSTextFrame,
     UserStartedSpeakingFrame,
-    UserStoppedSpeakingFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.tests.utils import SleepFrame, run_test
 
 from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, PlayedText
+from nestor.adapters.channels.satellites.voice.waking import WakeGate
+from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.core import PersonId
 from nestor.modules.channels import Address, Assistant, InboundMessage, Reply, Sender
+from nestor.modules.satellites import Sleep, Wake
 from nestor.testing.channels import ScriptedAssistant
+
+from .doubles import FakeLink
 
 ROOM = Address("voice", "salon")
 ANSWER = "Bonjour. Comment vas-tu aujourd'hui ?"
@@ -32,8 +36,19 @@ def turn(content: Any, *, speculation: bool = False) -> LLMContextFrame:
     return LLMContextFrame(context=LLMContext([{"role": "user", "content": content}]), speculation=speculation)
 
 
-def bridge_for(assistant: Assistant, *, quiet_s: float = 0.5) -> AssistantBridge:
-    return AssistantBridge(assistant, address=ROOM, played=PlayedText(), quiet_s=quiet_s)
+async def bridge_for(assistant: Assistant, *, quiet_s: float = 0.5, awake: bool = True) -> AssistantBridge:
+    """The bridge of a device woken by hand, unless not `awake`."""
+    return (await woken(assistant, quiet_s=quiet_s, awake=awake))[0]
+
+
+async def woken(
+    assistant: Assistant, *, quiet_s: float = 0.5, awake: bool = True
+) -> tuple[AssistantBridge, Wakefulness]:
+    wake = FakeLink().wake
+    if awake:
+        await wake.wake(Wake.MANUAL)
+    gate = WakeGate(wake, listen_s=60)
+    return AssistantBridge(assistant, address=ROOM, played=PlayedText(), gate=gate, quiet_s=quiet_s), wake
 
 
 async def run(bridge: AssistantBridge, frames: Sequence[Frame]) -> list[Frame]:
@@ -48,7 +63,7 @@ def spoken(frames: list[Frame]) -> str:
 
 async def test_a_user_turn_reaches_the_assistant_and_its_reply_goes_to_the_synthesis_as_one_response() -> None:
     assistant = ScriptedAssistant(lambda _: ANSWER)
-    down = await run(bridge_for(assistant), [turn("Salut Richie"), SleepFrame(0.2)])
+    down = await run(await bridge_for(assistant), [turn("Salut Richie"), SleepFrame(0.2)])
 
     [message] = assistant.messages
     assert (message.address, message.sender, message.text) == (ROOM, None, "Salut Richie")  # a place, no account
@@ -65,26 +80,26 @@ async def test_a_turn_made_of_text_parts_reaches_the_assistant_as_one_text() -> 
         {"type": "image_url", "image_url": {}},
         {"type": "text", "text": "le salon"},
     ]
-    await run(bridge_for(assistant), [turn(parts), SleepFrame(0.1)])
+    await run(await bridge_for(assistant), [turn(parts), SleepFrame(0.1)])
     assert [m.text for m in assistant.messages] == ["Allume le salon"]
 
 
 async def test_turns_without_words_are_not_sent() -> None:
     assistant = ScriptedAssistant(lambda _: "Oui.")
     silent = LLMContextFrame(context=LLMContext([{"role": "assistant", "content": "Bonjour."}]))
-    await run(bridge_for(assistant), [silent, turn("   "), turn(None), SleepFrame(0.1)])
+    await run(await bridge_for(assistant), [silent, turn("   "), turn(None), SleepFrame(0.1)])
     assert not assistant.messages
 
 
 async def test_a_speculative_turn_is_not_answered() -> None:
     assistant = ScriptedAssistant(lambda _: "Oui.")
-    await run(bridge_for(assistant), [turn("Allume", speculation=True), SleepFrame(0.1)])
+    await run(await bridge_for(assistant), [turn("Allume", speculation=True), SleepFrame(0.1)])
     assert not assistant.messages
 
 
 async def test_without_voice_recognition_nothing_is_heard_and_the_turn_says_nobody() -> None:
     assistant = ScriptedAssistant(lambda _: ANSWER)
-    await run(bridge_for(assistant), [turn("Ouvre la porte"), SleepFrame(0.1)])
+    await run(await bridge_for(assistant), [turn("Ouvre la porte"), SleepFrame(0.1)])
     [message] = assistant.messages
     assert message.heard is None and not assistant.heard
 
@@ -92,7 +107,7 @@ async def test_without_voice_recognition_nothing_is_heard_and_the_turn_says_nobo
 async def test_cutting_in_tells_the_reply_only_what_was_played_and_stops_its_text() -> None:
     assistant = ScriptedAssistant(lambda _: ANSWER + " Il fait beau dehors, tu as vu ?", word_delay_s=0.05)
     down = await run(
-        bridge_for(assistant),
+        await bridge_for(assistant),
         [
             turn("Salut"),
             SleepFrame(0.15),
@@ -112,13 +127,13 @@ async def test_cutting_in_tells_the_reply_only_what_was_played_and_stops_its_tex
 
 async def test_a_reply_played_to_its_end_is_not_interrupted() -> None:
     assistant = ScriptedAssistant(lambda _: ANSWER)
-    await run(bridge_for(assistant), [turn("Salut"), SleepFrame(0.2), InterruptionFrame(), SleepFrame(0.05)])
+    await run(await bridge_for(assistant), [turn("Salut"), SleepFrame(0.2), InterruptionFrame(), SleepFrame(0.05)])
     assert assistant.replies[0].heard is None
 
 
 async def test_a_new_turn_drops_the_unfinished_reply_which_was_not_heard() -> None:
     assistant = ScriptedAssistant(lambda m: f"Réponse à {m.text}, avec beaucoup de mots.", word_delay_s=0.05)
-    down = await run(bridge_for(assistant), [turn("un"), SleepFrame(0.08), turn("deux"), SleepFrame(0.6)])
+    down = await run(await bridge_for(assistant), [turn("un"), SleepFrame(0.08), turn("deux"), SleepFrame(0.6)])
 
     first, second = assistant.replies
     assert first.heard == ""
@@ -156,7 +171,7 @@ class _FailingAssistant(Assistant):
 
 async def test_a_failing_assistant_still_closes_its_response_and_the_session_goes_on() -> None:
     down = await run(
-        bridge_for(_FailingAssistant(_Failing)),
+        await bridge_for(_FailingAssistant(_Failing)),
         [turn("Salut"), SleepFrame(0.1), InterruptionFrame(), UserStartedSpeakingFrame(), SleepFrame(0.05)],
     )
     kinds = [type(f) for f in down if isinstance(f, LLMFullResponseStartFrame | LLMTextFrame | LLMFullResponseEndFrame)]
@@ -166,22 +181,35 @@ async def test_a_failing_assistant_still_closes_its_response_and_the_session_goe
 
 async def test_an_assistant_failing_to_take_an_interruption_does_not_break_the_session() -> None:
     down = await run(
-        bridge_for(_FailingAssistant(_Stuck)),
+        await bridge_for(_FailingAssistant(_Stuck)),
         [turn("Salut"), SleepFrame(0.1), InterruptionFrame(), UserStartedSpeakingFrame(), SleepFrame(0.05)],
     )
     assert any(isinstance(f, UserStartedSpeakingFrame) for f in down)
 
 
-async def test_an_announcement_waits_for_the_user_to_stop_speaking() -> None:
-    bridge = bridge_for(ScriptedAssistant(lambda _: ""), quiet_s=0.1)
+async def test_a_turn_ending_once_the_device_sleeps_is_not_answered() -> None:
+    """The person cut the listening (C7): what they had started saying goes nowhere."""
+    assistant = ScriptedAssistant(lambda _: "Oui.")
+    await run(await bridge_for(assistant, awake=False), [turn("Allume le salon"), SleepFrame(0.1)])
+    assert not assistant.messages
 
-    async def announce() -> None:
-        await asyncio.sleep(0.1)
-        await bridge.announce("Ta lessive est terminée.")
 
-    announcement = asyncio.create_task(announce())
-    down = await run(bridge, [UserStartedSpeakingFrame(), SleepFrame(0.4), UserStoppedSpeakingFrame(), SleepFrame(0.4)])
-    await announcement
+async def test_an_announcement_waits_until_the_device_sleeps_and_nobody_speaks_near_it() -> None:
+    """C9: awake, someone talks with the assistant; asleep, the device reports whether someone speaks near it."""
+    bridge, wake = await woken(ScriptedAssistant(lambda _: ""), quiet_s=0.1)
 
-    stopped = next(i for i, f in enumerate(down) if isinstance(f, UserStoppedSpeakingFrame))
-    assert spoken(down[stopped:]) == "Ta lessive est terminée."
+    async def scene() -> None:
+        announcing = asyncio.create_task(bridge.announce("Ta lessive est terminée."))
+        await asyncio.sleep(0.3)
+        assert not announcing.done(), "spoken while the device listened"
+        await wake.sleep(Sleep.CANCELLED)
+        wake.talking = True  # as the link sets it from `observation.speech.activity`
+        await asyncio.sleep(0.3)
+        assert not announcing.done(), "spoken over someone speaking near the device"
+        wake.talking = False
+        await announcing
+
+    told = asyncio.create_task(scene())
+    down = await run(bridge, [SleepFrame(1.2)])
+    await told
+    assert spoken(down) == "Ta lessive est terminée."

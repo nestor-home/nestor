@@ -7,11 +7,13 @@ from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.tests.utils import SleepFrame, run_test
 
 from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, PlayedText
+from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.adapters.models.pipecat.eager import ResponseWatcher, SentenceFlushFrame
 from nestor.core import PersonId
 from nestor.modules.channels import Address, Assistant, InboundMessage, MessageEnd, Reply, Sender
+from nestor.modules.satellites import Wake
 
-from .doubles import ToneTTS
+from .doubles import FakeLink, ToneTTS
 from .replay import ScenarioClock
 
 
@@ -40,7 +42,10 @@ async def test_the_first_sentence_is_not_held_back_while_the_assistant_calls_a_t
     clock = ScenarioClock()
     tts = ToneTTS(clock, ttfb_s=0.0, secs_per_char=0.001)
     played = PlayedText()
-    bridge = AssistantBridge(_Assistant(), address=Address("voice", "salon"), played=played)
+    link = FakeLink()
+    await link.wake.wake(Wake.MANUAL)
+    gate = WakeGate(link.wake, listen_s=60)
+    bridge = AssistantBridge(_Assistant(), address=Address("voice", "salon"), played=played, gate=gate)
     turn = LLMContextFrame(context=LLMContext([{"role": "user", "content": "Quel temps fait-il ?"}]))
     clock.start()
     await run_test(Pipeline([bridge, ResponseWatcher(), tts, played]), frames_to_send=[turn, SleepFrame(1.5)])

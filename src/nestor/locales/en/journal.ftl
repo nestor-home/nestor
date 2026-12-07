@@ -247,7 +247,33 @@ journal-media-closed = { $device }: session ended after { $seconds } s, { $reaso
 }
 journal-media-snapshot = Picture taken by { $device } ({ $room })
 journal-satellite-connected = Satellite { $device } connected ({ $room })
-journal-satellite-disconnected = Satellite { $device } disconnected ({ $room })
+journal-satellite-disconnected = Satellite { $device } disconnected ({ $room }): { $reason ->
+    [left] it closed its link
+    [replaced] a newer link took over
+    [stopped] the core stopped
+   *[lost] the connection was lost
+}
+journal-satellite-audio-connected = { $device }: audio connected ({ $room })
+journal-satellite-audio-disconnected = { $device }: audio disconnected ({ $room })
+journal-satellite-woke = { $by ->
+    [word] { $device } heard its wake word ({ $room })
+    [listen] { $device } listens for the answer ({ $room })
+   *[manual] { $device } was woken by hand ({ $room })
+}
+journal-detail-wake-word = “{ $word }”, confidence { NUMBER($score, style: "percent") }
+journal-satellite-slept = { $device } stopped listening ({ $room }): { $reason ->
+    [answered] answered
+    [no_speech] { $turn ->
+        [yes] nothing more was said
+       *[no] nobody spoke
+    }
+    [cancelled] cut on the device
+   *[lost] connection lost
+}
+journal-satellite-answers = { $device }: { $awaits ->
+    [yes] { $assistant } may wait for an answer here
+   *[no] { $assistant } no longer waits for an answer here
+}
 journal-detail-software = { $name } { $version }
 journal-satellite-update-requested = { $device }: update from { $running } to { $target } requested
 journal-satellite-update-reported = { $state ->
