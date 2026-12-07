@@ -2035,8 +2035,6 @@ export interface components {
             frequency: components["schemas"]["Frequency"];
             /** Until */
             until: string | null;
-            /** Urgent */
-            urgent: boolean;
             owner: components["schemas"]["PersonRef"] | null;
             origin: components["schemas"]["OriginOut"] | null;
             /**

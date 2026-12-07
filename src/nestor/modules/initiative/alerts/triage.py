@@ -1,5 +1,5 @@
 """Triage of incoming items: a small model reads each item once against every alert it may concern and says which it
-matches, and how in a few words. It decides nothing else: how urgent an alert is was set when it was created.
+matches, and how in a few words. It decides nothing else.
 
 Chosen on the alert-triage bench (`nestor bench run alert-triage --variant …`): one call judging every alert at once
 catches as many matches as one call per alert, for a fraction of the calls.

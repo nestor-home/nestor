@@ -50,15 +50,9 @@ export function rings(alert: Alert): string {
   return tr("alert-on-kinds", { kinds: alert.kinds.map((kind) => tr("alert-kind", { kind })).join(", ") });
 }
 
-/** How often it rings, and whether it is told at once. */
+/** How often it rings. */
 export function AlertFrequency({ alert }: { alert: Alert }) {
-  const t = useT();
-  return (
-    <>
-      <span className="block">{frequencyLabel(alert.frequency)}</span>
-      {alert.urgent ? <span className="block text-meta text-ink-muted">{t("alert-urgent")}</span> : null}
-    </>
-  );
+  return <span className="block">{frequencyLabel(alert.frequency)}</span>;
 }
 
 /** Why it rang, and when: "Its time came · 2 h ago". */

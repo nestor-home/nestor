@@ -34,7 +34,6 @@ class AlertOut(BaseModel):
     kinds: list[str]  # `events`: the kinds of items it waits for ("mail", "dishwasher")
     frequency: Frequency
     until: datetime | None  # it ends then at the latest
-    urgent: bool  # told at once, in writing during quiet hours
     owner: PersonRef | None  # whoever set it: what it finds reaches them
     origin: OriginOut | None  # where it was set
     created_at: datetime
@@ -57,7 +56,6 @@ class AlertOut(BaseModel):
             kinds=list(alert.kinds),
             frequency=alert.frequency,
             until=alert.until,
-            urgent=alert.urgent,
             owner=people.ref(alert.owner),
             origin=OriginOut.of(origin) if origin else None,
             created_at=alert.created_at,

@@ -14524,10 +14524,6 @@
             ],
             "title": "Until"
           },
-          "urgent": {
-            "type": "boolean",
-            "title": "Urgent"
-          },
           "owner": {
             "anyOf": [
               {
@@ -14590,7 +14586,6 @@
           "kinds",
           "frequency",
           "until",
-          "urgent",
           "owner",
           "origin",
           "created_at",

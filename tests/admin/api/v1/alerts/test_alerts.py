@@ -38,7 +38,6 @@ async def test_alerts_come_soonest_first_with_why_they_rang_each_to_whom_it_was_
                 at=utc_now() + timedelta(hours=1),
                 owner=MATHIS,
                 created_in=TELEGRAM,
-                urgent=True,
             )
         )
         mail = Incoming(source="imap-1", kind="mail", title="Votre colis est livré")
@@ -50,7 +49,7 @@ async def test_alerts_come_soonest_first_with_why_they_rang_each_to_whom_it_was_
         assert [a["id"] for a in listed["alerts"]] == [soon.id, weekly.id, parcel.id]
         assert listed["kinds"] == ["mail"]
         first, second, third = listed["alerts"]
-        assert (first["trigger"], first["urgent"], first["frequency"]) == ("at", True, "once")
+        assert (first["trigger"], first["frequency"]) == ("at", "once")
         assert first["origin"] == {"session": "telegram:42", "channel": "telegram"}
         assert (second["trigger"], second["times"], second["days"], second["owner"]["id"]) == (
             "times",

@@ -7,8 +7,8 @@ they match:
     {"alert": "a-stroller", "condition": "le colis de la poussette"}
     {"case": "m001", "from": "...", "title": "...", "body": "...", "expected": ["a-stroller"]}
 
-An alert a mail does not name in `expected` is not matched. Every (mail, alert) pair is scored. How urgent an alert is
-was set when it was created: the triage only says whether an item matches.
+An alert a mail does not name in `expected` is not matched. Every (mail, alert) pair is scored: the triage only says
+whether an item matches.
 """
 
 from collections import Counter

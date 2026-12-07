@@ -1147,7 +1147,6 @@ const alert = (fields: AlertFields): Alert => ({
   kinds: [],
   frequency: "once",
   until: null,
-  urgent: false,
   next_due: null,
   rang: 0,
   rings: [],
