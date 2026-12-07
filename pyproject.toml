@@ -42,8 +42,9 @@ classifiers = [
 
 [project.optional-dependencies]
 # The voice of satellites (Pipecat cascade, WebRTC, ElevenLabs). Version pinned: it relies on Pipecat
-# internals covered by its tests.
-voice = ["pipecat-ai[elevenlabs,webrtc]==1.17.0"]
+# internals covered by its tests. aiortc is the core's own WebRTC (Pipecat's transport, the conformance suite),
+# pinned with `media`: before 1.17.1 it cannot finish a DTLS handshake with cryptography 51.
+voice = ["pipecat-ai[elevenlabs,webrtc]==1.17.0", "aiortc==1.17.2"]
 # Watching and calling through satellites from the admin (`MediaSessions`): the core relays WebRTC with aiortc.
 media = ["aiortc==1.17.2"]
 # Who speaks, from their voice (`sherpa-onnx-speaker`): runs a voiceprint model on the CPU, no server. Version pinned:
