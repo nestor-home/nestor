@@ -27,9 +27,10 @@ jobs:
 
   # The suite in parallel: each Python version in three parts (pytest-split, balanced by the durations recorded in
   # .test_durations: refresh with `pytest --store-durations` when the suite changes a lot), each part on every core of
-  # its runner (pytest-xdist). The order is random (pytest-randomly), with one seed per run: every part splits the
-  # same order, so each test runs in exactly one part. Coverage is measured on the newest version only, and checked
-  # once all its parts are in (`coverage`).
+  # its runner (pytest-xdist, `worksteal`: an idle worker takes the tests queued on a busy one; the random order keeps
+  # a module's tests together, and `load` could queue every slow conformance check on one worker). The order is random
+  # (pytest-randomly), with one seed per run: every part splits the same order, so each test runs in exactly one
+  # part. Coverage is measured on the newest version only, and checked once all its parts are in (`coverage`).
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -48,9 +49,9 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --all-extras
       - if: matrix.python != '3.14'
-        run: uv run pytest -n auto --splits 3 --group ${{ matrix.group }} --randomly-seed=${{ github.run_id }} --no-cov
+        run: uv run pytest -n auto --dist worksteal --splits 3 --group ${{ matrix.group }} --randomly-seed=${{ github.run_id }} --no-cov
       - if: matrix.python == '3.14'
-        run: uv run pytest -n auto --splits 3 --group ${{ matrix.group }} --randomly-seed=${{ github.run_id }} --cov-report= --cov-fail-under=0
+        run: uv run pytest -n auto --dist worksteal --splits 3 --group ${{ matrix.group }} --randomly-seed=${{ github.run_id }} --cov-report= --cov-fail-under=0
       - if: matrix.python == '3.14'
         uses: actions/upload-artifact@v7
         with:
