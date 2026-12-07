@@ -14,11 +14,9 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
-from nestor.core import Component, PersonId, new_id, utc_now
+from nestor.core import Component, PersonId, keep_time, new_id, utc_now
 from nestor.modules.initiative.delivery.events import DoNotDisturbEnd, DoNotDisturbEnded, DoNotDisturbStarted
 from nestor.modules.journal import Journal
-
-IDLE_S = 3600.0  # the longest sleep between two looks at the clock, against drift and clock changes
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -52,7 +50,7 @@ class DoNotDisturbBook(Component):
                     )
                 case DoNotDisturbEnded():
                     self.active.pop(event.do_not_disturb_id, None)
-        self._watch = asyncio.create_task(self._expire(), name="do not disturb")
+        self._watch = asyncio.create_task(keep_time(self._expire, self._changed, self.clock), name="do not disturb")
 
     async def close(self) -> None:
         if self._watch is not None:
@@ -94,13 +92,9 @@ class DoNotDisturbBook(Component):
         self._changed.set()
         return True
 
-    async def _expire(self) -> None:
-        while True:
-            self._changed.clear()
-            now = self.clock()
-            for quiet in [d for d in self.active.values() if d.until <= now]:
-                await self.end(quiet.id, reason=DoNotDisturbEnd.EXPIRED)
-            soonest = min((d.until for d in self.active.values()), default=None)
-            wait = IDLE_S if soonest is None else min(IDLE_S, max(0.0, (soonest - self.clock()).total_seconds()))
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._changed.wait(), wait)
+    async def _expire(self) -> datetime | None:
+        """End those past their time; when the next one ends."""
+        now = self.clock()
+        for quiet in [d for d in self.active.values() if d.until <= now]:
+            await self.end(quiet.id, reason=DoNotDisturbEnd.EXPIRED)
+        return min((d.until for d in self.active.values()), default=None)

@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from nestor.core import local_moment
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
 from nestor.modules.conversation import ContextProvider, Layer, Sections, TurnContext
@@ -23,7 +24,7 @@ class DoNotDisturbTools(ToolProvider, ContextProvider):
     name = "do-not-disturb-tools"
 
     def __init__(self, book: DoNotDisturbBook, *, rooms: Callable[[], frozenset[str]], timezone: str) -> None:
-        self.book, self._rooms, self._zone = book, rooms, ZoneInfo(timezone)
+        self.book, self._rooms, self._timezone = book, rooms, timezone
 
     def tools(self) -> Sequence[Tool]:
         start = {
@@ -70,10 +71,9 @@ class DoNotDisturbTools(ToolProvider, ContextProvider):
 
     async def _start(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
         try:
-            until = datetime.fromisoformat(str(arguments["until"]))
+            until = local_moment(str(arguments["until"]), self._timezone)
         except ValueError as error:
             raise ToolFailed(f"cannot read the time: {error}") from None
-        until = until.replace(tzinfo=self._zone) if until.tzinfo is None else until
         if until <= self.book.clock():
             raise ToolFailed(f"{self._local(until)} has already passed")
         known = self._rooms()
@@ -102,4 +102,4 @@ class DoNotDisturbTools(ToolProvider, ContextProvider):
         return ", ".join(sorted(quiet.rooms)) if quiet.rooms else "the whole home"
 
     def _local(self, moment: datetime) -> str:
-        return f"{moment.astimezone(self._zone):%Y-%m-%d %H:%M}"
+        return f"{moment.astimezone(ZoneInfo(self._timezone)):%Y-%m-%d %H:%M}"

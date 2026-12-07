@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from nestor.core import ContractError, PersonId
+from nestor.core import ContractError, PersonId, local_moment
 from nestor.modules.channels import Address, Exchange
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
@@ -384,12 +384,12 @@ class MemoryTools(ToolProvider, ContextProvider):
         if not value:
             return None
         try:
-            parsed = datetime.fromisoformat(str(value))
+            parsed = local_moment(str(value), self.timezone)
         except ValueError:
             raise ToolFailed(f"cannot read the date {value!r}: write it as 2026-11-01 or 2026-11-01T18:00") from None
         if end and len(str(value)) <= len("2026-11-01"):
             parsed += timedelta(days=1) - timedelta(microseconds=1)
-        return parsed.replace(tzinfo=ZoneInfo(self.timezone)) if parsed.tzinfo is None else parsed
+        return parsed
 
     def _line(self, memory: Memory) -> str:
         """Dated and placed, so that of two memories that disagree the model can tell the later one."""

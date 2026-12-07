@@ -5,7 +5,7 @@ from datetime import datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from nestor.core import ContractError, Day, PersonId
+from nestor.core import ContractError, Day, PersonId, local_moment
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import TITLE, Risk, Tool, ToolContext, ToolFailed, ToolProvider, titled
 from nestor.modules.conversation import ContextProvider, Layer, Sections, TurnContext
@@ -182,10 +182,7 @@ class AlertTools(ToolProvider, ContextProvider):
                 return f"when an item of {', '.join(alert.kinds)} arrives"
 
     def _moment(self, value: object) -> datetime | None:
-        if not value:
-            return None
-        moment = datetime.fromisoformat(str(value))
-        return moment.replace(tzinfo=ZoneInfo(self.book.timezone)) if moment.tzinfo is None else moment
+        return local_moment(str(value), self.book.timezone) if value else None
 
 
 def _listed(value: object) -> list[object]:

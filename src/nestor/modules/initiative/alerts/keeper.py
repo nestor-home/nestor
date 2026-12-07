@@ -8,7 +8,7 @@ import logging
 from collections.abc import Iterable
 from datetime import datetime
 
-from nestor.core import Component
+from nestor.core import Component, keep_time
 from nestor.modules.conversation import About, Notification, NotificationTurn, Source
 from nestor.modules.household import Household, Person
 from nestor.modules.initiative.alerts.book import AlertBook
@@ -20,7 +20,6 @@ from nestor.modules.initiative.delivery import Courier
 from nestor.modules.journal import Subscription
 
 log = logging.getLogger(__name__)
-IDLE_S = 3600.0  # the longest sleep between two looks at the clock, against drift and clock changes
 
 RANG = 'An alert {whose} rang: "{title}", because {why}.\nWhat to do: {instruction}'
 CHECK = "\nIts condition: {condition}. Check it with your tools first: when it does not hold, there is nothing to tell."
@@ -59,7 +58,9 @@ class AlertKeeper(Component):
             if alert_id := _alert_of(turn.thread):
                 await self._told(alert_id)
         self._workers = [asyncio.create_task(self._consume(s), name=f"alerts {s.name}") for s in self.sources]
-        self._workers.append(asyncio.create_task(self._clock(), name="alerts clock"))
+        self._workers.append(
+            asyncio.create_task(keep_time(self._tick, self.book.changed, self.book.clock), name="alerts clock")
+        )
         self._workers.append(asyncio.create_task(self._follow(self._subscription), name="alerts told"))
 
     async def close(self) -> None:
@@ -161,14 +162,10 @@ class AlertKeeper(Component):
             except Exception:  # one bad item must not stop the feed
                 log.exception("alerts failed for an item from %s", source.name)
 
-    async def _clock(self) -> None:
-        while True:
-            self.book.changed.clear()
-            await self.wake_due()
-            wakes = self.book.wakes()
-            wait = min([(min(wakes) - self.book.clock()).total_seconds(), IDLE_S] if wakes else [IDLE_S])
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self.book.changed.wait(), timeout=max(wait, 0.0))
+    async def _tick(self) -> datetime | None:
+        """Ring what is due; when something next changes on the clock."""
+        await self.wake_due()
+        return min(self.book.wakes(), default=None)
 
 
 def _alert_of(thread: str | None) -> str | None:
