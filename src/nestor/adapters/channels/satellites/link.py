@@ -32,8 +32,6 @@ from nestor.modules.satellites import (
     Online,
     PersonDetected,
     Satellite,
-    SatelliteAudioConnected,
-    SatelliteAudioDisconnected,
     SatelliteConnected,
     SatelliteDisconnected,
     Sleep,
@@ -132,14 +130,6 @@ class SatelliteLink(Online):
             ) from None
         finally:
             self._pictures.pop(asked, None)
-
-    async def audio(self, up: bool) -> None:
-        """Its audio connection came up, or went down (the device sleeps then: W4)."""
-        satellite = self.satellite
-        event = SatelliteAudioConnected if up else SatelliteAudioDisconnected
-        await self._journal.publish(event(source=SOURCE, device_id=satellite.id, room=satellite.room))
-        if not up:
-            await self.wake.sleep(Sleep.LOST)
 
     def show(self, text: str, *, final: bool = True) -> None:
         """The assistant's words, to show: in as many `intent.text` as the protocol's size needs, cut

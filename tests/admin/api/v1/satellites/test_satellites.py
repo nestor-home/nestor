@@ -357,7 +357,7 @@ async def test_whether_the_assistant_waits_for_an_answer_on_a_satellite_is_kept_
         await pair_by_code(pairing, REACHY)
         api = await admin.api()
         listed = (await api.get("/api/v1/satellites/reachy-salon")).json()
-        assert (listed["hears"], listed["awaits_answers"]) == (True, True), "on by default where it can hear"
+        assert (listed["calls"], listed["awaits_answers"]) == (True, True), "on by default where it can hear"
         changed = await api.put("/api/v1/satellites/reachy-salon/answers", {"awaits": False})
         assert changed.status_code == 200 and changed.json()["awaits_answers"] is False
         unknown = await api.put("/api/v1/satellites/nowhere/answers", {"awaits": False})

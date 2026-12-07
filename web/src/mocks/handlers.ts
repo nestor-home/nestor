@@ -2061,7 +2061,6 @@ function pair(
     can_update: pending.capabilities.some((c) => c.name === "device.update"),
     update: null,
     access: { viewers: [], callers: [], camera: true, privacy: NO_RULE() },
-    hears: has("audio.capture") && has("audio.playback"),
     awaits_answers: true,
   };
   db.pairing = db.pairing.filter((p) => p.pairing_id !== pending.pairing_id);

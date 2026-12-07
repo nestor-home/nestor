@@ -3836,8 +3836,6 @@ export interface components {
             /** Calls */
             calls: boolean;
             access: components["schemas"]["MediaAccessOut"];
-            /** Hears */
-            hears: boolean;
             /** Awaits Answers */
             awaits_answers: boolean;
         };

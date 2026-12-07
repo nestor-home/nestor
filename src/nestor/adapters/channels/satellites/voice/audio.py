@@ -119,9 +119,9 @@ class SatelliteVoice(AudioOffers):
         if self._closed:
             return
         device = link.satellite
-        if previous := self._sessions.get(device.id):
+        if previous := self._sessions.pop(device.id, None):  # its own end leaves the device to this one
             await previous.stop()
-            await link.audio(False)  # its earlier connection is gone: the device sleeps (W4)
+            await link.wake.audio(False)  # its earlier connection is gone: the device sleeps (W4)
         body = RemoteBody(link)
         shown = link.show if TEXT_DISPLAY in link.allowed else None
         session = VoiceSession(
@@ -136,7 +136,7 @@ class SatelliteVoice(AudioOffers):
         )
         self._sessions[device.id] = session
         self._by_transport[transport] = session
-        await link.audio(True)
+        await link.wake.audio(True)
         try:
             await session.run()
         finally:
@@ -144,7 +144,7 @@ class SatelliteVoice(AudioOffers):
             del self._by_transport[transport]
             if self._sessions.get(device.id) is session:
                 del self._sessions[device.id]
-                await link.audio(False)
+                await link.wake.audio(False)
 
     async def leave(self, transport: BaseTransport) -> None:
         """The client behind `transport` left: its session ends."""

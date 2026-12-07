@@ -308,9 +308,9 @@ async def test_the_device_sleeps_from_its_welcome_and_wakes_and_sleeps_as_it_say
         assert not link.wake.awake
         socket.deliver(wire.encode(wire.WakeObservation(by=WakeTrigger.MANUAL)))
         await settle()
-        await link.audio(False)
+        await link.wake.audio(False)
         assert not link.wake.awake
-        await link.audio(True)
+        await link.wake.audio(True)
         socket.deliver(wire.encode(wire.WakeObservation(by=WakeTrigger.MANUAL)))
         await settle()
 

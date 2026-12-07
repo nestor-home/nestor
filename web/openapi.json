@@ -19918,10 +19918,6 @@
           "access": {
             "$ref": "#/components/schemas/MediaAccessOut"
           },
-          "hears": {
-            "type": "boolean",
-            "title": "Hears"
-          },
           "awaits_answers": {
             "type": "boolean",
             "title": "Awaits Answers"
@@ -19947,7 +19943,6 @@
           "films",
           "calls",
           "access",
-          "hears",
           "awaits_answers"
         ],
         "title": "SatelliteOut"

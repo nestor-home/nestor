@@ -27,6 +27,8 @@ from nestor.modules.satellites import (
     AUDIO_CAPTURE,
     AUDIO_PLAYBACK,
     TEXT_DISPLAY,
+    SatelliteAudioConnected,
+    SatelliteAudioDisconnected,
     SatelliteSlept,
     SatelliteWoke,
     Sleep,
@@ -422,7 +424,8 @@ async def test_a_wake_nobody_speaks_after_goes_back_to_sleep_without_a_turn() ->
     assert (woke.by, asleep.reason, asleep.turn) == (Wake.MANUAL, Sleep.NO_SPEECH, False)
     behaviors = [m.behavior for m in link.sent if isinstance(m, wire.BehaviorIntent)]
     assert behaviors[:2] == [Behavior.LISTENING, Behavior.IDLE], "the body shows it listens, then sleeps"
-    assert link.audio_up == [True, False]
+    audio = await link.journal.history(SatelliteAudioConnected, SatelliteAudioDisconnected)
+    assert [type(e) for e in audio] == [SatelliteAudioConnected, SatelliteAudioDisconnected]
 
 
 @pytest.mark.parametrize(

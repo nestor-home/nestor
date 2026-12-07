@@ -4,7 +4,8 @@ A device is asleep from its welcome: whatever audio it sends is dropped before t
 wakes when it says so (`observation.wake`: its word, or a person's action on it) or when the core asks it to hear the
 answer to the question it just said (`intent.listen`). It sleeps when the core says so (`intent.sleep`: answered, or
 nobody spoke), when the person cuts it (`observation.wake.cancelled`), or when its link or its audio goes down. Every
-change is journaled (`satellite.woke`, `satellite.slept`), so a false wake reads directly in the journal.
+change is journaled (`satellite.woke`, `satellite.slept`, `satellite.audio.*`), so a false wake reads directly in the
+journal.
 
 The voice session of the device (`listener`) follows the changes: it shows them on the body, times the silence after
 a wake, and cuts a reply when the person cut the listening.
@@ -17,6 +18,8 @@ from collections.abc import Callable
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
     Satellite,
+    SatelliteAudioConnected,
+    SatelliteAudioDisconnected,
     SatelliteSlept,
     SatelliteWoke,
     Sleep,
@@ -103,7 +106,14 @@ class Wakefulness:
         await self.wake(Wake.LISTEN)
         return True
 
+    async def audio(self, up: bool) -> None:
+        """Its audio connection came up, or went down: the device sleeps then (W4)."""
+        satellite = self._satellite
+        event = SatelliteAudioConnected if up else SatelliteAudioDisconnected
+        await self._journal.publish(event(source=SOURCE, device_id=satellite.id, room=satellite.room))
+        if not up:
+            await self.sleep(Sleep.LOST)
+
     def opened(self) -> None:
         """Someone started speaking to the assistant while the microphone is open."""
-        if self.awake:
-            self._turn = True
+        self._turn = True

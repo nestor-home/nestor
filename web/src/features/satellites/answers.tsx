@@ -23,7 +23,7 @@ export function AnswersSection({ satellite: s }: { satellite: Satellite }) {
       notify(t(said, { assistant: me.assistant, name: deviceName(s) }));
     },
   });
-  if (!manages || !s.hears) return null;
+  if (!manages || !s.calls) return null;
   return (
     <Section title={t("sat-answers-title")}>
       <div className="surface grid gap-3 p-5">

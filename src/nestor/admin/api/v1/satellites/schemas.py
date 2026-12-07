@@ -12,8 +12,6 @@ from nestor.core import Capability, utc_now
 from nestor.core.i18n import Message
 from nestor.modules.satellites import (
     AUDIO,
-    AUDIO_CAPTURE,
-    AUDIO_PLAYBACK,
     IDENTIFY,
     RECOMMENDED,
     UPDATE,
@@ -136,7 +134,6 @@ class SatelliteOut(BaseModel):
     films: bool  # allowed video.capture: it can be watched
     calls: bool  # allowed audio.capture and audio.playback: it can be called through
     access: MediaAccessOut  # who may watch it or call through it besides the owners (`PUT …/media/access`)
-    hears: bool  # allowed audio.capture and audio.playback: the assistant can ask aloud there and hear the answer
     awaits_answers: bool  # after a question said unprompted, the assistant listens for the answer (`PUT …/answers`)
 
     @classmethod
@@ -169,7 +166,6 @@ class SatelliteOut(BaseModel):
             films=VIDEO_CAPTURE in satellite.capabilities,
             calls=satellite.capabilities >= AUDIO,
             access=MediaAccessOut.of(satellite.access, people),
-            hears={AUDIO_CAPTURE, AUDIO_PLAYBACK} <= satellite.capabilities,
             awaits_answers=satellite.awaits_answers,
         )
 

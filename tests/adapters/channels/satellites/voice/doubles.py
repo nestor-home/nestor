@@ -29,7 +29,7 @@ from nestor.core import Capability, PersonId, utc_now
 from nestor.modules.channels import Address, Assistant, InboundMessage, MessageEnd, Reply, Sender
 from nestor.modules.identity import Heard
 from nestor.modules.journal import Journal
-from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Satellite, Sleep, wire
+from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Satellite, wire
 from nestor.testing.journal import MemoryEventLog
 from nestor.testing.satellites import SOFTWARE
 
@@ -239,7 +239,6 @@ class FakeLink:
         self.timed: list[tuple[float, wire.Message]] = []
         self._clock = clock
         self.awaits_answers = True
-        self.audio_up: list[bool] = []
         self.journal = Journal(MemoryEventLog())
         self.wake = Wakefulness(self.satellite, self.journal, self.send, hears=AUDIO_CAPTURE in self.allowed,
                                 awaits_answers=lambda: self.awaits_answers)  # fmt: skip
@@ -248,11 +247,6 @@ class FakeLink:
         self.sent.append(message)
         if self._clock is not None:
             self.timed.append((self._clock.now(), message))
-
-    async def audio(self, up: bool) -> None:
-        self.audio_up.append(up)
-        if not up:
-            await self.wake.sleep(Sleep.LOST)
 
     def show(self, text: str) -> None:
         self.send(wire.TextIntent(text=text))
