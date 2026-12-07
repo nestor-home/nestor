@@ -24,7 +24,7 @@
     "@fluent/react": "0.15.2",
     "@fontsource-variable/fraunces": "5.3.0",
     "@fontsource-variable/instrument-sans": "5.3.0",
-    "@fontsource/ibm-plex-mono": "5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.1",
     "@lobehub/icons-static-svg": "1.107.0",
     "@nestor-home/character": "0.3.0",
     "@tanstack/react-query": "5.108.6",
