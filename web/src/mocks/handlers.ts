@@ -337,7 +337,6 @@ const whereOf = (place: In<"PlaceOut">) =>
       ? "the household"
       : (place.name ?? "").replaceAll("-", " "));
 
-/** A new journal entry at the next position, as the stream and the list will send it. */
 /** From the admin, whoever asked for a do not disturb lifts it, and whoever manages every alert, as the server says. */
 function lifts(quiet: { by: In<"PersonRef"> | null }): boolean {
   if (scopes().includes("alerts.manage.all")) return true;
@@ -345,6 +344,7 @@ function lifts(quiet: { by: In<"PersonRef"> | null }): boolean {
   return scopes().includes("alerts.manage.own") && !!person && person.id === quiet.by?.id;
 }
 
+/** A new journal entry at the next position, as the stream and the list will send it. */
 function journalize(draft: Draft): In<"JournalItem"> {
   const position = db.journal.reduce((last, e) => Math.max(last, e.item.position), 0) + 1;
   const item = toItem(draft, { position, id: newId("e"), at: new Date().toISOString() });
@@ -1351,7 +1351,7 @@ export const handlers = [
       links: { satellite: satellite.id },
     });
     save();
-    return json(satellite satisfies In<"SatelliteOut">);
+    return noContent();
   }),
   http.put(`${API}/satellites/:id/media/access`, async ({ request, params }) => {
     const refused = guard(request);

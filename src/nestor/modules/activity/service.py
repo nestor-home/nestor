@@ -41,7 +41,7 @@ class ActivityMonitor(Component):
     ) -> None:
         self.journal, self.replies, self.tasks = journal, replies, tasks
         self.quiet_hours, self.timezone, self.clock = quiet_hours, ZoneInfo(timezone), clock
-        self._heard: dict[str, str] = {}  # device id → room, while it is awake
+        self._awake: dict[str, str] = {}  # device id → room, while it is awake
         self._changed = asyncio.Event()
         self._last: AgentActivity | None = None
         self._subscription: Subscription | None = None
@@ -78,7 +78,7 @@ class ActivityMonitor(Component):
         phases = self.replies.phases()
         tasks = len(self.tasks.working())
         quiet = self.quiet_hours is not None and self.quiet_hours.contains(now.astimezone(self.timezone).time())
-        if self._heard:
+        if self._awake:
             state = Activity.LISTENING
         elif ReplyPhase.SPEAKING in phases:
             state = Activity.SPEAKING
@@ -94,7 +94,7 @@ class ActivityMonitor(Component):
             since=last.since if last is not None and last.state is state else now,
             replies=len(phases),
             tasks=tasks,
-            listening_rooms=tuple(sorted(set(self._heard.values()))),
+            listening_rooms=tuple(sorted(set(self._awake.values()))),
             quiet=quiet,
         )
         if not activity.same_as(last):
@@ -112,9 +112,9 @@ class ActivityMonitor(Component):
             except TimeoutError:
                 event = None  # the quiet hours begin or end
             if isinstance(event, SatelliteWoke):
-                self._heard[event.device_id] = event.room
+                self._awake[event.device_id] = event.room
             elif isinstance(event, SatelliteSlept):
-                self._heard.pop(event.device_id, None)
+                self._awake.pop(event.device_id, None)
             self._refresh()
 
     def _until_quiet_turns(self) -> float | None:

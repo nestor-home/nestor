@@ -332,7 +332,10 @@ async def test_a_device_not_allowed_its_microphone_never_wakes(journal: Journal)
         socket.deliver(wire.encode(wire.WakeObservation(by=Wake.MANUAL)))
         await settle()
         assert not link.wake.awake
-        assert not link.wake.listen(), "the core never asks for a microphone it was not allowed"
+        link.wake.listen()
+        await settle()
+        asked = [m for m in socket.messages() if isinstance(m, wire.ListenIntent)]
+        assert not asked, "the core never asks for a microphone it was not allowed"
     assert not await logged(journal, SatelliteWoke)
 
 
@@ -369,8 +372,9 @@ async def test_a_listening_opens_only_when_the_device_confirms_one_the_core_aske
         await settle()
         told = [m for m in socket.messages() if isinstance(m, wire.SleepIntent)]
         assert told == [wire.SleepIntent(reason=SleepReason.NO_SPEECH)], "the device that took it closes it again"
-        assert link.wake.listen()
+        link.wake.listen()
         await settle()
+        assert [m for m in socket.messages() if isinstance(m, wire.ListenIntent)] == [wire.ListenIntent()]
         assert not link.wake.awake, "asked, not confirmed yet"
         socket.deliver(wire.encode(wire.WakeObservation(by=Wake.LISTEN)))
         await settle()

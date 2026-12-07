@@ -3,10 +3,9 @@
 A device is asleep from its welcome: whatever audio it sends is dropped before transcription, and no turn opens. It
 wakes when it says so (`observation.wake`): its word, a person's action on it, or `intent.listen` it took to hear the
 answer to the question the core just said (a device ignores one it may not take, W5: unconfirmed, nothing opens). It
-sleeps when the core says so (`intent.sleep`: answered, or
-nobody spoke), when the person cuts it (`observation.wake.cancelled`), or when its link or its audio goes down. Every
-change is journaled (`satellite.woke`, `satellite.slept`, `satellite.audio.*`), so a false wake reads directly in the
-journal.
+sleeps when the core says so (`intent.sleep`: answered, or nobody spoke), when the person cuts it
+(`observation.wake.cancelled`), or when its link or its audio goes down. Every change is journaled (`satellite.woke`,
+`satellite.slept`, `satellite.audio.*`), so a false wake reads directly in the journal.
 
 The voice session of the device (`listener`) follows the changes: it shows them on the body, times the silence after
 a wake, and cuts a reply when the person cut the listening.
@@ -111,14 +110,13 @@ class Wakefulness:
         if self.listener is not None:
             await self.listener.slept(reason)
 
-    def listen(self) -> bool:
+    def listen(self) -> None:
         """Ask the device to hear the answer to the question just played (C9), when it hears and the household lets
-        it; whether it was asked. It is awake once it confirms (`wake` with `listen`)."""
+        it. It is awake once it confirms (`wake` with `listen`)."""
         if self.awake or not self._hears or not self._awaits_answers():
-            return False
+            return
         self._send(wire.ListenIntent())
         self._confirm_by = time.monotonic() + CONFIRM_S
-        return True
 
     async def audio(self, up: bool) -> None:
         """Its audio connection came up, or went down: the device sleeps then (W4)."""

@@ -19,7 +19,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from nestor.adapters.channels.satellites.gateway import Close, Connection
-from nestor.adapters.channels.satellites.wake import Wakefulness
+from nestor.adapters.channels.satellites.wake import SOURCE, Wakefulness
 from nestor.core import Capabilities, ContractError, ProviderError
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION, Behavior, Body, Expression
 from nestor.modules.journal import Journal
@@ -40,7 +40,6 @@ from nestor.modules.satellites import (
 
 logger = logging.getLogger(__name__)
 
-SOURCE = "satellites"
 CLOSED = {Close.REPLACED: LinkEnd.REPLACED, Close.STOPPING: LinkEnd.STOPPED}  # why the core closed a link
 LEFT = frozenset({1000, 1001})  # close codes of a device that closed its link itself
 

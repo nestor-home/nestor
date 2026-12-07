@@ -27,7 +27,7 @@ from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 from aiortc.mediastreams import AudioStreamTrack, MediaStreamError, MediaStreamTrack, VideoStreamTrack
 from av import AudioFrame
 
-from nestor.adapters.channels.satellites.conformance import Launch
+from nestor.adapters.channels.satellites.conformance import LOUD, Launch
 from nestor.modules.behavior import Behavior
 from nestor.modules.satellites import (
     AUDIO_CAPTURE,
@@ -307,7 +307,7 @@ class ReferenceSatellite:
             while True:
                 frame = await track.recv()
                 self.audio_frames += 1
-                if isinstance(frame, AudioFrame) and np.abs(frame.to_ndarray()).max() > 500:
+                if isinstance(frame, AudioFrame) and np.abs(frame.to_ndarray()).max() > LOUD:
                     self._voice_ended = time.monotonic()  # still playing: it ends after this frame
 
     @property

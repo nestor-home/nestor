@@ -45,7 +45,7 @@ class PlayedText(FrameProcessor):
     its end has been played too; `ended` hears each response played to its end: its start frame's id, its words.
     """
 
-    def __init__(self, ended: Callable[[int, str], Awaitable[None]] | None = None) -> None:
+    def __init__(self, ended: Callable[[int, str], Awaitable[None]]) -> None:
         super().__init__()
         self._ended = ended
         self._response: int | None = None
@@ -68,7 +68,7 @@ class PlayedText(FrameProcessor):
             self._words.append(word)
         elif isinstance(frame, LLMFullResponseEndFrame):
             self._finished = self._response
-            if self._ended is not None and self._response is not None:
+            if self._response is not None:
                 await self._ended(self._response, " ".join(self._words))
         await self.push_frame(frame, direction)
 

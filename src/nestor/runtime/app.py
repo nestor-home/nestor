@@ -426,7 +426,7 @@ class Nestor:
                 timezone=config.persona.timezone,
             ),
             presence=self.presence,
-            do_not_disturb=self.do_not_disturb,
+            silenced=self.do_not_disturb.silenced,
             follow_up_after_s=initiative.follow_up_after_s,
         )
 

@@ -93,7 +93,7 @@ class AgentActivityOut(BaseModel):
     since: datetime  # when it entered this state (as this instance saw it: its start at the earliest)
     replies: int  # answers being produced now
     tasks: int  # delegated tasks running
-    listening_rooms: list[str]  # where a satellite hears someone speak
+    listening_rooms: list[str]  # where a satellite is awake, its microphone open to the conversation
     quiet: bool  # within the quiet hours now
 
     @classmethod

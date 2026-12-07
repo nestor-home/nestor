@@ -48,7 +48,7 @@ async def woken(
     if awake:
         await wake.wake(Wake.MANUAL)
     gate = WakeGate(wake, listen_s=60)
-    return AssistantBridge(assistant, address=ROOM, played=PlayedText(), gate=gate, quiet_s=quiet_s), wake
+    return AssistantBridge(assistant, address=ROOM, played=PlayedText(gate.played), gate=gate, quiet_s=quiet_s), wake
 
 
 async def run(bridge: AssistantBridge, frames: Sequence[Frame]) -> list[Frame]:

@@ -359,7 +359,8 @@ async def test_whether_the_assistant_waits_for_an_answer_on_a_satellite_is_kept_
         listed = (await api.get("/api/v1/satellites/reachy-salon")).json()
         assert (listed["calls"], listed["awaits_answers"]) == (True, True), "on by default where it can hear"
         changed = await api.put("/api/v1/satellites/reachy-salon/answers", {"awaits": False})
-        assert changed.status_code == 200 and changed.json()["awaits_answers"] is False
+        assert changed.status_code == 204
+        assert (await api.get("/api/v1/satellites/reachy-salon")).json()["awaits_answers"] is False
         unknown = await api.put("/api/v1/satellites/nowhere/answers", {"awaits": False})
         assert unknown.status_code == 404 and unknown.json()["error"]["code"] == "satellite_unknown"
 

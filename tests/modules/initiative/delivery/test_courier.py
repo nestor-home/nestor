@@ -1,6 +1,7 @@
 """The courier: presence-aware delivery, its logged reason, and the written follow-up."""
 
 import asyncio
+from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
@@ -75,7 +76,7 @@ def courier(
     blobs: MemoryBlobStore | None = None,
     speech: ScriptedSpeech | None = None,
     journal: Journal | None = None,
-    do_not_disturb: DoNotDisturbBook | None = None,
+    silenced: Callable[[str], bool] = lambda _room: False,
 ) -> tuple[Courier, Journal, Satellite, InMemoryChannel]:
     journal = journal or Journal(MemoryEventLog())
     agent = Agent(
@@ -96,7 +97,7 @@ def courier(
             [voice, telegram],
             policy=DeliveryPolicy(main_room="salon"),
             presence=presence,
-            do_not_disturb=do_not_disturb,
+            silenced=silenced,
             follow_up_after_s=follow_up_after_s,
         ),
         journal,
@@ -345,7 +346,7 @@ async def test_under_do_not_disturb_nothing_is_said_there_it_is_written() -> Non
     async with DoNotDisturbBook(journal) as quiet:
         await quiet.begin({"salon"}, utc_now() + timedelta(hours=1))
         sender, _, voice, telegram = courier(
-            StaticPresence().set("mathis", home=True), journal=journal, do_not_disturb=quiet
+            StaticPresence().set("mathis", home=True), journal=journal, silenced=quiet.silenced
         )
         async with sender:
             assert await sender.deliver(MATHIS, Notification("Le colis est arrivé.", PARCEL)) == Sent(

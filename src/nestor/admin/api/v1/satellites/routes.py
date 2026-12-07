@@ -34,14 +34,13 @@ from nestor.admin.api.v1.satellites.schemas import (
 )
 from nestor.admin.api.v1.security import Caller, allowed
 from nestor.admin.api.v1.shared import People
-from nestor.admin.state import AdminState, state
+from nestor.admin.state import state
 from nestor.core import Capability, ContractError, utc_now
 from nestor.modules.accounts import Scope
 from nestor.modules.satellites import (
     RECOMMENDED,
     DeviceUnavailable,
     PairingRefused,
-    Satellite,
     group,
     pairing_uri,
     recommended,
@@ -151,14 +150,9 @@ async def get_satellite(request: Request, caller: Pairer, device_id: str) -> Sat
     satellite = next((s for s in pairing.satellites() if s.id == device_id), None)
     if satellite is None:
         raise not_found("satellite_unknown")
-    return await _shown(admin, caller, satellite)
-
-
-async def _shown(admin: AdminState, caller: Caller, satellite: Satellite) -> SatelliteOut:
-    """One paired satellite as the admin shows it."""
-    nestor, people = admin.nestor, People(admin.nestor.household)
-    approved = people.ref((await approvers(admin)).get(satellite.id))
-    return SatelliteOut.of(satellite, nestor.pairing, approved, nestor.heard_rooms(), caller.phrasebook, people)
+    people = People(admin.nestor.household)
+    approved = people.ref((await approvers(admin)).get(device_id))
+    return SatelliteOut.of(satellite, pairing, approved, admin.nestor.heard_rooms(), caller.phrasebook, people)
 
 
 @router.post("/satellites/{device_id}/identify", status_code=204)
@@ -213,15 +207,14 @@ async def approve_satellite(request: Request, caller: Pairer, body: ApprovalIn) 
     )
 
 
-@router.put("/satellites/{device_id}/answers")
-async def set_answers(request: Request, caller: Pairer, device_id: str, body: AnswersIn) -> SatelliteOut:
+@router.put("/satellites/{device_id}/answers", status_code=204)
+async def set_answers(request: Request, caller: Pairer, device_id: str, body: AnswersIn) -> Response:
     """Whether the assistant, after a question it says unprompted on the device, listens there for the answer."""
-    admin = state(request)
     try:
-        satellite = await admin.nestor.pairing.set_answers(device_id, body.awaits, by=caller.person)
+        await state(request).nestor.pairing.set_answers(device_id, body.awaits, by=caller.person)
     except KeyError:
         raise not_found("satellite_unknown") from None
-    return await _shown(admin, caller, satellite)
+    return Response(status_code=204)
 
 
 @router.delete("/satellites/{device_id}", status_code=204)

@@ -17,9 +17,9 @@ export function AnswersSection({ satellite: s }: { satellite: Satellite }) {
   const notify = useNotify();
   const save = useMutation({
     mutationFn: (awaits: boolean) => api.setAnswers(s.id, awaits),
-    onSuccess: (saved) => {
+    onSuccess: (_, awaits) => {
       void queryClient.invalidateQueries({ queryKey: keys.satellites });
-      const said = saved.awaits_answers ? "sat-answers-on" : "sat-answers-off";
+      const said = awaits ? "sat-answers-on" : "sat-answers-off";
       notify(t(said, { assistant: me.assistant, name: deviceName(s) }));
     },
   });

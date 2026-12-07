@@ -67,7 +67,8 @@ class DoNotDisturbBook(Component):
 
     def silenced(self, room: str) -> bool:
         """Whether Nestor may not speak unprompted in `room` now."""
-        return any(d.covers(room) for d in self.lasting())
+        now = self.clock()
+        return any(d.until > now and d.covers(room) for d in self.active.values())
 
     async def begin(self, rooms: Iterable[str], until: datetime, *, by: PersonId | None = None) -> DoNotDisturb:
         """Quiet in `rooms` (none: the whole home) until `until`."""

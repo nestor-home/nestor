@@ -271,13 +271,12 @@ class Pairing(Component):
         self._satellites[device_id] = satellite
         return satellite
 
-    async def set_answers(self, device_id: str, awaits: bool, *, by: PersonId | None = None) -> Satellite:
+    async def set_answers(self, device_id: str, awaits: bool, *, by: PersonId | None = None) -> None:
         """Whether the core may listen on the device for the answer to a question it says there unprompted;
         `KeyError` for an unknown device."""
         satellite = replace(self._satellites[device_id], awaits_answers=awaits)
         await self.journal.publish(SatelliteAnswersSet(source=self.name, device_id=device_id, awaits=awaits, by=by))
         self._satellites[device_id] = satellite
-        return satellite
 
     def pending(self) -> list[PendingPairing]:
         self._expire()
