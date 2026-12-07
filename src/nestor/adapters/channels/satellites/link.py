@@ -73,11 +73,10 @@ class SatelliteLink(Online):
         to a question it said there unprompted."""
         self.satellite = satellite
         self.manifest = manifest
-        allowed = self.allowed = connection.allowed  # what `welcome` grants: the pairing's capabilities the core serves
+        self.allowed = connection.allowed  # what `welcome` grants: the pairing's capabilities the core serves
         self.voice = voice  # the core talks with it (`welcome`): it offers its voice when allowed audio
         self._reported = reported
         self._connection = connection
-        self._socket = connection.socket
         self._journal = journal
         self._ack_timeout_s = ack_timeout_s
         self._unacknowledged: dict[str, tuple[float, str]] = {}
@@ -85,7 +84,7 @@ class SatelliteLink(Online):
         self._typed: asyncio.Queue[str | None] = asyncio.Queue()
         self._pictures: dict[str, asyncio.Future[bytes]] = {}  # by the id of the intent that asked for each
         self._closed = asyncio.Event()
-        self.wake = Wakefulness(satellite, journal, self.send, hears=voice and AUDIO_CAPTURE in allowed,
+        self.wake = Wakefulness(satellite, journal, self.send, hears=voice and AUDIO_CAPTURE in self.allowed,
                                 awaits_answers=awaits_answers)  # fmt: skip
 
     @property
@@ -174,7 +173,7 @@ class SatelliteLink(Online):
         """Read the device until the link ends; why it ended."""
         while True:
             try:
-                received = await self._socket.receive()
+                received = await self._connection.socket.receive()
             except RuntimeError:  # closed from the core's side
                 received = {"type": "websocket.disconnect"}
             if received["type"] == "websocket.disconnect":
@@ -186,7 +185,7 @@ class SatelliteLink(Online):
     async def _write(self) -> None:
         while (data := await self._outbox.get()) is not None:
             try:
-                await self._socket.send_text(json.dumps(data))
+                await self._connection.socket.send_text(json.dumps(data))
             except Exception:  # gone: the reader notices and ends the link
                 logger.debug("satellite %s: could not send %s", self.satellite.id, data["type"])
                 return
@@ -224,7 +223,7 @@ class SatelliteLink(Online):
                                    confidence=confidence)
                 )  # fmt: skip
             case wire.WakeObservation(by=by, word=word, score=score):
-                await self.wake.woken(by, word=word, score=score)
+                await self.wake.wake(by, word=word, score=score)
             case wire.WakeCancelled():
                 await self.wake.sleep(Sleep.CANCELLED)
             case wire.SpeechActivityObservation(active=active):

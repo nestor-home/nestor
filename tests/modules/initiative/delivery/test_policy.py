@@ -159,8 +159,7 @@ def test_a_main_satellite_nobody_is_connected_to_means_a_message() -> None:
 
 
 def test_a_room_under_do_not_disturb_is_a_room_without_a_satellite() -> None:
-    """Another satellite where the person is, else in writing; the main satellite is skipped too, and so is a spoken
-    conversation going on there."""
+    """Another satellite where the person is, else in writing; the main satellite is skipped too."""
     hushed = lambda room: room == "salon"  # noqa: E731
     elsewhere = Presence(
         granularity=Granularity.OCCUPIED_ROOMS,
@@ -173,5 +172,15 @@ def test_a_room_under_do_not_disturb_is_a_room_without_a_satellite() -> None:
     for written in (in_salon, only_home):
         assert (written.spoken, written.written, written.listen) == (None, TELEGRAM, False)
         assert written.reason == Message.of("delivery-do-not-disturb", person="Mathis", room="salon")
-    going_on = plan(None, origin=Address("voice", "salon"), origin_open=True, silenced=hushed)
-    assert (going_on.spoken, going_on.written) == (None, TELEGRAM)
+    over = plan(None, origin=Address("voice", "salon"), silenced=hushed)
+    assert (over.spoken, over.written) == (None, TELEGRAM)
+
+
+def test_a_spoken_conversation_going_on_under_do_not_disturb_still_hears_its_answers() -> None:
+    """Someone woke the satellite and talks with Nestor there: what comes back to that conversation (a slow tool, a
+    task) answers them, it is not unprompted."""
+    hushed = lambda room: room == "salon"  # noqa: E731
+    salon = Address("voice", "salon")
+    for presence in (None, at(Granularity.PERSON_ROOM, home=True, room="salon")):
+        going_on = plan(presence, origin=salon, origin_open=True, silenced=hushed)
+        assert going_on.spoken == salon, presence

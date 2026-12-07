@@ -6,7 +6,7 @@ import { IconTile } from "@/components/marks";
 import { useNotify } from "@/components/notices";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";
-import { hourMinute } from "@/lib/dates";
+import { moment } from "@/lib/dates";
 import { useCan, useMe } from "@/lib/session";
 
 /** Where the agent was asked to be quiet, until when; whoever may talk to it lifts it. */
@@ -29,7 +29,7 @@ export function DoNotDisturbRow({ quiet }: { quiet: DoNotDisturb }) {
       <CardHead
         mark={<IconTile icon={BellOff} tone="ink" size="sm" />}
         title={t("home-dnd", { where })}
-        line={t("home-dnd-until", { until: hourMinute(quiet.until), assistant: me.assistant })}
+        line={t("home-dnd-until", { until: moment(quiet.until), assistant: me.assistant })}
         aside={
           lifts ? (
             <Button variant="outline" size="sm" disabled={lift.isPending} onClick={() => lift.mutate()}>

@@ -3,8 +3,9 @@
 Asked aloud ("silence for 3 hours", "don't disturb us until 9 pm") and ended the same way, or from the admin. While
 one lasts, the delivery policy treats its rooms as rooms without a satellite: what Nestor brings goes to another
 satellite where the person is, or in writing, and it never waits for an answer there. A person may still wake a
-satellite and talk to Nestor: a reply to a turn is not unprompted. Every start and end is journaled, an end at its
-time included; the active ones are rebuilt from the journal.
+satellite and talk to Nestor: a reply to a turn, or what comes back later to that spoken conversation while it goes
+on (a slow tool, a task), is not unprompted. Every start and end is journaled, an end at its time included; the
+active ones are rebuilt from the journal.
 """
 
 import asyncio
@@ -16,6 +17,8 @@ from datetime import datetime
 from nestor.core import Component, PersonId, new_id, utc_now
 from nestor.modules.initiative.delivery.events import DoNotDisturbEnd, DoNotDisturbEnded, DoNotDisturbStarted
 from nestor.modules.journal import Journal
+
+IDLE_S = 3600.0  # the longest sleep between two looks at the clock, against drift and clock changes
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -57,10 +60,14 @@ class DoNotDisturbBook(Component):
             with contextlib.suppress(asyncio.CancelledError):
                 await self._watch
 
+    def lasting(self) -> list[DoNotDisturb]:
+        """The ones not over yet, soonest to end first (one past its time may wait a moment for its end)."""
+        now = self.clock()
+        return sorted((d for d in self.active.values() if d.until > now), key=lambda d: d.until)
+
     def silenced(self, room: str) -> bool:
         """Whether Nestor may not speak unprompted in `room` now."""
-        now = self.clock()
-        return any(d.covers(room) and d.until > now for d in self.active.values())
+        return any(d.covers(room) for d in self.lasting())
 
     async def begin(self, rooms: Iterable[str], until: datetime, *, by: PersonId | None = None) -> DoNotDisturb:
         """Quiet in `rooms` (none: the whole home) until `until`."""
@@ -74,11 +81,10 @@ class DoNotDisturbBook(Component):
         self._changed.set()
         return quiet
 
-    async def end(self, do_not_disturb_id: str, *, by: PersonId | None = None) -> bool:
+    async def end(
+        self, do_not_disturb_id: str, *, by: PersonId | None = None, reason: DoNotDisturbEnd = DoNotDisturbEnd.ENDED
+    ) -> bool:
         """End it now; whether it was active."""
-        return await self._end(do_not_disturb_id, DoNotDisturbEnd.ENDED, by)
-
-    async def _end(self, do_not_disturb_id: str, reason: DoNotDisturbEnd, by: PersonId | None) -> bool:
         if self.active.pop(do_not_disturb_id, None) is None:
             return False
         await self.journal.publish(
@@ -92,8 +98,8 @@ class DoNotDisturbBook(Component):
             self._changed.clear()
             now = self.clock()
             for quiet in [d for d in self.active.values() if d.until <= now]:
-                await self._end(quiet.id, DoNotDisturbEnd.EXPIRED, None)
+                await self.end(quiet.id, reason=DoNotDisturbEnd.EXPIRED)
             soonest = min((d.until for d in self.active.values()), default=None)
-            wait = None if soonest is None else max(0.0, (soonest - self.clock()).total_seconds())
+            wait = IDLE_S if soonest is None else min(IDLE_S, max(0.0, (soonest - self.clock()).total_seconds()))
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._changed.wait(), wait)

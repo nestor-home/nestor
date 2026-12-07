@@ -1151,14 +1151,14 @@ const alert = (fields: AlertFields): Alert => ({
   ...fields,
 });
 
-/** Alerts: on mail, a feed, a page and a webhook, a reminder for tomorrow, three that come back, and a price
- * checked every evening until it is told. */
 /** Jules asked for quiet in his room until later tonight. */
 export function doNotDisturb(): DoNotDisturb[] {
   const until = new Date(Date.now() + 150 * 60_000).toISOString();
   return [{ id: "dnd-1", rooms: [BEDROOM], until, by: ref("jules") }];
 }
 
+/** Alerts: on mail, a feed, a page and a webhook, a reminder for tomorrow, three that come back, and a price
+ * checked every evening until it is told. */
 export function alerts(): Alert[] {
   return [
     alert({

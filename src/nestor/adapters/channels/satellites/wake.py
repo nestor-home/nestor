@@ -12,7 +12,6 @@ The voice session of the device (`listener`) follows the changes: it shows them 
 a wake, and cuts a reply when the person cut the listening.
 """
 
-import asyncio
 import logging
 import time
 from abc import ABC, abstractmethod
@@ -70,7 +69,7 @@ class Wakefulness:
         self.talking = False  # someone speaks near it, as it reports while asleep (`observation.speech.activity`, W7)
         self.listener: WakeListener | None = None
         self._turn = False  # someone spoke to the assistant since it woke
-        self._asked: float | None = None  # when the core sent `intent.listen` (monotonic), until confirmed
+        self._confirm_by: float | None = None  # until when a device may confirm the `intent.listen` sent (monotonic)
 
     @property
     def quiet(self) -> bool:
@@ -78,8 +77,17 @@ class Wakefulness:
         return not (self.awake or self.talking)
 
     async def wake(self, by: Wake, *, word: str | None = None, score: float | None = None) -> None:
-        """The microphone opens, unless it is already open (W4: the word said again changes nothing) or the core does
-        not talk with the device (its audio only serves calls)."""
+        """The device says it woke: the microphone opens, unless it is already open (W4: the word said again changes
+        nothing) or the core does not talk with the device (its audio only serves calls). A `listen` opens only when
+        the core asked it within `CONFIRM_S`; otherwise the device, listening on its side (W4), is told to sleep
+        again, so it never streams to a core that drops its audio."""
+        if by is Wake.LISTEN:
+            confirm_by, self._confirm_by = self._confirm_by, None
+            if confirm_by is None or time.monotonic() > confirm_by:
+                logger.debug("satellite %s confirmed a listening nobody asked for, or too late", self._satellite.id)
+                if not self.awake:
+                    self._send(wire.SleepIntent(reason=SleepReason.NO_SPEECH))
+                return
         if self.awake or not self._hears:
             return
         self.awake, self._turn = True, False
@@ -105,27 +113,12 @@ class Wakefulness:
 
     def listen(self) -> bool:
         """Ask the device to hear the answer to the question just played (C9), when it hears and the household lets
-        it; whether it was asked. It is awake once it confirms (`woken` with `listen`)."""
+        it; whether it was asked. It is awake once it confirms (`wake` with `listen`)."""
         if self.awake or not self._hears or not self._awaits_answers():
             return False
         self._send(wire.ListenIntent())
-        asked = self._asked = time.monotonic()
-        asyncio.get_running_loop().call_later(CONFIRM_S, self._unconfirmed, asked)
+        self._confirm_by = time.monotonic() + CONFIRM_S
         return True
-
-    def _unconfirmed(self, asked: float) -> None:
-        if self._asked == asked:
-            self._asked = None
-            logger.debug("satellite %s did not take intent.listen: nothing opened", self._satellite.id)
-
-    async def woken(self, by: Wake, *, word: str | None = None, score: float | None = None) -> None:
-        """The device says it woke. A `listen` it confirms opens only after the core asked it, within `CONFIRM_S`."""
-        if by is Wake.LISTEN:
-            asked, self._asked = self._asked, None
-            if asked is None:
-                logger.debug("satellite %s confirmed a listening nobody asked for, or too late", self._satellite.id)
-                return
-        await self.wake(by, word=word, score=score)
 
     async def audio(self, up: bool) -> None:
         """Its audio connection came up, or went down: the device sleeps then (W4)."""
@@ -133,6 +126,7 @@ class Wakefulness:
         event = SatelliteAudioConnected if up else SatelliteAudioDisconnected
         await self._journal.publish(event(source=SOURCE, device_id=satellite.id, room=satellite.room))
         if not up:
+            self._confirm_by = None  # a listening asked of the audio that went down is not taken by the next
             await self.sleep(Sleep.LOST)
 
     def opened(self) -> None:

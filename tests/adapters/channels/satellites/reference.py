@@ -73,6 +73,7 @@ class Faults:
     listens_unprompted: bool = False  # wakes on any intent.listen, even with nothing played (W5)
     listens: bool = True  # wakes on intent.listen right after the core's voice (W5)
     confirms_listen: bool = True  # says so with observation.wake {by: listen} (W5)
+    confirms_after_s: float = 0.0  # its microphone goes at once, its confirmation that much later (W3 allows it)
     sleeps: bool = True  # stops its microphone when told to sleep (W4)
 
 
@@ -229,6 +230,7 @@ class ReferenceSatellite:
                         if not self.awake and (heard or self.faults.listens_unprompted):
                             self.awake = True
                             if self.faults.confirms_listen:
+                                await asyncio.sleep(self.faults.confirms_after_s)
                                 await send(wire.WakeObservation(by=Wake.LISTEN))
                     if isinstance(message, wire.SleepIntent) and self.faults.sleeps:
                         self.awake = False

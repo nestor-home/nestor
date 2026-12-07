@@ -49,6 +49,13 @@ def named(findings: list[Finding]) -> set[str]:
     return {ENGLISH.format(f.check, "en") for f in findings}
 
 
+async def test_a_confirmation_of_intent_listen_may_come_after_the_sound_it_opened() -> None:
+    """W3: the microphone goes at once; its confirmation by the link may lag behind its first sound."""
+    driver = ReferenceSatellite("", MANIFEST, faults=Faults(confirms_after_s=0.4))
+    findings = await check_satellite(driver, deadline_s=10)
+    assert findings.passed, findings.failures()
+
+
 async def test_the_reference_satellite_conforms() -> None:
     driver = ReferenceSatellite("", MANIFEST)
     findings = await check_satellite(driver, deadline_s=10)

@@ -251,7 +251,7 @@ class FakeLink:
         if self._clock is not None:
             self.timed.append((self._clock.now(), message))
         if isinstance(message, wire.ListenIntent) and self.confirms:
-            confirming = asyncio.get_running_loop().create_task(self.wake.woken(Wake.LISTEN))
+            confirming = asyncio.get_running_loop().create_task(self.wake.wake(Wake.LISTEN))
             self._confirming.add(confirming)
             confirming.add_done_callback(self._confirming.discard)
 

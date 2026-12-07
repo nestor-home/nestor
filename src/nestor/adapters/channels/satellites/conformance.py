@@ -54,6 +54,7 @@ from fastapi import Request, WebSocket
 
 from nestor.adapters.channels.satellites.gateway import AudioOffers, Close, Connection, SatelliteGateway
 from nestor.adapters.channels.satellites.server import DeviceServer
+from nestor.adapters.channels.satellites.wake import CONFIRM_S
 from nestor.core import Capability, ContractError, utc_now
 from nestor.core.i18n import Message
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION
@@ -534,7 +535,9 @@ class FakeCore:
                     link.send(wire.encode(wire.ListenIntent()))
                     heard = await _within(microphone.sound_after(asked), 3.0)
                     seen = None if heard else Message.of("conformance-only-silence")
-                    if seen is None and not confirmations.since(asked):
+                    # the confirmation goes by the link, the sound by WebRTC: either may come first (W3)
+                    confirm_s = max(0.0, asked + CONFIRM_S - time.monotonic())  # as long as the core waits for it
+                    if seen is None and not await _within(confirmations.after(asked), confirm_s):
                         seen = Message.of("conformance-no-confirmation")
                     findings.add(Message.of("conformance-sends-audio"), *_held(seen))
                     link.send(wire.encode(wire.SleepIntent(reason=SleepReason.ANSWERED)))
@@ -646,10 +649,17 @@ class _Confirmations:
     def __init__(self, link: _Link) -> None:
         self._link = link
         self.at: list[float] = []  # monotonic
+        self._came = asyncio.Event()
         self._reading = asyncio.create_task(self._read(), name="conformance confirmations")
 
     def since(self, moment: float) -> bool:
         return any(t >= moment for t in self.at)
+
+    async def after(self, moment: float) -> None:
+        """Until a confirmation comes after `moment`."""
+        while not self.since(moment):
+            self._came.clear()
+            await self._came.wait()
 
     async def close(self) -> None:
         self._reading.cancel()
@@ -664,6 +674,7 @@ class _Confirmations:
                 message = wire.decode(data).message
                 if isinstance(message, wire.WakeObservation) and message.by is Wake.LISTEN:
                     self.at.append(time.monotonic())
+                    self._came.set()
 
 
 def _held(seen: Message | None) -> tuple[bool, Message | None]:

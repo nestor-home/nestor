@@ -38,9 +38,7 @@ async def get_agent_initiative(request: Request, caller: Reader) -> InitiativeOu
     everyone = caller.principal.can(Scope.JOURNAL_READ_ALL)
     return InitiativeOut(
         quiet_hours=QuietHoursOut.of(nestor.courier.policy, active=nestor.activity.current().quiet),
-        do_not_disturb=[
-            DoNotDisturbOut.of(d, people) for d in sorted(nestor.do_not_disturb.active.values(), key=lambda d: d.until)
-        ],
+        do_not_disturb=[DoNotDisturbOut.of(d, people) for d in nestor.do_not_disturb.lasting()],
         upcoming=[
             ScheduledDeliveryOut.of(f, people)
             for f in nestor.courier.scheduled()

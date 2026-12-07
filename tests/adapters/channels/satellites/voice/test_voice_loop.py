@@ -127,6 +127,8 @@ async def wake_at(link: FakeLink, transport: ReplayTransport, at_s: float, by: W
     """Wake the device about `at_s`; when it woke, on the scenario's clock."""
     await transport.clock.sleep_until(at_s)
     heard = by is Wake.WORD
+    if by is Wake.LISTEN:  # asked by the core first, then confirmed by the device (W5)
+        assert link.wake.listen()
     await link.wake.wake(by, word="hey jarvis" if heard else None, score=0.9 if heard else None)
     return transport.clock.now()
 

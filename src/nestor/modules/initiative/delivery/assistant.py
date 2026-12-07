@@ -63,11 +63,9 @@ class DoNotDisturbTools(ToolProvider, ContextProvider):
         return HOW_TO_QUIET
 
     async def context(self, turn: TurnContext) -> Sections:
-        if not self.book.active:
+        if not (lasting := self.book.lasting()):
             return {}
-        listed = "\n".join(
-            f"- [{d.id}] {self._where(d)} until {self._local(d.until)}" for d in self.book.active.values()
-        )
+        listed = "\n".join(f"- [{d.id}] {self._where(d)} until {self._local(d.until)}" for d in lasting)
         return {Layer.HOUSEHOLD: f"Do not disturb:\n{listed}"}
 
     async def _start(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:

@@ -7,6 +7,7 @@ Spoken only when the home is sure, written otherwise:
 - they are in a room without a satellite → message;
 - quiet hours → nothing spoken, ever; the message still goes in writing (the phone decides how to ring);
 - do not disturb in a room → as if it had no satellite: another satellite where the person is, else a message;
+  a spoken conversation going on there still hears what comes back to it;
 - no presence information → message; said only back into a spoken conversation still going on, or when
   there is nowhere to write (someone without a phone).
 
@@ -83,7 +84,8 @@ class DeliveryPolicy:
         channels = tuple(channels)
         spoken_ids = {c.channel_id for c in channels if c.spoken}
         heard = {room: Address(c.channel_id, room) for c in channels if c.channel_id in spoken_ids for room in c.rooms}
-        quieted = {room for room in heard if silenced(room)}
+        talking = origin.conversation if origin_open and origin else None  # someone woke it: its answers are no news
+        quieted = {room for room in heard if silenced(room) and room != talking}
         satellites = {room: address for room, address in heard.items() if room not in quieted}
         reach = person.reach if person else None
         fallback = reach or origin
@@ -94,7 +96,7 @@ class DeliveryPolicy:
         if self.quiet_hours and self.quiet_hours.contains(local):
             return Plan(spoken=None, written=reach, reason=Message.of("delivery-quiet-hours"))
         if person is None or presence is None:
-            back = origin if origin and origin.channel in spoken_ids and not silenced(origin.conversation) else None
+            back = origin if origin and origin.channel in spoken_ids and origin.conversation not in quieted else None
             if back is not None and (origin_open or reach is None):
                 return Plan(
                     spoken=back,

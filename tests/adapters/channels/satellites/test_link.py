@@ -32,6 +32,7 @@ from nestor.modules.satellites import (
     SatelliteSlept,
     SatelliteWoke,
     Sleep,
+    SleepReason,
     Software,
     SpeechActivityObserved,
     UpdateState,
@@ -359,11 +360,15 @@ async def test_a_device_whose_audio_only_serves_calls_never_wakes(journal: Journ
 
 
 async def test_a_listening_opens_only_when_the_device_confirms_one_the_core_asked_for(journal: Journal) -> None:
-    """W5: the device says it took `intent.listen`; a confirmation nobody asked for opens nothing (rule 13)."""
+    """W5: the device says it took `intent.listen`; a confirmation nobody asked for, or too late, opens nothing and
+    puts the device back to sleep, so it never stays listening for a core that drops its audio (rule 13)."""
     async with linked(journal) as (link, socket):
         socket.deliver(wire.encode(wire.WakeObservation(by=Wake.LISTEN)))
         await settle()
         assert not link.wake.awake, "unasked"
+        await settle()
+        told = [m for m in socket.messages() if isinstance(m, wire.SleepIntent)]
+        assert told == [wire.SleepIntent(reason=SleepReason.NO_SPEECH)], "the device that took it closes it again"
         assert link.wake.listen()
         await settle()
         assert not link.wake.awake, "asked, not confirmed yet"
