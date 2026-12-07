@@ -414,7 +414,8 @@ export interface paths {
         put?: never;
         /**
          * End Do Not Disturb
-         * @description The agent may speak up again there; 404 when it already ended.
+         * @description The agent may speak up again there: for whoever asked for it, and whoever manages every alert (403 for anyone
+         *     else, who may still lift it aloud); 404 when it already ended.
          */
         post: operations["endDoNotDisturb"];
         delete?: never;
@@ -2655,6 +2656,8 @@ export interface components {
              */
             until: string;
             by: components["schemas"]["PersonRef"] | null;
+            /** Liftable */
+            liftable: boolean;
         };
         /** DocumentIn */
         DocumentIn: {

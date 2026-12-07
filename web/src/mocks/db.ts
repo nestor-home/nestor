@@ -61,7 +61,7 @@ export interface Db {
   satellites: Satellite[];
   tasks: TaskThread[];
   alerts: Alert[];
-  doNotDisturb: DoNotDisturb[]; // soonest to end first
+  doNotDisturb: Omit<DoNotDisturb, "liftable">[]; // soonest to end first; liftable depends on who asks
   inbound: string[]; // what the inbound sources of the file bring (feeds, pages, webhooks), beside the accounts'
   messages: Messages;
   confirmations: Confirmation[];

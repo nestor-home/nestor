@@ -118,19 +118,36 @@ async def test_without_quiet_hours_the_agent_may_speak_at_any_hour(tmp_path: Pat
         }
 
 
-async def test_a_do_not_disturb_is_listed_and_lifted_by_whoever_may_talk_to_the_agent(tmp_path: Path) -> None:
-    """Anyone who may talk to the agent may lift it, as they could aloud: a guest included."""
+async def test_a_do_not_disturb_is_lifted_here_by_whoever_asked_for_it_or_an_admin(tmp_path: Path) -> None:
+    """Anyone may still lift it aloud, through the agent; from the admin, only its author and whoever manages every
+    alert."""
     async with Harness(tmp_path) as admin:
-        until = utc_now() + timedelta(hours=3)
-        quiet = await admin.nestor.do_not_disturb.begin({"salon"}, until, by=PersonId("mathis"))
-        await admin.account("lucie", Role.GUEST, "lucie")
-        owner, guest = await admin.api(), await admin.api("lucie")
-        [listed] = (await owner.get("/api/v1/agent/initiative")).json()["do_not_disturb"]
-        assert (listed["id"], listed["rooms"], listed["by"]["id"]) == (quiet.id, ["salon"], "mathis")
-        lift = f"/api/v1/agent/do-not-disturb/{quiet.id}/end"
-        assert (await guest.post(lift)).status_code == 204
-        assert not admin.nestor.do_not_disturb.silenced("salon")
+        book, until = admin.nestor.do_not_disturb, utc_now() + timedelta(hours=3)
+        theirs = await book.begin({"salon"}, until, by=PersonId("mathilde"))
+        await admin.account("mathilde", Role.MEMBER, "mathilde")
+        await admin.account("lucie", Role.MEMBER, "lucie")
+        owner, mathilde, lucie = await admin.api(), await admin.api("mathilde"), await admin.api("lucie")
+        lift = f"/api/v1/agent/do-not-disturb/{theirs.id}/end"
+
+        [seen] = (await lucie.get("/api/v1/agent/initiative")).json()["do_not_disturb"]
+        assert (seen["id"], seen["rooms"], seen["by"]["id"], seen["liftable"]) == (
+            theirs.id,
+            ["salon"],
+            "mathilde",
+            False,
+        )
+        refused = await lucie.post(lift)
+        assert refused.status_code == 403 and refused.json()["error"]["code"] == "forbidden"
+        assert book.silenced("salon")
+
+        [own] = (await mathilde.get("/api/v1/agent/initiative")).json()["do_not_disturb"]
+        assert own["liftable"] is True
+        assert (await mathilde.post(lift)).status_code == 204
+        assert not book.silenced("salon")
         [ended] = await admin.nestor.journal.history(DoNotDisturbEnded)
-        assert ended.by == PersonId("lucie")
-        again = await owner.post(lift)
+        assert ended.by == PersonId("mathilde")
+        again = await mathilde.post(lift)
         assert again.status_code == 404 and again.json()["error"]["code"] == "do_not_disturb_unknown"
+
+        hers = await book.begin({"salon"}, until, by=PersonId("mathilde"))
+        assert (await owner.post(f"/api/v1/agent/do-not-disturb/{hers.id}/end")).status_code == 204

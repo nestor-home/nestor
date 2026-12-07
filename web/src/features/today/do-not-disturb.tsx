@@ -7,13 +7,12 @@ import { useNotify } from "@/components/notices";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";
 import { moment } from "@/lib/dates";
-import { useCan, useMe } from "@/lib/session";
+import { useMe } from "@/lib/session";
 
-/** Where the agent was asked to be quiet, until when; whoever may talk to it lifts it. */
+/** Where the agent was asked to be quiet, until when; whoever asked for it, or manages every alert, lifts it here. */
 export function DoNotDisturbRow({ quiet }: { quiet: DoNotDisturb }) {
   const t = useT();
   const me = useMe();
-  const lifts = useCan("chat:write");
   const queryClient = useQueryClient();
   const notify = useNotify();
   const lift = useMutation({
@@ -31,7 +30,7 @@ export function DoNotDisturbRow({ quiet }: { quiet: DoNotDisturb }) {
         title={t("home-dnd", { where })}
         line={t("home-dnd-until", { until: moment(quiet.until), assistant: me.assistant })}
         aside={
-          lifts ? (
+          quiet.liftable ? (
             <Button variant="outline" size="sm" disabled={lift.isPending} onClick={() => lift.mutate()}>
               {t("home-dnd-lift")}
             </Button>

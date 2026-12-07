@@ -338,6 +338,13 @@ const whereOf = (place: In<"PlaceOut">) =>
       : (place.name ?? "").replaceAll("-", " "));
 
 /** A new journal entry at the next position, as the stream and the list will send it. */
+/** From the admin, whoever asked for a do not disturb lifts it, and whoever manages every alert, as the server says. */
+function lifts(quiet: { by: In<"PersonRef"> | null }): boolean {
+  if (scopes().includes("alerts.manage.all")) return true;
+  const person = signedIn()?.person;
+  return scopes().includes("alerts.manage.own") && !!person && person.id === quiet.by?.id;
+}
+
 function journalize(draft: Draft): In<"JournalItem"> {
   const position = db.journal.reduce((last, e) => Math.max(last, e.item.position), 0) + 1;
   const item = toItem(draft, { position, id: newId("e"), at: new Date().toISOString() });
@@ -1690,7 +1697,7 @@ export const handlers = [
     const soon = new Date(Date.now() + 25 * 60_000).toISOString();
     return HttpResponse.json({
       quiet_hours: hours,
-      do_not_disturb: db.doNotDisturb,
+      do_not_disturb: db.doNotDisturb.map((d) => ({ ...d, liftable: lifts(d) })),
       upcoming: [
         {
           delivery: "alert:a-2b77",
@@ -1708,6 +1715,7 @@ export const handlers = [
     if (refused) return refused;
     const ended = db.doNotDisturb.find((d) => d.id === params.id);
     if (!ended) return fail(404, "do_not_disturb_unknown");
+    if (!lifts(ended)) return fail(403, "forbidden");
     db.doNotDisturb = db.doNotDisturb.filter((d) => d !== ended);
     journalize({
       type: "initiative.do_not_disturb.ended",

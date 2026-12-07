@@ -2503,7 +2503,7 @@
           "agent"
         ],
         "summary": "End Do Not Disturb",
-        "description": "The agent may speak up again there; 404 when it already ended.",
+        "description": "The agent may speak up again there: for whoever asked for it, and whoever manages every alert (403 for anyone\nelse, who may still lift it aloud); 404 when it already ended.",
         "operationId": "endDoNotDisturb",
         "parameters": [
           {
@@ -16505,6 +16505,10 @@
                 "type": "null"
               }
             ]
+          },
+          "liftable": {
+            "type": "boolean",
+            "title": "Liftable"
           }
         },
         "type": "object",
@@ -16512,7 +16516,8 @@
           "id",
           "rooms",
           "until",
-          "by"
+          "by",
+          "liftable"
         ],
         "title": "DoNotDisturbOut",
         "description": "Rooms, or the whole home, where the agent says nothing unprompted until `until` (`POST …/end` lifts it)."

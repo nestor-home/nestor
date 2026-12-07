@@ -58,10 +58,12 @@ class DoNotDisturbOut(BaseModel):
     rooms: list[str]  # empty: the whole home
     until: datetime
     by: PersonRef | None  # who asked for it
+    liftable: bool  # the caller may lift it here: who asked for it, or who manages every alert
 
     @classmethod
-    def of(cls, quiet: DoNotDisturb, people: People) -> "DoNotDisturbOut":
-        return cls(id=quiet.id, rooms=sorted(quiet.rooms), until=quiet.until, by=people.ref(quiet.by))
+    def of(cls, quiet: DoNotDisturb, people: People, *, liftable: bool) -> "DoNotDisturbOut":
+        by = people.ref(quiet.by)
+        return cls(id=quiet.id, rooms=sorted(quiet.rooms), until=quiet.until, by=by, liftable=liftable)
 
 
 class InitiativeOut(BaseModel):

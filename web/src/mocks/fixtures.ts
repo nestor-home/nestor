@@ -1152,7 +1152,7 @@ const alert = (fields: AlertFields): Alert => ({
 });
 
 /** Jules asked for quiet in his room until later tonight. */
-export function doNotDisturb(): DoNotDisturb[] {
+export function doNotDisturb(): Omit<DoNotDisturb, "liftable">[] {
   const until = new Date(Date.now() + 150 * 60_000).toISOString();
   return [{ id: "dnd-1", rooms: [BEDROOM], until, by: ref("jules") }];
 }
