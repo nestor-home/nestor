@@ -14,9 +14,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
-from fastapi import WebSocket
-
-from nestor.adapters.channels.satellites.gateway import SatelliteGateway
+from nestor.adapters.channels.satellites.gateway import Connection, SatelliteGateway
 from nestor.adapters.channels.satellites.link import SatelliteLink
 from nestor.adapters.channels.satellites.server import DeviceServer
 from nestor.core import Capability, ContractError, ProviderError
@@ -156,17 +154,14 @@ class SatellitesChannel(Channel, SatelliteHost):
     def _showing(self, room: str) -> list[SatelliteLink]:
         return [link for link in self._links.values() if link.satellite.room == room and TEXT_DISPLAY in link.allowed]
 
-    async def _linked(
-        self, socket: WebSocket, satellite: Satellite, manifest: Manifest, allowed: frozenset[Capability]
-    ) -> None:
+    async def _linked(self, connection: Connection, satellite: Satellite, manifest: Manifest) -> None:
         assert self._hosting is not None
         pairing, journal = self._hosting
         link = SatelliteLink(
-            socket,
+            connection,
             satellite,
             manifest,
             journal,
-            allowed=allowed,
             voice=self._voice is not None,
             reported=lambda status: pairing.reported(satellite.id, status),
             awaits_answers=lambda: (pairing.satellite(satellite.id) or satellite).awaits_answers,

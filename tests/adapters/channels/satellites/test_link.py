@@ -9,6 +9,7 @@ from typing import Any, cast
 import pytest
 from fastapi import WebSocket
 
+from nestor.adapters.channels.satellites.gateway import Connection
 from nestor.adapters.channels.satellites.link import RemoteBody, SatelliteLink
 from nestor.core import Capability, Event, utc_now
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION, Behavior, Body, Expression
@@ -64,7 +65,6 @@ class Socket:
     is delivered by the test."""
 
     def __init__(self) -> None:
-        self.scope: dict[str, Any] = {}
         self.sent: list[wire.Envelope] = []
         self._inbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
@@ -108,7 +108,7 @@ async def linked(
         heard.append(status)
 
     link = SatelliteLink(
-        cast(WebSocket, socket), CUISINE, MANIFEST, journal, allowed=allowed, reported=report, **options
+        Connection(cast(WebSocket, socket), allowed), CUISINE, MANIFEST, journal, reported=report, **options
     )
 
     async def answer(_link: SatelliteLink, text: str) -> None:
@@ -216,7 +216,7 @@ async def test_acknowledged_intents_are_settled_and_overdue_ones_forgotten(journ
         pass
 
     impatient = SatelliteLink(
-        cast(WebSocket, Socket()), CUISINE, MANIFEST, journal, allowed=ALLOWED, reported=ignore, ack_timeout_s=0
+        Connection(cast(WebSocket, Socket()), ALLOWED), CUISINE, MANIFEST, journal, reported=ignore, ack_timeout_s=0
     )
     impatient.send(wire.BeatIntent())
     impatient.send(wire.BeatIntent())
@@ -341,7 +341,7 @@ async def test_a_link_that_breaks_is_told_apart_from_a_device_leaving(journal: J
 
     async def report(_status: UpdateStatus) -> None: ...
 
-    link = SatelliteLink(cast(WebSocket, socket), CUISINE, MANIFEST, journal, allowed=ALLOWED, reported=report)
+    link = SatelliteLink(Connection(cast(WebSocket, socket), ALLOWED), CUISINE, MANIFEST, journal, reported=report)
     running = asyncio.create_task(link.run(lambda _link, _text: asyncio.sleep(0)))
     await settle()
     socket.leave(1006)

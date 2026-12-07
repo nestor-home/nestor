@@ -18,11 +18,9 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from fastapi import WebSocket
-
-from nestor.adapters.channels.satellites.gateway import Close, closed_by
+from nestor.adapters.channels.satellites.gateway import Close, Connection
 from nestor.adapters.channels.satellites.wake import Wakefulness
-from nestor.core import Capabilities, Capability, ContractError, ProviderError
+from nestor.core import Capabilities, ContractError, ProviderError
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION, Behavior, Body, Expression
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
@@ -62,12 +60,11 @@ class SatelliteLink(Online):
 
     def __init__(
         self,
-        socket: WebSocket,
+        connection: Connection,
         satellite: Satellite,
         manifest: Manifest,
         journal: Journal,
         *,
-        allowed: frozenset[Capability],
         reported: Reported,
         voice: bool = True,
         awaits_answers: Callable[[], bool] = lambda: True,
@@ -77,10 +74,11 @@ class SatelliteLink(Online):
         to a question it said there unprompted."""
         self.satellite = satellite
         self.manifest = manifest
-        self.allowed = allowed  # what `welcome` granted: the pairing's capabilities the core can serve
+        allowed = self.allowed = connection.allowed  # what `welcome` grants: the pairing's capabilities the core serves
         self.voice = voice  # the core talks with it (`welcome`): it offers its voice when allowed audio
         self._reported = reported
-        self._socket = socket
+        self._connection = connection
+        self._socket = connection.socket
         self._journal = journal
         self._ack_timeout_s = ack_timeout_s
         self._unacknowledged: dict[str, tuple[float, str]] = {}
@@ -181,7 +179,7 @@ class SatelliteLink(Online):
             except RuntimeError:  # closed from the core's side
                 received = {"type": "websocket.disconnect"}
             if received["type"] == "websocket.disconnect":
-                if (closer := closed_by(self._socket)) is not None:
+                if (closer := self._connection.closed_by) is not None:
                     return CLOSED[closer]
                 return LinkEnd.LEFT if received.get("code", 1000) in LEFT else LinkEnd.LOST
             await self._received(received.get("text"))

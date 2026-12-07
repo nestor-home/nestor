@@ -52,7 +52,7 @@ from typing import Any
 
 from fastapi import Request, WebSocket
 
-from nestor.adapters.channels.satellites.gateway import AudioOffers, Close, SatelliteGateway
+from nestor.adapters.channels.satellites.gateway import AudioOffers, Close, Connection, SatelliteGateway
 from nestor.adapters.channels.satellites.server import DeviceServer
 from nestor.core import Capability, utc_now
 from nestor.core.i18n import Message
@@ -353,10 +353,8 @@ class _Core:
             if self.audio is not None:
                 await self.audio.close()
 
-    async def _linked(
-        self, socket: WebSocket, satellite: Satellite, manifest: Manifest, allowed: frozenset[Capability]
-    ) -> None:
-        link = _Link(socket, satellite, allowed)
+    async def _linked(self, connection: Connection, satellite: Satellite, manifest: Manifest) -> None:
+        link = _Link(connection.socket, satellite, connection.allowed)
         writer = asyncio.create_task(link.write())
         try:
             with self.pairing.online(satellite.id, link, manifest):
