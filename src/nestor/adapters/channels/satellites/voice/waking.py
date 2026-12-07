@@ -104,7 +104,7 @@ class WakeGate(FrameProcessor, WakeListener):
                 await self.push_frame(WakeFrame(awake=True))
                 await self._arm()
         elif answerable and asks(text):
-            await self._wake.listen()
+            self._wake.listen()
 
     async def woke(self, by: Wake) -> None:
         if by is not Wake.LISTEN and self._bot_speaking:

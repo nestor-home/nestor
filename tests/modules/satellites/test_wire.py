@@ -16,7 +16,7 @@ from nestor.modules.satellites import (
     PairingTicket,
     SleepReason,
     UpdateState,
-    WakeTrigger,
+    Wake,
     wire,
 )
 from nestor.modules.satellites.types import DeclaredCapability
@@ -48,8 +48,9 @@ MESSAGES: list[wire.Message] = [
     wire.MediaCloseIntent(session="s1"),
     wire.SnapshotIntent(),
     wire.SnapshotReport(of="intent-2", jpeg="/9j/4AAQSkZJRg=="),
-    wire.WakeObservation(by=WakeTrigger.WORD, word="hey jarvis", score=0.87),
-    wire.WakeObservation(by=WakeTrigger.MANUAL),
+    wire.WakeObservation(by=Wake.WORD, word="hey jarvis", score=0.87),
+    wire.WakeObservation(by=Wake.MANUAL),
+    wire.WakeObservation(by=Wake.LISTEN),
     wire.WakeCancelled(),
     wire.ListenIntent(),
     wire.SleepIntent(reason=SleepReason.NO_SPEECH),
@@ -129,10 +130,11 @@ OFF_CONTRACT = {
     "notes with nothing to install": _with(
         wire.UpdateStatusReport(state=UpdateState.CURRENT), notes="https://example.org/notes"
     ),
-    "a wake word without its score": _with(wire.WakeObservation(by=WakeTrigger.MANUAL), by="word", word="hey"),
-    "a word for a manual wake": _with(wire.WakeObservation(by=WakeTrigger.MANUAL), word="hey", score=0.5),
-    "an empty wake word": _with(wire.WakeObservation(by=WakeTrigger.WORD, word="hey", score=0.5), word=""),
-    "a wake score above 1": _with(wire.WakeObservation(by=WakeTrigger.WORD, word="hey", score=0.5), score=1.2),
+    "a wake word without its score": _with(wire.WakeObservation(by=Wake.MANUAL), by="word", word="hey"),
+    "a word for a manual wake": _with(wire.WakeObservation(by=Wake.MANUAL), word="hey", score=0.5),
+    "a word with a listening confirmed": _with(wire.WakeObservation(by=Wake.LISTEN), word="hey", score=0.5),
+    "an empty wake word": _with(wire.WakeObservation(by=Wake.WORD, word="hey", score=0.5), word=""),
+    "a wake score above 1": _with(wire.WakeObservation(by=Wake.WORD, word="hey", score=0.5), score=1.2),
     "a device sleeping for a reason of its own": _with(
         wire.SleepIntent(reason=SleepReason.ANSWERED), reason="cancelled"
     ),

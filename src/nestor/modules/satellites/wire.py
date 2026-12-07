@@ -48,7 +48,7 @@ from nestor.modules.satellites.types import (
     Proof,
     SleepReason,
     UpdateState,
-    WakeTrigger,
+    Wake,
 )
 
 SCHEMAS = Path(__file__).parent / "schemas"
@@ -142,19 +142,19 @@ class SpeechActivityObservation(Message, message_type="observation.speech.activi
 
 class WakeObservation(Message, message_type="observation.wake", direction=Direction.TO_CORE):
     """The device woke: its microphone goes to the core from the end of its word, at once, until `intent.sleep`
-    (W2-W4). `word` and its `score` with `by: word` only."""
+    (W2-W4). `word` and its `score` with `by: word` only; `by: listen` confirms it took `intent.listen` (W5)."""
 
-    by: WakeTrigger
+    by: Wake
     word: WakeWord | None = None
     score: Unit | None = None
     payload_rules: ClassVar[dict[str, Any]] = {
-        "if": {"properties": {"by": {"const": WakeTrigger.WORD.value}}},
+        "if": {"properties": {"by": {"const": Wake.WORD.value}}},
         "then": {"required": ["word", "score"]},
         "else": {"properties": {"word": False, "score": False}},
     }
 
     def __post_init__(self) -> None:
-        heard = self.by is WakeTrigger.WORD
+        heard = self.by is Wake.WORD
         if (self.word is not None, self.score is not None) != (heard, heard):
             raise ContractError("observation.wake: a word and its score go with `by: word`, and only with it")
 
@@ -232,8 +232,8 @@ class UpdateIntent(Message, message_type="intent.update", direction=Direction.TO
 
 
 class ListenIntent(Message, message_type="intent.listen", direction=Direction.TO_SATELLITE):
-    """Wake to hear the answer to what the core just said: only when it played the core's voice in the last 3 s,
-    otherwise acknowledged and ignored (W5)."""
+    """Wake to hear the answer to what the core just said, and confirm it with `observation.wake {by: listen}`.
+    Only when the core's voice ended playing in the last 3 s; otherwise acknowledged and ignored (W5)."""
 
 
 class SleepIntent(Message, message_type="intent.sleep", direction=Direction.TO_SATELLITE):

@@ -24,7 +24,8 @@
         "by": {
           "enum": [
             "word",
-            "manual"
+            "manual",
+            "listen"
           ]
         },
         "word": {

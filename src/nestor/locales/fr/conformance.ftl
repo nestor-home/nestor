@@ -33,7 +33,7 @@ conformance-installs-only-found = { $connection ->
 }
 conformance-exchanges-audio = échange de l'audio, comme autorisé (A1, A2)
 conformance-receives-audio = reçoit l'audio du cœur (A1, A2)
-conformance-sends-audio = envoie l'audio de son micro quand on lui demande d'écouter juste après la voix du cœur (A1, W5)
+conformance-sends-audio = confirme intent.listen juste après la voix du cœur et envoie l'audio de son micro (A1, W5)
 conformance-silent-asleep = n'envoie que du silence avant d'être réveillé (W1)
 conformance-ignores-unprompted-listen = ignore intent.listen quand il n'a pas joué la voix du cœur juste avant (W5)
 conformance-silent-after-sleep = n'envoie plus que du silence une fois endormi (W4)
@@ -74,6 +74,8 @@ conformance-no-receiver-report = aucun rapport de réception RTCP du satellite
 conformance-no-audio-frame = aucune trame audio du satellite
 conformance-sound = du son est passé après { NUMBER($seconds) } s
 conformance-only-silence = seul du silence est passé
+conformance-no-confirmation = il n'a jamais confirmé par observation.wake, by: listen
+conformance-confirmed-unasked = il a confirmé une écoute qu'il devait ignorer
 conformance-no-token = aucun jeton récupéré
 conformance-no-code-sent = appairé sans présenter son code d'enrôlement
 conformance-tries = { $count ->

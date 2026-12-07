@@ -37,7 +37,6 @@ from nestor.modules.satellites import (
     UpdateState,
     UpdateStatus,
     Wake,
-    WakeTrigger,
     wire,
 )
 from nestor.testing.behavior import BodyContract
@@ -300,18 +299,18 @@ async def test_the_device_sleeps_from_its_welcome_and_wakes_and_sleeps_as_it_say
     """C7: asleep at welcome; awake on its word, asleep when the person cuts it or its audio or link goes down."""
     async with linked(journal) as (link, socket):
         assert not link.wake.awake
-        socket.deliver(wire.encode(wire.WakeObservation(by=WakeTrigger.WORD, word="hey jarvis", score=0.83)))
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.WORD, word="hey jarvis", score=0.83)))
         await settle()
         assert link.wake.awake
         socket.deliver(wire.encode(wire.WakeCancelled()))
         await settle()
         assert not link.wake.awake
-        socket.deliver(wire.encode(wire.WakeObservation(by=WakeTrigger.MANUAL)))
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.MANUAL)))
         await settle()
         await link.wake.audio(False)
         assert not link.wake.awake
         await link.wake.audio(True)
-        socket.deliver(wire.encode(wire.WakeObservation(by=WakeTrigger.MANUAL)))
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.MANUAL)))
         await settle()
 
     woke = await logged(journal, SatelliteWoke)
@@ -329,10 +328,10 @@ async def test_the_device_sleeps_from_its_welcome_and_wakes_and_sleeps_as_it_say
 
 async def test_a_device_not_allowed_its_microphone_never_wakes(journal: Journal) -> None:
     async with linked(journal, frozenset({TEXT_INPUT})) as (link, socket):
-        socket.deliver(wire.encode(wire.WakeObservation(by=WakeTrigger.MANUAL)))
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.MANUAL)))
         await settle()
         assert not link.wake.awake
-        assert not await link.wake.listen(), "the core never opens a microphone it was not allowed"
+        assert not link.wake.listen(), "the core never asks for a microphone it was not allowed"
     assert not await logged(journal, SatelliteWoke)
 
 
@@ -353,7 +352,24 @@ async def test_a_link_that_breaks_is_told_apart_from_a_device_leaving(journal: J
 async def test_a_device_whose_audio_only_serves_calls_never_wakes(journal: Journal) -> None:
     """Without a voice the core does not talk (`welcome.voice` false): nothing listens to a wake."""
     async with linked(journal, voice=False) as (link, socket):
-        socket.deliver(wire.encode(wire.WakeObservation(by=WakeTrigger.MANUAL)))
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.MANUAL)))
         await settle()
         assert not link.wake.awake
     assert not await logged(journal, SatelliteWoke)
+
+
+async def test_a_listening_opens_only_when_the_device_confirms_one_the_core_asked_for(journal: Journal) -> None:
+    """W5: the device says it took `intent.listen`; a confirmation nobody asked for opens nothing (rule 13)."""
+    async with linked(journal) as (link, socket):
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.LISTEN)))
+        await settle()
+        assert not link.wake.awake, "unasked"
+        assert link.wake.listen()
+        await settle()
+        assert not link.wake.awake, "asked, not confirmed yet"
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.LISTEN)))
+        await settle()
+        assert link.wake.awake
+    [woke] = await logged(journal, SatelliteWoke)
+    assert isinstance(woke, SatelliteWoke) and woke.by is Wake.LISTEN
+    assert [m for m in socket.messages() if isinstance(m, wire.ListenIntent)] == [wire.ListenIntent()]

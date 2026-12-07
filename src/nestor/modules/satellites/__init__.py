@@ -95,7 +95,6 @@ from nestor.modules.satellites.types import (
     UpdateState,
     UpdateStatus,
     Wake,
-    WakeTrigger,
     recommended,
 )
 
@@ -185,7 +184,6 @@ __all__ = [
     "UpdateStatus",
     "Viewer",
     "Wake",
-    "WakeTrigger",
     "group",
     "hash_token",
     "normalize_enrollment_code",

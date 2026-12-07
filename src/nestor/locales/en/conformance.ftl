@@ -32,7 +32,7 @@ conformance-installs-only-found = { $connection ->
 }
 conformance-exchanges-audio = exchanges audio, as allowed (A1, A2)
 conformance-receives-audio = receives the core's audio (A1, A2)
-conformance-sends-audio = sends its microphone audio once told to listen right after the core's voice (A1, W5)
+conformance-sends-audio = confirms intent.listen right after the core's voice and sends its microphone audio (A1, W5)
 conformance-silent-asleep = sends only silence before it is woken (W1)
 conformance-ignores-unprompted-listen = ignores intent.listen when it has not just played the core's voice (W5)
 conformance-silent-after-sleep = sends only silence again once told to sleep (W4)
@@ -73,6 +73,8 @@ conformance-no-receiver-report = no RTCP receiver report from the satellite
 conformance-no-audio-frame = no audio frame from the satellite
 conformance-sound = sound came through after { NUMBER($seconds) } s
 conformance-only-silence = only silence came through
+conformance-no-confirmation = it never confirmed with observation.wake, by: listen
+conformance-confirmed-unasked = it confirmed a listening it should have ignored
 conformance-no-token = no token claimed
 conformance-no-code-sent = paired without presenting its enrollment code
 conformance-tries = { $count ->

@@ -29,7 +29,7 @@ from nestor.core import Capability, PersonId, utc_now
 from nestor.modules.channels import Address, Assistant, InboundMessage, MessageEnd, Reply, Sender
 from nestor.modules.identity import Heard
 from nestor.modules.journal import Journal
-from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Satellite, wire
+from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Satellite, Wake, wire
 from nestor.testing.journal import MemoryEventLog
 from nestor.testing.satellites import SOFTWARE
 
@@ -214,8 +214,9 @@ class FakeAssistant(Assistant):
 
 class FakeLink:
     """The link of a paired satellite in the living room: what the core sends it is kept, its wake state is the real
-    one, journaled in `journal`; `awaits_answers` is the household's setting. With a `clock`, `timed` says when each
-    message was sent."""
+    one, journaled in `journal`; `awaits_answers` is the household's setting; `confirms`: the device takes
+    `intent.listen` and says so, as one that just played the core's voice does (W5). With a `clock`, `timed` says when
+    each message was sent."""
 
     def __init__(
         self,
@@ -239,6 +240,8 @@ class FakeLink:
         self.timed: list[tuple[float, wire.Message]] = []
         self._clock = clock
         self.awaits_answers = True
+        self.confirms = True
+        self._confirming: set[asyncio.Task[None]] = set()
         self.journal = Journal(MemoryEventLog())
         self.wake = Wakefulness(self.satellite, self.journal, self.send, hears=AUDIO_CAPTURE in self.allowed,
                                 awaits_answers=lambda: self.awaits_answers)  # fmt: skip
@@ -247,6 +250,10 @@ class FakeLink:
         self.sent.append(message)
         if self._clock is not None:
             self.timed.append((self._clock.now(), message))
+        if isinstance(message, wire.ListenIntent) and self.confirms:
+            confirming = asyncio.get_running_loop().create_task(self.wake.woken(Wake.LISTEN))
+            self._confirming.add(confirming)
+            confirming.add_done_callback(self._confirming.discard)
 
     def show(self, text: str) -> None:
         self.send(wire.TextIntent(text=text))

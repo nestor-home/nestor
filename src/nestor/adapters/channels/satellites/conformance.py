@@ -54,7 +54,7 @@ from fastapi import Request, WebSocket
 
 from nestor.adapters.channels.satellites.gateway import AudioOffers, Close, Connection, SatelliteGateway
 from nestor.adapters.channels.satellites.server import DeviceServer
-from nestor.core import Capability, utc_now
+from nestor.core import Capability, ContractError, utc_now
 from nestor.core.i18n import Message
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION
 from nestor.modules.journal import Journal
@@ -81,6 +81,7 @@ from nestor.modules.satellites import (
     Satellite,
     SleepReason,
     Software,
+    Wake,
     pairing_uri,
     wire,
 )
@@ -199,8 +200,13 @@ class _Link(SatelliteSession, Online):
         self.socket, self.satellite, self.allowed = socket, satellite, allowed
         self._outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.ended = asyncio.Event()
+        self.unread: list[Any] = []  # read ahead by a check, still to be judged by the probe
 
     async def receive(self) -> Any:
+        return self.unread.pop(0) if self.unread else await self.read()
+
+    async def read(self) -> Any:
+        """The next message off the socket, whatever was read ahead."""
         while True:
             try:
                 received = await self.socket.receive()
@@ -501,11 +507,16 @@ class FakeCore:
                          Message.of("conformance-no-audio-offer", seconds=self.deadline_s))  # fmt: skip
             return
         microphone = _Microphone(connection.audio_input_track()) if AUDIO_CAPTURE in wanted else None
+        confirmations = _Confirmations(link) if microphone is not None else None
         try:
-            if microphone is not None:  # W1, then W5 before it ever played the core's voice
-                await microphone.silent(Message.of("conformance-silent-asleep"), findings)
+            if microphone is not None and confirmations is not None:  # W1, then W5 before it played the core's voice
+                findings.add(Message.of("conformance-silent-asleep"), *_held(await microphone.silence()))
+                asked = time.monotonic()
                 link.send(wire.encode(wire.ListenIntent()))
-                await microphone.silent(Message.of("conformance-ignores-unprompted-listen"), findings)
+                seen = await microphone.silence()
+                if seen is None and confirmations.since(asked):
+                    seen = Message.of("conformance-confirmed-unasked")
+                findings.add(Message.of("conformance-ignores-unprompted-listen"), *_held(seen))
             if AUDIO_PLAYBACK in wanted:
                 import numpy as np
                 from pipecat.transports.smallwebrtc.transport import RawAudioTrack
@@ -517,19 +528,23 @@ class FakeCore:
                 played = time.monotonic() + TONE_S
                 # the receiver report may come late: the listen is asked right after the voice all the same (W5)
                 reception = asyncio.ensure_future(_within(_reports_reception(connection), 5.0))
-                if microphone is not None:  # W5: woken right after the core's voice, then W4: asleep again
+                if microphone is not None and confirmations is not None:  # W5 right after the voice, then W4
                     await asyncio.sleep(max(0.0, played + 0.2 - time.monotonic()))
                     asked = time.monotonic()
                     link.send(wire.encode(wire.ListenIntent()))
-                    findings.add(Message.of("conformance-sends-audio"),
-                                 await _within(microphone.sound_after(asked), 3.0),
-                                 Message.of("conformance-only-silence"))  # fmt: skip
+                    heard = await _within(microphone.sound_after(asked), 3.0)
+                    seen = None if heard else Message.of("conformance-only-silence")
+                    if seen is None and not confirmations.since(asked):
+                        seen = Message.of("conformance-no-confirmation")
+                    findings.add(Message.of("conformance-sends-audio"), *_held(seen))
                     link.send(wire.encode(wire.SleepIntent(reason=SleepReason.ANSWERED)))
                     await asyncio.sleep(SLEEP_GRACE_S)
-                    await microphone.silent(Message.of("conformance-silent-after-sleep"), findings)
+                    findings.add(Message.of("conformance-silent-after-sleep"), *_held(await microphone.silence()))
                 findings.add(Message.of("conformance-receives-audio"), await reception,
                              Message.of("conformance-no-receiver-report"))  # fmt: skip
         finally:
+            if confirmations is not None:
+                await confirmations.close()
             if microphone is not None:
                 await microphone.close()
             await connection.disconnect()
@@ -595,15 +610,14 @@ class _Microphone:
         self.loud: list[float] = []  # when each frame with sound came, monotonic
         self._reading = asyncio.create_task(self._read(), name="conformance microphone")
 
-    async def silent(self, check: Message, findings: Findings) -> None:
-        """Check that only silence comes for a while, frames included."""
+    async def silence(self) -> Message | None:
+        """Watch that only silence comes for a while, frames included; what came instead."""
         since, frames = time.monotonic(), self.frames
         await asyncio.sleep(SILENCE_WATCH_S)
         sound = [t for t in self.loud if t >= since]
-        seen = Message.of("conformance-sound", seconds=round(sound[0] - since, 1)) if sound else None
-        if not sound and self.frames == frames:
-            seen = Message.of("conformance-no-audio-frame")
-        findings.add(check, seen is None, seen)
+        if sound:
+            return Message.of("conformance-sound", seconds=round(sound[0] - since, 1))
+        return Message.of("conformance-no-audio-frame") if self.frames == frames else None
 
     async def sound_after(self, since: float) -> None:
         while not any(t >= since for t in self.loud):
@@ -623,6 +637,38 @@ class _Microphone:
                 self.frames += 1
                 if np.abs(frame.to_ndarray()).max() > LOUD:
                     self.loud.append(time.monotonic())
+
+
+class _Confirmations:
+    """Reads the link while the microphone is checked, and notes when the device confirmed `intent.listen`
+    (`observation.wake {by: listen}`); what it read is left for the probe to judge."""
+
+    def __init__(self, link: _Link) -> None:
+        self._link = link
+        self.at: list[float] = []  # monotonic
+        self._reading = asyncio.create_task(self._read(), name="conformance confirmations")
+
+    def since(self, moment: float) -> bool:
+        return any(t >= moment for t in self.at)
+
+    async def close(self) -> None:
+        self._reading.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self._reading
+
+    async def _read(self) -> None:
+        while True:
+            data = await self._link.read()
+            self._link.unread.append(data)
+            with contextlib.suppress(ContractError):
+                message = wire.decode(data).message
+                if isinstance(message, wire.WakeObservation) and message.by is Wake.LISTEN:
+                    self.at.append(time.monotonic())
+
+
+def _held(seen: Message | None) -> tuple[bool, Message | None]:
+    """A finding's outcome from what was seen instead of what was checked."""
+    return seen is None, seen
 
 
 async def _until_connected(connection: Any, timeout_s: float) -> None:

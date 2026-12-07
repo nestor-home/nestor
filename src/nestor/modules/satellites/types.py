@@ -357,19 +357,12 @@ class Satellite:
     awaits_answers: bool = True  # after a question said unprompted, the core may listen for the answer here (C9)
 
 
-class WakeTrigger(StrEnum):
-    """What woke a device, as it says (`observation.wake`)."""
+class Wake(StrEnum):
+    """What woke a device's microphone to the conversation, as it says (`observation.wake`)."""
 
     WORD = "word"  # its wake word, heard on the device
     MANUAL = "manual"  # a person's action on it: a button, a touch, its own program
-
-
-class Wake(StrEnum):
-    """Why a device's microphone opened to the conversation, as the journal tells it."""
-
-    WORD = "word"  # its wake word
-    MANUAL = "manual"  # a person's action on it
-    LISTEN = "listen"  # the core asked it to hear the answer to the question it just said (`intent.listen`)
+    LISTEN = "listen"  # `intent.listen`, right after it played the core's question (W5)
 
 
 class SleepReason(StrEnum):

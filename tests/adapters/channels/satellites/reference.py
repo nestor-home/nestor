@@ -39,6 +39,7 @@ from nestor.modules.satellites import (
     Manifest,
     PairingMethod,
     UpdateState,
+    Wake,
     parse_pairing_uri,
     wire,
 )
@@ -71,6 +72,7 @@ class Faults:
     streams_asleep: bool = False  # sends its microphone from its welcome (W1)
     listens_unprompted: bool = False  # wakes on any intent.listen, even with nothing played (W5)
     listens: bool = True  # wakes on intent.listen right after the core's voice (W5)
+    confirms_listen: bool = True  # says so with observation.wake {by: listen} (W5)
     sleeps: bool = True  # stops its microphone when told to sleep (W4)
 
 
@@ -224,7 +226,10 @@ class ReferenceSatellite:
                         session.cancel()
                     if isinstance(message, wire.ListenIntent) and self.faults.listens:
                         heard = self._voice_ended is not None and time.monotonic() - self._voice_ended <= LISTEN_AFTER_S
-                        self.awake = self.awake or heard or self.faults.listens_unprompted
+                        if not self.awake and (heard or self.faults.listens_unprompted):
+                            self.awake = True
+                            if self.faults.confirms_listen:
+                                await send(wire.WakeObservation(by=Wake.LISTEN))
                     if isinstance(message, wire.SleepIntent) and self.faults.sleeps:
                         self.awake = False
                     if isinstance(message, wire.SnapshotIntent):

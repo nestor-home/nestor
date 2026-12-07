@@ -464,6 +464,22 @@ async def test_a_question_said_unprompted_opens_the_microphone_once_played_where
         assert not await link.journal.history(SatelliteWoke)
 
 
+async def test_a_device_that_does_not_take_intent_listen_is_never_said_to_listen() -> None:
+    """W5 leaves it to the device: unconfirmed, nothing opens and the journal says nothing woke (rule 13)."""
+    transport = ReplayTransport([], tail_s=4)
+    link = FakeLink(clock=transport.clock)
+    link.confirms = False
+    async with serving(FakeAssistant([]), ScriptedSTT(transport, []), ToneTTS(transport.clock), listen_s=0.5) as room:
+        announcement = asyncio.create_task(send_at(room, transport, 0.3, "Tu as faim ?", listen=True))
+        await converse(room, transport, link)
+        await announcement
+
+    assert [m for m in link.sent if isinstance(m, wire.ListenIntent)], "it was asked"
+    assert not await link.journal.history(SatelliteWoke)
+    assert not link.wake.awake
+    assert not [m for m in link.sent if isinstance(m, wire.SleepIntent)], "nothing to close"
+
+
 async def test_the_wake_word_said_over_the_assistant_cuts_it_off() -> None:
     transport = ReplayTransport([], tail_s=4)
     link = FakeLink(clock=transport.clock)

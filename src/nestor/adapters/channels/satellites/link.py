@@ -35,7 +35,6 @@ from nestor.modules.satellites import (
     Sleep,
     SpeechActivityObserved,
     UpdateStatus,
-    Wake,
     wire,
 )
 
@@ -225,7 +224,7 @@ class SatelliteLink(Online):
                                    confidence=confidence)
                 )  # fmt: skip
             case wire.WakeObservation(by=by, word=word, score=score):
-                await self.wake.wake(Wake(by.value), word=word, score=score)
+                await self.wake.woken(by, word=word, score=score)
             case wire.WakeCancelled():
                 await self.wake.sleep(Sleep.CANCELLED)
             case wire.SpeechActivityObservation(active=active):

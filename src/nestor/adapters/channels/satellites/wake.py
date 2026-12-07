@@ -1,8 +1,9 @@
 """Whether a linked device's microphone reaches the conversation (C7).
 
 A device is asleep from its welcome: whatever audio it sends is dropped before transcription, and no turn opens. It
-wakes when it says so (`observation.wake`: its word, or a person's action on it) or when the core asks it to hear the
-answer to the question it just said (`intent.listen`). It sleeps when the core says so (`intent.sleep`: answered, or
+wakes when it says so (`observation.wake`): its word, a person's action on it, or `intent.listen` it took to hear the
+answer to the question the core just said (a device ignores one it may not take, W5: unconfirmed, nothing opens). It
+sleeps when the core says so (`intent.sleep`: answered, or
 nobody spoke), when the person cuts it (`observation.wake.cancelled`), or when its link or its audio goes down. Every
 change is journaled (`satellite.woke`, `satellite.slept`, `satellite.audio.*`), so a false wake reads directly in the
 journal.
@@ -11,7 +12,9 @@ The voice session of the device (`listener`) follows the changes: it shows them 
 a wake, and cuts a reply when the person cut the listening.
 """
 
+import asyncio
 import logging
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 
@@ -31,6 +34,7 @@ from nestor.modules.satellites import (
 logger = logging.getLogger(__name__)
 
 SOURCE = "satellites"
+CONFIRM_S = 2.0  # how long the core waits for a device to confirm `intent.listen`; not measured
 
 
 class WakeListener(ABC):
@@ -66,6 +70,7 @@ class Wakefulness:
         self.talking = False  # someone speaks near it, as it reports while asleep (`observation.speech.activity`, W7)
         self.listener: WakeListener | None = None
         self._turn = False  # someone spoke to the assistant since it woke
+        self._asked: float | None = None  # when the core sent `intent.listen` (monotonic), until confirmed
 
     @property
     def quiet(self) -> bool:
@@ -98,14 +103,29 @@ class Wakefulness:
         if self.listener is not None:
             await self.listener.slept(reason)
 
-    async def listen(self) -> bool:
-        """Open the microphone for the answer to the question just played (C9), when the device hears and the
-        household lets it; whether it opened."""
+    def listen(self) -> bool:
+        """Ask the device to hear the answer to the question just played (C9), when it hears and the household lets
+        it; whether it was asked. It is awake once it confirms (`woken` with `listen`)."""
         if self.awake or not self._hears or not self._awaits_answers():
             return False
         self._send(wire.ListenIntent())
-        await self.wake(Wake.LISTEN)
+        asked = self._asked = time.monotonic()
+        asyncio.get_running_loop().call_later(CONFIRM_S, self._unconfirmed, asked)
         return True
+
+    def _unconfirmed(self, asked: float) -> None:
+        if self._asked == asked:
+            self._asked = None
+            logger.debug("satellite %s did not take intent.listen: nothing opened", self._satellite.id)
+
+    async def woken(self, by: Wake, *, word: str | None = None, score: float | None = None) -> None:
+        """The device says it woke. A `listen` it confirms opens only after the core asked it, within `CONFIRM_S`."""
+        if by is Wake.LISTEN:
+            asked, self._asked = self._asked, None
+            if asked is None:
+                logger.debug("satellite %s confirmed a listening nobody asked for, or too late", self._satellite.id)
+                return
+        await self.wake(by, word=word, score=score)
 
     async def audio(self, up: bool) -> None:
         """Its audio connection came up, or went down: the device sleeps then (W4)."""
