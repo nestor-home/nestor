@@ -323,7 +323,7 @@ class McpToolProvider(ToolProvider):
             logger.info("%s: tool list changed, %d tools", self.name, len(session.tools))
 
     def _heal(self) -> None:
-        """Tries again every `retry_after_s` until the server answers, unless that is already under way."""
+        """Tries again now, then every `retry_after_s` until the server answers, unless that is already under way."""
         if self._closed or (self._retry is not None and not self._retry.done()):
             return
         try:
@@ -334,7 +334,6 @@ class McpToolProvider(ToolProvider):
 
     async def _healing(self) -> None:
         while not self._closed:
-            await asyncio.sleep(self._retry_after_s)
             try:
                 await self._open()
                 return
@@ -342,6 +341,7 @@ class McpToolProvider(ToolProvider):
                 self._availability.lost(error)
                 if not error.transient:  # refused credentials: only a person can fix them
                     return
+            await asyncio.sleep(self._retry_after_s)
 
     def _transport_streams(self, url: str, auth: httpx2.Auth | None, errors: _HttpErrors) -> Any:
         hooks: dict[str, list[Callable[..., Any]]] = {"response": [errors]}
