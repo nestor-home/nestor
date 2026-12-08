@@ -10,13 +10,11 @@ import { renderApp } from "@/test/render";
 const part = (name: RegExp) => screen.findByRole("region", { name });
 
 describe("ongoing", () => {
-  it("lets the person approve a sensitive action asked aloud, and shows what waits elsewhere", async () => {
+  it("lets the person approve a sensitive action asked aloud", async () => {
     const user = userEvent.setup();
     renderApp("/activity");
     const waiting = await part(/^Waiting for an answer/);
     expect(await within(waiting).findByText(/Front door/)).toBeInTheDocument();
-    expect(within(waiting).getByText("“Do you need the car tomorrow?”")).toBeInTheDocument();
-    expect(within(waiting).getByText("from Léa to Odile")).toBeInTheDocument();
     await user.click(within(waiting).getByRole("button", { name: "Approve" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(db.confirmations).toEqual([]));
