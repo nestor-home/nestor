@@ -293,7 +293,9 @@ async def test_a_session_lost_while_the_turn_goes_on_is_opened_again() -> None:
         follow = asyncio.create_task(executor.follow(ref, Progress()))
         await asyncio.sleep(0.3)
         codex.drop_sessions()  # the relay broke; the daemon still runs the turn
-        await asyncio.sleep(0.5)
+        async with asyncio.timeout(5):
+            while "thread/resume" not in [m for m, _ in codex.requests]:  # followed again in a new session
+                await asyncio.sleep(0.01)
         await codex.finish(ref, report={"report": "Réparé.", "files": []})
         outcome = await asyncio.wait_for(follow, 5)
         await executor.close()
