@@ -35,7 +35,7 @@ from nestor.init import (
     voice_installed,
 )
 from nestor.modules.accounts import Role
-from nestor.modules.satellites import PairingMethod
+from nestor.modules.satellites import PairingMethod, Proof
 from nestor.modules.satellites.wire import SCHEMAS, write_schemas
 from nestor.modules.usage import Dimension, Period, Totals
 from nestor.runtime.app import Nestor, open_accounts, open_ledger, run_until_stopped
@@ -310,7 +310,7 @@ def _secrets(args: argparse.Namespace, environ: dict[str, str]) -> int:
     return asyncio.run(run())
 
 
-ENROLLMENT_METHODS = [m.value for m in PairingMethod if m.proof.value == "enrollment_code"]
+ENROLLMENT_METHODS = [m.value for m in PairingMethod if m.proof is Proof.ENROLLMENT_CODE]
 
 
 def _satellites(args: argparse.Namespace, environ: dict[str, str]) -> int:
