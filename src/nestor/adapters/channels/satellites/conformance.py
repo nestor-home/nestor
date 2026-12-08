@@ -100,6 +100,7 @@ SILENCE_WATCH_S = 1.5  # how long a microphone is watched for sound where it mus
 SLEEP_GRACE_S = 1.0  # what a device may take to stop its microphone once told to sleep
 LOUD = 500  # peak, in 16-bit samples, above which a frame carries sound rather than silence
 TONE_S = 1.0  # the core's voice the device plays before it is asked to listen
+REPORT_WAIT_S = 8.0  # a receiver report: RTCP's interval for audio is 5 s, drawn between 2.5 and 7.5 s (RFC 3550)
 MEDIA_MAX_S = 3  # the longest the checked media session lasts: the device must end it by itself (M2)
 MEDIA_OFFER_WAIT_S = 30.0  # a device's media offer: ICE gathering alone takes seconds on some hosts
 
@@ -529,7 +530,7 @@ class FakeCore:
                 track.add_audio_bytes((6000 * np.sin(2 * np.pi * 440 * t)).astype(np.int16).tobytes())
                 played = time.monotonic() + TONE_S
                 # the receiver report may come late: the listen is asked right after the voice all the same (W5)
-                reception = asyncio.ensure_future(_within(_reports_reception(connection), 5.0))
+                reception = asyncio.ensure_future(_within(_reports_reception(connection), REPORT_WAIT_S))
                 if microphone is not None and confirmations is not None:  # W5 right after the voice, then W4
                     await asyncio.sleep(max(0.0, played + 0.2 - time.monotonic()))
                     asked = time.monotonic()
