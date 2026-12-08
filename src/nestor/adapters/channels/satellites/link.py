@@ -3,10 +3,10 @@
 Everything the device says is checked against the wire contract and attributed to the *paired*
 device and room, never to what the message claims. Observations become journal events, typed text
 becomes turns of the room's conversation, intents go out (through `RemoteBody` for the body) and are
-acknowledged by id. What the device reports about its software goes to `reported` (the pairing
-service keeps it). Its wake state (`wake`) follows what it says (`observation.wake`, `observation.wake.cancelled`,
-`observation.speech.activity`) and sleeps when the link or the audio goes down. What the device was not allowed is
-ignored.
+acknowledged by id. What the device reports about itself goes to `reported` (the pairing service keeps it): its
+software, and how it listens for the household's wake word, which `welcome` gives it. Its wake state (`wake`) follows
+what it says (`observation.wake`, `observation.wake.cancelled`, `observation.speech.activity`) and sleeps when the link
+or the audio goes down. What the device was not allowed is ignored.
 """
 
 import asyncio
@@ -35,6 +35,8 @@ from nestor.modules.satellites import (
     Sleep,
     SpeechActivityObserved,
     UpdateStatus,
+    WakeWordReport,
+    WakeWords,
     wire,
 )
 
@@ -45,7 +47,7 @@ LEFT = frozenset({1000, 1001})  # close codes of a device that closed its link i
 
 
 type Typed = Callable[["SatelliteLink", str], Awaitable[None]]
-type Reported = Callable[[UpdateStatus], Awaitable[None]]  # what the device said about its software
+type Reported = Callable[[UpdateStatus | WakeWordReport], Awaitable[None]]  # what the device said about itself
 
 
 class SatelliteLink(Online):
@@ -63,6 +65,7 @@ class SatelliteLink(Online):
         manifest: Manifest,
         journal: Journal,
         *,
+        wake_words: WakeWords,
         reported: Reported,
         voice: bool = True,
         awaits_answers: Callable[[], bool] = lambda: True,
@@ -75,6 +78,7 @@ class SatelliteLink(Online):
         self.allowed = connection.allowed  # what `welcome` grants: the pairing's capabilities the core serves
         self.voice = voice  # the core talks with it (`welcome`): it offers its voice when allowed audio
         self._reported = reported
+        self._wake_words = wake_words
         self._connection = connection
         self._journal = journal
         self._ack_timeout_s = ack_timeout_s
@@ -144,7 +148,9 @@ class SatelliteLink(Online):
         text it sends, in order."""
         satellite = self.satellite
         allowed = tuple(sorted(self.allowed))
-        self.send(wire.Welcome(device_id=satellite.id, room=satellite.room, capabilities=allowed, voice=self.voice))
+        wake = wire.WakeSettings.of(self._wake_words.current) if AUDIO_CAPTURE in self.allowed else None
+        self.send(wire.Welcome(device_id=satellite.id, room=satellite.room, capabilities=allowed, voice=self.voice,
+                               wake=wake))  # fmt: skip
         software, protocol = self.manifest.software, self.manifest.protocol
         await self._journal.publish(SatelliteConnected(source=SOURCE, device_id=satellite.id, room=satellite.room,
                                                        software=software, protocol=protocol))  # fmt: skip
@@ -225,6 +231,8 @@ class SatelliteLink(Online):
                 )  # fmt: skip
             case wire.WakeObservation(by=by, word=word, score=score):
                 await self.wake.wake(by, word=word, score=score)
+            case wire.WakeWordObservation(word=word, engine=engine, error=error):
+                await self._reported(WakeWordReport(word=word, engine=engine, error=error))
             case wire.WakeCancelled():
                 await self.wake.sleep(Sleep.CANCELLED)
             case wire.SpeechActivityObservation(active=active):

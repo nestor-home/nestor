@@ -19,6 +19,7 @@ drivers written in other languages, and `decode` enforces the same constraints.
 
 import dataclasses
 import enum
+import functools
 import json
 import re
 import types
@@ -27,13 +28,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, ClassVar, dataclass_transform, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, ClassVar, Self, dataclass_transform, get_args, get_origin, get_type_hints
 
 from nestor.core import Capability, ContractError, new_id, utc_now
 from nestor.core.events import codec
 from nestor.modules.behavior import Behavior, Expression
 from nestor.modules.satellites.types import (
     AUDIO_CAPTURE,
+    FORMAT_PATTERN,
+    MAX_VARIANTS,
+    MAX_WAKE_WORD,
     PERSON_DETECTION,
     PROTOCOL,
     SPEECH_ACTIVITY,
@@ -49,6 +53,8 @@ from nestor.modules.satellites.types import (
     SleepReason,
     UpdateState,
     Wake,
+    WakeEngine,
+    WakeWord,
 )
 
 SCHEMAS = Path(__file__).parent / "schemas"
@@ -73,6 +79,16 @@ class Size:
     pattern: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Items:
+    """Inclusive limits on the number of items of an array field, and whether they must differ, checked on decode and
+    published in the schema."""
+
+    minimum: int
+    maximum: int
+    unique: bool = False
+
+
 type Unit = Annotated[float, Bounds(0.0, 1.0)]
 type Count = Annotated[int, Bounds(0)]
 type Token = Annotated[str, Size(1, 128)]
@@ -85,7 +101,39 @@ type Session = Annotated[str, Size(1, 64)]  # a media session's id, given by the
 type Lasting = Annotated[int, Bounds(1, 3600)]  # the longest a media session may last, in seconds
 SNAPSHOT_MAX = 4_000_000  # characters of a still picture in base64: about 3 MB of JPEG
 type Jpeg = Annotated[str, Size(1, SNAPSHOT_MAX)]  # a JPEG picture, in base64
-type WakeWord = Annotated[str, Size(1, 64)]  # the wake word a device heard
+type Word = Annotated[str, Size(1, MAX_WAKE_WORD)]  # a wake word, or one of its variants
+type Variants = Annotated[tuple[Word, ...], Items(0, MAX_VARIANTS, unique=True)]  # other spellings that wake it too
+type Digest = Annotated[str, Size(64, 64, r"^[0-9a-f]{64}$")]  # a SHA-256, in lowercase hexadecimal
+type Format = Annotated[str, Size(1, 64, FORMAT_PATTERN)]  # a model's format, named by its uploader
+type Why = Annotated[str, Size(1, 500)]  # why something failed, in English, for whoever reads the logs
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WakeModelFile:
+    """A model trained for the household's word, in `format`: a device with an engine for that format fetches it
+    (`GET /satellites/{device_id}/wake-model/{sha256}`, with its token), checks its size and SHA-256, keeps it by its
+    digest."""
+
+    format: Format
+    sha256: Digest
+    size: Annotated[int, Bounds(1)]  # bytes
+
+
+@dataclass(frozen=True, kw_only=True)
+class WakeSettings:
+    """The household's wake word: its variants, its sensitivity (0 to 1, higher wakes more easily), and the model
+    trained for it (absent when there is none: spot it as keywords). `welcome.wake` and `intent.wake_word` carry it."""
+
+    word: Word
+    variants: Variants
+    sensitivity: Unit
+    model: WakeModelFile | None = None
+
+    @classmethod
+    def of(cls, wake: WakeWord) -> Self:
+        model = wake.model
+        file = WakeModelFile(format=model.format, sha256=model.sha256, size=model.size) if model else None
+        return cls(word=wake.word, variants=wake.variants, sensitivity=wake.sensitivity.level, model=file)
 
 
 class Direction(StrEnum):
@@ -145,7 +193,7 @@ class WakeObservation(Message, message_type="observation.wake", direction=Direct
     (W2-W4). `word` and its `score` with `by: word` only; `by: listen` confirms it took `intent.listen` (W5)."""
 
     by: Wake
-    word: WakeWord | None = None
+    word: Word | None = None
     score: Unit | None = None
     payload_rules: ClassVar[dict[str, Any]] = {
         "if": {"properties": {"by": {"const": Wake.WORD.value}}},
@@ -161,6 +209,16 @@ class WakeObservation(Message, message_type="observation.wake", direction=Direct
 
 class WakeCancelled(Message, message_type="observation.wake.cancelled", direction=Direction.TO_CORE):
     """The person cut the device's listening on the device (a button, the microphone switched off): it sleeps (W4)."""
+
+
+class WakeWordObservation(Message, message_type="observation.wake_word", direction=Direction.TO_CORE):
+    """How the device listens for the household's word, once it applied a `welcome.wake` or an `intent.wake_word`
+    (W7): with the model, as keywords, or not at all (`none`: it wakes by a person's action only); `error` says why the
+    model could not be used (fetched, verified or loaded)."""
+
+    word: Word
+    engine: WakeEngine
+    error: Why | None = None
 
 
 class TextInput(Message, message_type="input.text", direction=Direction.TO_CORE):
@@ -195,6 +253,7 @@ class Welcome(Message, message_type="welcome", direction=Direction.TO_SATELLITE)
     room: str
     capabilities: tuple[str, ...]
     voice: bool = True
+    wake: WakeSettings | None = None  # the household's wake word, to a device allowed `audio.capture` (W7)
 
 
 class BehaviorIntent(Message, message_type="intent.behavior", direction=Direction.TO_SATELLITE):
@@ -229,6 +288,12 @@ class UpdateIntent(Message, message_type="intent.update", direction=Direction.TO
     """A person asks the device to install `version`, the newer one it reported, and start again on it."""
 
     version: Version
+
+
+class WakeWordIntent(WakeSettings, Message, message_type="intent.wake_word", direction=Direction.TO_SATELLITE):
+    """The household's wake word changed: listen for it as given from now on, and say how (W7).
+    The word and its variants at that sensitivity, with `model` when one was trained for it; the device answers with
+    `observation.wake_word`."""
 
 
 class ListenIntent(Message, message_type="intent.listen", direction=Direction.TO_SATELLITE):
@@ -274,6 +339,8 @@ class SnapshotReport(Message, message_type="media.snapshot", direction=Direction
 NEEDS: dict[type[Message], Capability] = {
     WakeObservation: AUDIO_CAPTURE,
     WakeCancelled: AUDIO_CAPTURE,
+    WakeWordObservation: AUDIO_CAPTURE,
+    WakeWordIntent: AUDIO_CAPTURE,
     ListenIntent: AUDIO_CAPTURE,
     SleepIntent: AUDIO_CAPTURE,
     PersonObservation: PERSON_DETECTION,
@@ -422,8 +489,7 @@ class Envelope:
 
 
 def encode(message: Message, *, id: str | None = None, at: datetime | None = None) -> dict[str, Any]:
-    values = ((f.name, getattr(message, f.name)) for f in dataclasses.fields(message))
-    payload = {name: _encode(value) for name, value in values if value is not None}
+    payload = _encode_object(message)
     return {"type": message.message_type, "id": id or new_id(), "at": (at or utc_now()).isoformat(), "payload": payload}
 
 
@@ -440,16 +506,7 @@ def decode(data: object) -> Envelope:
         at = datetime.fromisoformat(data["at"])
     except (TypeError, ValueError):
         raise ContractError(f"message time {data['at']!r} is not an ISO 8601 date-time") from None
-    payload = data["payload"]
-    hints = get_type_hints(cls, include_extras=True)
-    fields = {f.name: f for f in dataclasses.fields(cls)}
-    if not isinstance(payload, dict) or set(payload) - fields.keys():
-        raise ContractError(f"{cls.message_type}: unexpected payload {payload!r}")
-    missing = [n for n, f in fields.items() if n not in payload and _required(f)]
-    if missing:
-        raise ContractError(f"{cls.message_type}: missing {', '.join(missing)}")
-    values = {name: _decode(value, hints[name], f"{cls.message_type}.{name}") for name, value in payload.items()}
-    return Envelope(cls(**values), data["id"], at)
+    return Envelope(_decode_object(data["payload"], cls, cls.message_type), data["id"], at)
 
 
 def write_schemas(folder: Path = SCHEMAS) -> list[Path]:
@@ -469,15 +526,6 @@ def schemas() -> dict[str, dict[str, Any]]:
     found |= _pairing_schemas()
     for message_type, cls in sorted(Message._registry.items()):
         name = f"{message_type}.json"
-        hints = get_type_hints(cls, include_extras=True)
-        fields = dataclasses.fields(cls)
-        payload = {
-            "type": "object",
-            "properties": {f.name: _schema(hints[f.name]) for f in fields},
-            "required": [f.name for f in fields if _required(f)],
-            "additionalProperties": False,
-            **cls.payload_rules,
-        }
         found[name] = {
             **_header(name, (cls.__doc__ or message_type).strip().splitlines()[0]),
             "x-direction": cls.direction.value,
@@ -486,7 +534,7 @@ def schemas() -> dict[str, dict[str, Any]]:
                 "type": {"const": message_type},
                 "id": {"type": "string", "minLength": 1, "maxLength": 64},
                 "at": {"type": "string", "format": "date-time"},
-                "payload": payload,
+                "payload": {**_object_schema(cls), **cls.payload_rules},
             },
             "required": ["type", "id", "at", "payload"],
             "additionalProperties": False,
@@ -507,8 +555,45 @@ def _required(field: dataclasses.Field[Any]) -> bool:
     return field.default is dataclasses.MISSING and field.default_factory is dataclasses.MISSING
 
 
+@functools.cache
+def _shape(cls: type) -> tuple[tuple[dataclasses.Field[Any], ...], dict[str, Any]]:
+    """A dataclass's fields and their type hints, read once per class."""
+    return dataclasses.fields(cls), get_type_hints(cls, include_extras=True)  # ty: ignore[invalid-argument-type]
+
+
+def _encode_object(value: object) -> dict[str, Any]:
+    """Its fields, those unset (`None`) absent, never null."""
+    fields, _ = _shape(type(value))
+    return {f.name: _encode(item) for f in fields if (item := getattr(value, f.name)) is not None}
+
+
 def _encode(value: object) -> Any:
-    return value.to_json() if isinstance(value, Manifest) else codec.encode(value)
+    if isinstance(value, Manifest):
+        return value.to_json()
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return _encode_object(value)
+    return codec.encode(value)
+
+
+def _decode_object(value: object, cls: Any, where: str) -> Any:
+    fields, hints = _shape(cls)
+    names = {f.name for f in fields}
+    if not isinstance(value, dict) or set(value) - names:
+        raise ContractError(f"{where}: unexpected payload {value!r}")
+    missing = [f.name for f in fields if f.name not in value and _required(f)]
+    if missing:
+        raise ContractError(f"{where}: missing {', '.join(missing)}")
+    return cls(**{name: _decode(item, hints[name], f"{where}.{name}") for name, item in value.items()})
+
+
+def _object_schema(cls: Any) -> dict[str, Any]:
+    fields, hints = _shape(cls)
+    return {
+        "type": "object",
+        "properties": {f.name: _schema(hints[f.name]) for f in fields},
+        "required": [f.name for f in fields if _required(f)],
+        "additionalProperties": False,
+    }
 
 
 def _optional(hint: Any) -> Any:
@@ -519,12 +604,12 @@ def _optional(hint: Any) -> Any:
     return None
 
 
-def _unwrap(hint: Any) -> tuple[Any, Bounds | Size | None]:
+def _unwrap(hint: Any) -> tuple[Any, Bounds | Size | Items | None]:
     if isinstance(hint, typing.TypeAliasType):
         hint = hint.__value__
     if get_origin(hint) is Annotated:
         base, *extras = get_args(hint)
-        return base, next((e for e in extras if isinstance(e, Bounds | Size)), None)
+        return base, next((e for e in extras if isinstance(e, Bounds | Size | Items)), None)
     return hint, None
 
 
@@ -534,6 +619,10 @@ def _decode(value: object, hint: Any, where: str) -> Any:
     base, bounds = _unwrap(hint)
     if base is Manifest:
         return Manifest.from_json(value)
+    if dataclasses.is_dataclass(base) and isinstance(base, type):
+        return _decode_object(value, base, where)
+    if get_origin(base) is tuple:
+        return _decode_items(value, get_args(base)[0], bounds if isinstance(bounds, Items) else None, where)
     if base in (int, float) and (isinstance(value, bool) or not isinstance(value, int | float)):
         raise ContractError(f"{where}: expected a number, got {value!r}")
     if base is int and not isinstance(value, int):
@@ -554,14 +643,32 @@ def _decode(value: object, hint: Any, where: str) -> Any:
     return decoded
 
 
+def _decode_items(value: object, item: Any, bounds: Items | None, where: str) -> tuple[Any, ...]:
+    if not isinstance(value, list):
+        raise ContractError(f"{where}: expected an array, got {value!r}")
+    items = tuple(_decode(v, item, f"{where}[{i}]") for i, v in enumerate(value))
+    if bounds is not None and not bounds.minimum <= len(items) <= bounds.maximum:
+        raise ContractError(f"{where}: {len(items)} items, expected {bounds.minimum} to {bounds.maximum}")
+    if bounds is not None and bounds.unique and len(set(items)) != len(items):
+        raise ContractError(f"{where}: items repeat")
+    return items
+
+
 def _schema(hint: Any) -> dict[str, Any]:
     if (inner := _optional(hint)) is not None:
         return _schema(inner)  # optional: absent rather than null
     base, bounds = _unwrap(hint)
     if base is Manifest:
         return {"$ref": "manifest.json"}
+    if dataclasses.is_dataclass(base) and isinstance(base, type):
+        return _object_schema(base)
     if get_origin(base) is tuple:
-        return {"type": "array", "items": _schema(get_args(base)[0])}
+        array: dict[str, Any] = {"type": "array", "items": _schema(get_args(base)[0])}
+        if isinstance(bounds, Items):
+            array |= {"minItems": bounds.minimum, "maxItems": bounds.maximum}
+            if bounds.unique:
+                array["uniqueItems"] = True
+        return array
     if isinstance(base, type) and issubclass(base, enum.Enum):
         return {"enum": [m.value for m in base]}
     schema: dict[str, Any] = {str: {"type": "string"}, bool: {"type": "boolean"}, int: {"type": "integer"},

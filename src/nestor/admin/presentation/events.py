@@ -118,10 +118,14 @@ from nestor.modules.satellites import (
     SatelliteSlept,
     SatelliteUpdateReported,
     SatelliteUpdateRequested,
+    SatelliteWakeWord,
     SatelliteWoke,
     SnapshotTaken,
     SpeechActivityObserved,
     UpdateState,
+    WakeModelAdded,
+    WakeModelRemoved,
+    WakeWordSet,
 )
 from nestor.modules.system import ConfigChanged, RestartRequested, SecretChanged, UpdateFailed, UpdateRequested
 from nestor.modules.usage import CallPurpose, UsageRecorded
@@ -230,6 +234,10 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         SatelliteWoke,
         SatelliteSlept,
         SatelliteAnswersSet,
+        SatelliteWakeWord,
+        WakeWordSet,
+        WakeModelAdded,
+        WakeModelRemoved,
         SatelliteUpdateRequested,
         SatelliteUpdateReported,
         SatelliteAdditionStarted,
@@ -712,6 +720,24 @@ class EventDescriber:
                 ),
                 people=[e.by],
             ),
+            SatelliteWakeWord: lambda e: self._line(
+                e,
+                Message.of(
+                    "journal-satellite-wake-word", device=e.device_id, room=e.room, word=e.word, engine=e.engine.value
+                ),
+                detail=e.error or "",
+                tone=Tone.WARNING if e.error is not None else Tone.NORMAL,
+            ),
+            WakeWordSet: lambda e: self._line(
+                e,
+                Message.of("journal-wake-word-set", word=e.word),
+                detail=", ".join(e.variants),
+                people=[e.by],
+            ),
+            WakeModelAdded: lambda e: self._line(
+                e, Message.of("journal-wake-model-added", word=e.word, format=e.format), people=[e.by]
+            ),
+            WakeModelRemoved: lambda e: self._line(e, Message.of("journal-wake-model-removed"), people=[e.by]),
             PersonDetected: lambda e: self._line(
                 e,
                 Message.of("journal-person-detected", count=e.count, device=e.device_id, room=e.room),

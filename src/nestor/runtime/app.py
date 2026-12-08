@@ -81,7 +81,7 @@ from nestor.modules.journal import Journal
 from nestor.modules.memory import Memories, SearchIndex, Tie, Ties, Upkeep
 from nestor.modules.memory.assistant import MemoryTools
 from nestor.modules.memory.episodes import Consolidator, Episodes
-from nestor.modules.satellites import LookTools, MediaSessions, Pairing, SatelliteHost
+from nestor.modules.satellites import LookTools, MediaSessions, Pairing, SatelliteHost, WakeWords
 from nestor.modules.system import ReleaseFeed, RestartRequested, Updates
 from nestor.modules.system.selfmap import AboutNestor
 from nestor.modules.usage import Consumer, Ledger, Meter, PriceBook, PriceCatalogue, Rates, metered
@@ -96,6 +96,7 @@ SECRET_KEY = "NESTOR_SECRET_KEY"
 MCP_PATH = "/mcp"  # Nestor's MCP server, on the admin's address
 DATABASE = "nestor.db"
 BLOBS = "blobs"  # what is too heavy for the journal, by content
+WAKE_MODELS = "wake-models"  # the wake word's model files: their own store, dropped without touching other blobs
 PRICES = "prices/litellm.json"  # the last copy of the public price list
 CONFIGURED = "config"  # the source of a price the configuration sets
 
@@ -249,10 +250,13 @@ class Nestor:
             if config.updates.check
             else None
         )
+        self.blobs = FileBlobStore(config.data_dir / BLOBS)
+        self.wake_words = WakeWords(
+            self.journal, FileBlobStore(config.data_dir / WAKE_MODELS), default=config.persona.name
+        )
         for channel in self.channels:
             if isinstance(channel, SatelliteHost):
-                channel.host_satellites(self.pairing, self.journal)
-        self.blobs = FileBlobStore(config.data_dir / BLOBS)
+                channel.host_satellites(self.pairing, self.journal, self.wake_words)
         # watching and calling through the devices, when a host relays their media (aiortc, the `media` extra)
         relays = (relay for c in self.channels if isinstance(c, SatelliteHost) and (relay := c.media_relay()))
         relay = next(relays, None)
@@ -527,6 +531,7 @@ class Nestor:
             self.accounts.activity,
             self.accounts,
             self.pairing,
+            self.wake_words,
             *([self.media] if self.media else []),  # after the pairing: it reads who may watch
             *connections,
             *self.models.values(),

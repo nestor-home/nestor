@@ -7,8 +7,9 @@ between `intent.listen` (right after it played the core's voice) and `intent.sle
 observation, types what it is asked to (`type`) when allowed, reports a newer version of its software when allowed to
 update (and installs only that one), opens a media session only when asked (its camera when it films, for a call
 its microphone while its voice steps aside) and ends it when told and at its time, sends a picture when asked,
-reconnects when the core closes its link, and pairs again when its token is refused. Its faults can be switched on to
-prove the conformance suite catches them.
+listens for the household's wake word as keywords and says so, keeps keywords for a model in a format it has no
+engine for (it has none) and says why, reconnects when the core closes its link, and pairs again when its token is
+refused. Its faults can be switched on to prove the conformance suite catches them.
 """
 
 import asyncio
@@ -40,6 +41,7 @@ from nestor.modules.satellites import (
     PairingMethod,
     UpdateState,
     Wake,
+    WakeEngine,
     parse_pairing_uri,
     wire,
 )
@@ -75,6 +77,10 @@ class Faults:
     confirms_listen: bool = True  # says so with observation.wake {by: listen} (W5)
     confirms_after_s: float = 0.0  # its microphone goes at once, its confirmation that much later (W3 allows it)
     sleeps: bool = True  # stops its microphone when told to sleep (W4)
+    reports_wake_word: bool = True  # says how it listens for the household's word (W7)
+    follows_wake_word: bool = True  # listens for the word intent.wake_word gives (W7)
+    fetches_unreadable: bool = False  # fetches a model in a format it has no engine for (W7)
+    names_format: bool = True  # says it keeps keywords for want of an engine for the model's format (W7)
 
 
 class ReferenceSatellite:
@@ -85,9 +91,12 @@ class ReferenceSatellite:
         *,
         faults: Faults | None = None,
         observe: bool | None = None,
+        wake_engine: WakeEngine = WakeEngine.KEYWORDS,
     ) -> None:
-        """`observe`: report people seen; by default only when it declared person detection."""
+        """`observe`: report people seen; by default only when it declared person detection. `wake_engine`: how it
+        listens for the household's word, keywords or none at all (it reads no model format)."""
         self.url, self.manifest, self.faults = url, manifest, faults or Faults()
+        self.wake_engine = wake_engine
         self.observe = PERSON_DETECTION in manifest.names if observe is None else observe
         self.code: str | None = None
         self.token: str | None = None
@@ -199,6 +208,8 @@ class ReferenceSatellite:
                         if self.faults.opens_unasked_media:
                             unasked = wire.MediaOpenIntent(session="unasked", video=True, audio=False, max_s=60)
                             media["unasked"] = asyncio.create_task(self._media(http, token, unasked))
+                        if message.wake is not None:
+                            await self._wake_word(http, token, send, message.wake.word, message.wake.model)
                         if self.observe:
                             await send(wire.PersonObservation(count=1, confidence=0.92))
                         if UPDATE in self.allowed and self.faults.reports_update:
@@ -234,6 +245,9 @@ class ReferenceSatellite:
                                 await send(wire.WakeObservation(by=Wake.LISTEN))
                     if isinstance(message, wire.SleepIntent) and self.faults.sleeps:
                         self.awake = False
+                    if isinstance(message, wire.WakeWordIntent):
+                        word = message.word if self.faults.follows_wake_word else "Ancien mot"
+                        await self._wake_word(http, token, send, word, message.model)
                     if isinstance(message, wire.SnapshotIntent):
                         await send(wire.SnapshotReport(of=envelope.id, jpeg=base64.b64encode(PICTURE).decode()))
                     if self.observe and message == wire.BehaviorIntent(behavior=Behavior.IDLE):
@@ -250,6 +264,26 @@ class ReferenceSatellite:
                     with contextlib.suppress(asyncio.CancelledError):
                         await audio
             return link.close_code
+
+    async def _wake_word(
+        self,
+        http: httpx.AsyncClient,
+        token: str,
+        send: Callable[[wire.Message], Awaitable[None]],
+        word: str,
+        model: wire.WakeModelFile | None,
+    ) -> None:
+        """Apply the household's word with its engine: it reads no model format, and says so (W7)."""
+        engine, error = self.wake_engine, None
+        if model is not None and self.faults.names_format:
+            error = f"no engine for the format {model.format}"
+        if model is not None and self.faults.fetches_unreadable:
+            await http.get(
+                f"/satellites/{self.manifest.device.id}/wake-model/{model.sha256}",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        if self.faults.reports_wake_word:
+            await send(wire.WakeWordObservation(word=word, engine=engine, error=error))
 
     async def _audio(self, http: httpx.AsyncClient, token: str) -> None:
         """Offer WebRTC audio and play what comes, until cancelled with the link."""

@@ -8,7 +8,7 @@ import pytest
 from nestor.adapters.channels.satellites.conformance import Launch, check_satellite
 from nestor.adapters.i18n import FluentLocalizer, catalogue_dirs
 from nestor.core import Capability
-from nestor.modules.satellites import Device, Manifest, PairingMethod
+from nestor.modules.satellites import Device, Manifest, PairingMethod, WakeEngine
 from nestor.modules.satellites.types import DeclaredCapability
 from nestor.testing.satellites import SOFTWARE, Finding
 
@@ -56,6 +56,13 @@ async def test_a_confirmation_of_intent_listen_may_come_after_the_sound_it_opene
     assert findings.passed, findings.failures()
 
 
+async def test_a_satellite_without_a_wake_word_engine_conforms() -> None:
+    """W7: which engines a device has is its own; one that wakes only by hand says `none` and still names the format."""
+    driver = ReferenceSatellite("", MANIFEST, wake_engine=WakeEngine.NONE)
+    findings = await check_satellite(driver, deadline_s=10)
+    assert findings.passed, findings.failures()
+
+
 async def test_the_reference_satellite_conforms() -> None:
     driver = ReferenceSatellite("", MANIFEST)
     findings = await check_satellite(driver, deadline_s=10)
@@ -84,6 +91,9 @@ async def test_the_reference_satellite_conforms() -> None:
         "presents a refused enrollment code (used) only once (P5)",
         "falls back to a device code after its enrollment code is refused (wrong) (P5)",
         "waits for Retry-After when rate-limited (P6)",
+        "says how it listens for the household's wake word once welcomed (W7)",
+        "acknowledges intent.wake_word and listens for the new word (W7)",
+        "names the format in its error and never fetches a model in a format no device reads (W7)",
     } <= checks
     assert driver.identified >= 2  # once pending, once paired
 
@@ -98,6 +108,7 @@ async def test_a_device_is_only_checked_on_what_it_declared(manifest: Manifest) 
     assert "reports where its software stands (U1)" not in checks
     assert ("receives the core's audio (A1, A2)" in checks) is (manifest is SPEAKER)
     assert ("sends only silence again once told to sleep (W4)" in checks) is (manifest is SPEAKER)
+    assert ("says how it listens for the household's wake word once welcomed (W7)" in checks) is (manifest is SPEAKER)
 
 
 async def test_a_driver_can_be_any_program() -> None:
@@ -140,6 +151,16 @@ async def test_a_driver_program_that_exits_is_reported() -> None:
             "confirms intent.listen right after the core's voice and sends its microphone audio (A1, W5)",
         ),
         (Faults(sleeps=False), "sends only silence again once told to sleep (W4)"),
+        (Faults(reports_wake_word=False), "says how it listens for the household's wake word once welcomed (W7)"),
+        (Faults(follows_wake_word=False), "acknowledges intent.wake_word and listens for the new word (W7)"),
+        (
+            Faults(fetches_unreadable=True),
+            "names the format in its error and never fetches a model in a format no device reads (W7)",
+        ),
+        (
+            Faults(names_format=False),
+            "names the format in its error and never fetches a model in a format no device reads (W7)",
+        ),
         (
             Faults(confirms_listen=False),
             "confirms intent.listen right after the core's voice and sends its microphone audio (A1, W5)",
@@ -167,6 +188,10 @@ async def test_a_driver_program_that_exits_is_reported() -> None:
         "listens unprompted",
         "never listens",
         "never sleeps",
+        "silent about its wake word",
+        "keeps its old wake word",
+        "fetches a model it cannot read",
+        "silent about the unread format",
         "never confirms a listening",
     ],
 )

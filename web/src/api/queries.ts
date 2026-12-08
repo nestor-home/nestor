@@ -26,6 +26,7 @@ export const keys = {
   satellites: ["satellites"] as const,
   satellite: (id: string) => ["satellites", id] as const,
   pairingMethods: ["satellites", "pairing-methods"] as const,
+  wakeWord: ["satellites", "wake-word"] as const,
   addition: (id: Id) => ["satellites", "additions", id] as const,
   mediaDevices: ["media", "devices"] as const,
   tasks: ["tasks"] as const,
@@ -122,6 +123,7 @@ export const satellitesQuery = queryOptions({
   queryFn: api.satellites,
   refetchInterval: 5_000, // a device asking to pair appears without reloading
 });
+export const wakeWordQuery = queryOptions({ queryKey: keys.wakeWord, queryFn: api.wakeWord });
 export const pairingMethodsQuery = queryOptions({
   queryKey: keys.pairingMethods,
   queryFn: api.pairingMethods,

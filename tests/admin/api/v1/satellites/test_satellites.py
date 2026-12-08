@@ -26,6 +26,7 @@ from nestor.modules.satellites import (
     SatellitePaired,
     UpdateState,
     UpdateStatus,
+    WakeWords,
 )
 from nestor.testing.channels import InMemoryChannel
 from nestor.testing.satellites import SOFTWARE, RecordingDevice, pair_by_code
@@ -54,7 +55,7 @@ def code(ticket: PairingTicket) -> str:
 class Host(InMemoryChannel, SatelliteHost):
     """Serves satellites on every interface, port 8471."""
 
-    def host_satellites(self, pairing: Pairing, journal: Journal) -> None: ...
+    def host_satellites(self, pairing: Pairing, journal: Journal, wake_words: WakeWords) -> None: ...
 
     def satellite_url(self, seen_as: str) -> str | None:
         return f"http://{seen_as}:8471"

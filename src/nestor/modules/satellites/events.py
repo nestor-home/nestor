@@ -17,6 +17,8 @@ from nestor.modules.satellites.types import (
     Software,
     UpdateState,
     Wake,
+    WakeEngine,
+    WakeSensitivity,
 )
 
 
@@ -167,6 +169,44 @@ class SatelliteAnswersSet(Event, event_type="satellite.answers.set"):
     device_id: str
     awaits: bool
     by: PersonId | None = None
+
+
+class WakeWordSet(Event, event_type="wake_word.set"):
+    """The household's wake word, its variants or its sensitivity changed: every device listens for it from now on."""
+
+    word: str
+    variants: tuple[str, ...]
+    sensitivity: WakeSensitivity
+    by: PersonId | None = None
+
+
+class WakeModelAdded(Event, event_type="wake_word.model.added"):
+    """A model trained elsewhere for the household's word was uploaded with its format: devices with an engine for
+    that format use it instead of keyword spotting. Its file is a blob, by its digest."""
+
+    format: str
+    sha256: str
+    size: int
+    word: str  # the word it was trained for
+    by: PersonId | None = None
+
+
+class WakeModelRemoved(Event, event_type="wake_word.model.removed"):
+    """The model was removed, or dropped with the word it was trained for: devices go back to keyword spotting."""
+
+    sha256: str
+    by: PersonId | None = None
+
+
+class SatelliteWakeWord(Event, event_type="satellite.wake_word"):
+    """How a device listens for the household's word, as it said once it applied it (`observation.wake_word`);
+    written when that changes."""
+
+    device_id: str
+    room: str
+    word: str
+    engine: WakeEngine
+    error: str | None = None  # why the model could not be used
 
 
 class PersonDetected(Event, event_type="observation.person.detected"):

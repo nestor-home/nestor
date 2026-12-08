@@ -27,11 +27,14 @@ from nestor.modules.satellites import (
     SatellitePaired,
     SatelliteUpdateReported,
     SatelliteUpdateRequested,
+    SatelliteWakeWord,
     Software,
     TooManyAttempts,
     TooManyPending,
     UpdateState,
     UpdateStatus,
+    WakeEngine,
+    WakeWordReport,
     group,
 )
 from nestor.modules.satellites.types import DeclaredCapability
@@ -551,3 +554,32 @@ async def test_what_an_online_device_reports_is_kept_while_linked_and_journaled_
         (UpdateState.AVAILABLE, "0.6.0"),
         (UpdateState.INSTALLING, "0.6.0"),
     ]
+
+
+async def test_how_a_device_listens_for_the_wake_word_is_journaled_when_it_changes_and_forgotten_once_revoked(
+    pairing: Pairing, journal: Journal
+) -> None:
+    await _paired(pairing)
+    keywords = WakeWordReport(word="Richie", engine=WakeEngine.KEYWORDS)
+    refused = WakeWordReport(word="Richie", engine=WakeEngine.KEYWORDS, error="no engine for the format livekit-v2")
+    await pairing.reported("reachy-salon", keywords)
+    assert pairing.wake_report("reachy-salon") is None, "not while offline"
+    with pairing.online("reachy-salon", RecordingDevice(), REACHY):
+        await pairing.reported("reachy-salon", keywords)
+        await pairing.reported("reachy-salon", keywords)  # after a reconnection: nothing new
+        await pairing.reported("reachy-salon", refused)
+    assert pairing.wake_report("reachy-salon") == refused, "kept once the link is down"
+    journaled = await journal.history(SatelliteWakeWord)
+    assert [(e.device_id, e.room, e.error) for e in journaled] == [
+        ("reachy-salon", "salon", None),
+        ("reachy-salon", "salon", "no engine for the format livekit-v2"),
+    ]
+
+    restarted = Pairing(journal)
+    await restarted.start()
+    assert restarted.wake_report("reachy-salon") == refused
+    await restarted.revoke("reachy-salon")
+    assert restarted.wake_report("reachy-salon") is None
+    again = Pairing(journal)
+    await again.start()
+    assert again.wake_report("reachy-salon") is None

@@ -37,6 +37,9 @@ conformance-sends-audio = confirme intent.listen juste après la voix du cœur e
 conformance-silent-asleep = n'envoie que du silence avant d'être réveillé (W1)
 conformance-ignores-unprompted-listen = ignore intent.listen quand il n'a pas joué la voix du cœur juste avant (W5)
 conformance-silent-after-sleep = n'envoie plus que du silence une fois endormi (W4)
+conformance-reports-wake-word = dit comment il guette le mot de réveil du foyer une fois accueilli (W7)
+conformance-follows-wake-word = acquitte intent.wake_word et guette le nouveau mot (W7)
+conformance-ignores-unreadable-model = nomme le format dans son erreur et ne télécharge jamais un modèle d'un format qu'aucun appareil ne lit (W7)
 conformance-pairs-again = oublie un jeton refusé et s'appaire à nouveau (L2, P8)
 conformance-no-unallowed-audio = ne propose pas d'audio quand l'audio n'est pas autorisé (A1)
 conformance-enrolls = s'appaire avec le code d'enrôlement de { $variable }, sans code saisi (P3, P4)
@@ -76,6 +79,13 @@ conformance-sound = du son est passé après { NUMBER($seconds) } s
 conformance-only-silence = seul du silence est passé
 conformance-no-confirmation = il n'a jamais confirmé par observation.wake, by: listen
 conformance-confirmed-unasked = il a confirmé une écoute qu'il devait ignorer
+conformance-no-wake-word-report = aucun observation.wake_word en { NUMBER($seconds) } s
+conformance-wake-word-report = il a dit { $word } avec { $engine }{ $error ->
+    [none] {""}
+   *[other] {" "}({ $error })
+}
+conformance-fetched-unreadable-model = il a téléchargé un modèle d'un format qu'aucun appareil ne lit
+conformance-no-wake-word-ack = il n'a pas acquitté intent.wake_word
 conformance-no-token = aucun jeton récupéré
 conformance-no-code-sent = appairé sans présenter son code d'enrôlement
 conformance-tries = { $count ->

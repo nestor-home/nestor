@@ -60,6 +60,15 @@ async def test_a_message_goes_through_the_whole_assistant_and_is_persisted(tmp_p
     assert (tmp_path / "nestor.db").exists()
 
 
+async def test_dropping_the_wake_word_model_leaves_the_same_bytes_kept_for_anything_else(tmp_path: Path) -> None:
+    data = b"a file a person sent, then uploaded again as the wake word's model"
+    async with Nestor(config(tmp_path, []), Fakes().registry()) as nestor:
+        sent = await nestor.blobs.put(data, "application/octet-stream")
+        await nestor.wake_words.add_model(data, "openwakeword")
+        await nestor.wake_words.remove_model()
+        assert await nestor.blobs.get(sent.digest) == data
+
+
 async def test_what_a_message_costs_is_in_the_ledger_on_behalf_of_who_sent_it(tmp_path: Path) -> None:
     text = CONFIG.format(data_dir=tmp_path, replies=["Bonjour Mathis."]).replace(
         "provider: scripted,", "provider: scripted, price: {input_tokens: 1, output_tokens: 5},"

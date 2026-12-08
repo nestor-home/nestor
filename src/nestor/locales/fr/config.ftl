@@ -50,6 +50,7 @@ config-field-style = Style d'écriture
 config-field-timeout_s = Timeout (secondes)
 config-field-data_dir = Dossier des données
 config-core-data_dir-help = Base de données, coffre et historique de la configuration.
+config-persona-name-help = Le nom de l'assistant, et le mot de réveil tant qu'aucun n'est choisi : 1 à 64 caractères.
 config-persona-character = Personnalité
 config-persona-character-help = Qui est l'assistant et comment il parle.
 config-persona-locale = Langue

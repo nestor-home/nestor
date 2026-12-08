@@ -4,6 +4,9 @@
       "additionalProperties": false,
       "properties": {
         "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "\\S",
           "title": "Name",
           "type": "string",
           "x-nestor": {
@@ -22,7 +25,7 @@
             "suggest_values": null,
             "variants": null,
             "title": "Nom",
-            "help": null
+            "help": "Le nom de l'assistant, et le mot de réveil tant qu'aucun n'est choisi : 1 à 64 caractères."
           }
         },
         "character": {

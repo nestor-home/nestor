@@ -7,11 +7,13 @@
     POST  /satellites/{device_id}/audio    Bearer token, SDP   → SDP answer {sdp, type, pc_id}
     PATCH /satellites/{device_id}/audio    Bearer token, ICE   → {status}
     POST  /satellites/{device_id}/media    Bearer token, {session, sdp, type} → SDP answer {sdp, type}
+    GET   /satellites/{device_id}/wake-model/{sha256}  Bearer token → the household's wake word model (W7)
 
 Errors follow `pairing.error`. The token comes once, with the first `approved` answer. A link whose
 `hello` is late, off-contract or for another device is closed with 4400, one with a refused token
 with 4401. Audio is for a device whose link is up and that was allowed audio; it can only renegotiate
-its own peer connections. Wrong enrollment codes are counted per client address.
+its own peer connections. The wake word model is served to a device allowed `audio.capture`, only by the digest
+of the household's current one (404 for any other). Wrong enrollment codes are counted per client address.
 """
 
 import asyncio
@@ -26,11 +28,13 @@ from enum import IntEnum
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from nestor.core import Capability, ContractError
+from nestor.http import file_response
 from nestor.modules.satellites import (
     AUDIO,
+    AUDIO_CAPTURE,
     VIDEO_CAPTURE,
     EnrollmentRefused,
     Manifest,
@@ -71,6 +75,7 @@ class AudioOffers(ABC):
 
 
 type MediaOffer = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]  # `PermissionError` refuses with 403
+type WakeModelFile = Callable[[str], Awaitable[bytes | None]]  # the current model's file by its digest, else `None`
 
 
 @dataclass(eq=False, slots=True)
@@ -104,12 +109,14 @@ class SatelliteGateway:
         allowed: Callable[[Satellite], frozenset[Capability]] = lambda satellite: satellite.capabilities,
         audio: AudioOffers | None = None,
         media: MediaOffer | None = None,
+        wake_model: WakeModelFile | None = None,
         refused: Refused | None = None,
         hello_deadline_s: float = HELLO_DEADLINE_S,
     ) -> None:
         self._pairing = pairing
         self._on_link, self._allowed, self._audio, self._refused = on_link, allowed, audio, refused
         self._media = media
+        self._wake_model = wake_model
         self._hello_deadline_s = hello_deadline_s
         self._links: dict[str, Connection] = {}  # device id → its link
 
@@ -120,6 +127,7 @@ class SatelliteGateway:
         app.add_api_websocket_route("/satellites/{device_id}/link", self._link)
         app.add_api_route("/satellites/{device_id}/audio", self._offer, methods=["POST", "PATCH"])
         app.add_api_route("/satellites/{device_id}/media", self._media_offer, methods=["POST"])
+        app.add_api_route("/satellites/{device_id}/wake-model/{sha256}", self._wake_model_file, methods=["GET"])
 
     async def close(self) -> None:
         """Close every link (1001): its device reconnects once the core is back."""
@@ -221,6 +229,16 @@ class SatelliteGateway:
             raise HTTPException(403, str(refusal)) from None
         except (KeyError, ValueError) as error:
             raise HTTPException(422, f"not an offer: {error}") from None
+
+    async def _wake_model_file(self, device_id: str, sha256: str, request: Request) -> Response:
+        """The household's wake word model, for a device to check by its digest and keep (W7)."""
+        satellite = self._authenticate(device_id, request)
+        if AUDIO_CAPTURE not in self._allowed(satellite):
+            raise HTTPException(403, "a wake word model is for a device allowed audio.capture")
+        data = await self._wake_model(sha256) if self._wake_model is not None else None
+        if data is None:
+            raise HTTPException(404, "no such wake word model: ask for the one the core last gave")
+        return file_response(data, "application/octet-stream", f"wake-model-{sha256}")
 
     def _authenticate(self, device_id: str, request: Request) -> Satellite:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")

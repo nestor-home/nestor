@@ -36,6 +36,7 @@ import type {
   Tool,
   Updates,
   Voice,
+  WakeWord,
 } from "@/api";
 import { scopeValues, shelfValues } from "@/api/schema.gen";
 import { nameKey } from "@/features/chat/mentions";
@@ -766,6 +767,14 @@ export function arriving(pairingId: string, room: string | null): MockPending {
 /** No privacy rule: a camera films whenever someone allowed asks, until the household sets one. */
 export const NO_RULE = (): Satellite["access"]["privacy"] => ({ quiet: [], off_when_home: false, home_people: [] });
 
+/** The household's wake word: the assistant's name, with no model yet, so the admin warns about false wakes. */
+export function wakeWord(assistant: string): WakeWord {
+  return { word: assistant, variants: [], sensitivity: "balanced", default_word: assistant, model: null };
+}
+
+/** How a device said it listens for the wake word: as keywords, the household's word as it is. */
+const SPOTS_KEYWORDS = (): Satellite["wake"] => ({ engine: "keywords", word: ASSISTANT, same_word: true, error: null });
+
 export function satellites(): Satellite[] {
   return [
     {
@@ -792,6 +801,7 @@ export function satellites(): Satellite[] {
       },
       access: { viewers: [ref("lea")], callers: [ref("jules"), ref("lea")], camera: true, privacy: NO_RULE() },
       awaits_answers: true,
+      wake: SPOTS_KEYWORDS(),
     },
     {
       id: "reachy-office",
@@ -813,6 +823,7 @@ export function satellites(): Satellite[] {
       update: null,
       access: { viewers: [], callers: [], camera: false, privacy: NO_RULE() },
       awaits_answers: false,
+      wake: SPOTS_KEYWORDS(),
     },
     {
       id: "pi-bedroom",
@@ -834,6 +845,7 @@ export function satellites(): Satellite[] {
       update: { state: "current", version: null, notes: null },
       access: { viewers: [], callers: [ref("lea")], camera: true, privacy: NO_RULE() },
       awaits_answers: true,
+      wake: null, // it has not said yet
     },
   ];
 }

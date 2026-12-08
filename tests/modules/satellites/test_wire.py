@@ -17,6 +17,7 @@ from nestor.modules.satellites import (
     SleepReason,
     UpdateState,
     Wake,
+    WakeEngine,
     wire,
 )
 from nestor.modules.satellites.types import DeclaredCapability
@@ -27,12 +28,38 @@ MANIFEST = Manifest(
     (DeclaredCapability(Capability("audio.capture"), {"formats": ["opus/48000"]}),),
     software=SOFTWARE,
 )
+DIGEST = "a3f1" * 16
+MODEL = wire.WakeModelFile(format="livekit-v2", sha256=DIGEST, size=7_000_000)
+KEYWORDS = wire.WakeSettings(word="Richie", variants=("Ritchie", "Richi"), sensitivity=0.5)
+
+
+def _intent(**changes: Any) -> wire.WakeWordIntent:
+    fields: dict[str, Any] = {"word": "Richie", "variants": (), "sensitivity": 0.5, **changes}
+    return wire.WakeWordIntent(**fields)
+
+
 MESSAGES: list[wire.Message] = [
     wire.Hello(manifest=MANIFEST, token="nst1_test"),
     wire.Ack(of="intent-1"),
     wire.PersonObservation(count=2, confidence=0.9),
     wire.SpeechActivityObservation(active=True),
-    wire.Welcome(device_id="reachy-salon", room="salon", capabilities=("audio.capture",)),
+    wire.Welcome(device_id="reachy-salon", room="salon", capabilities=("text.display",)),
+    wire.Welcome(
+        device_id="reachy-salon",
+        room="salon",
+        capabilities=("audio.capture",),
+        wake=KEYWORDS,
+    ),
+    wire.Welcome(
+        device_id="reachy-salon",
+        room="salon",
+        capabilities=("audio.capture",),
+        wake=wire.WakeSettings(word="Richie", variants=(), sensitivity=0.8, model=MODEL),
+    ),
+    _intent(word="Hé Richie", variants=("Hey Richie",), sensitivity=0.3, model=MODEL),
+    _intent(),
+    wire.WakeWordObservation(word="Richie", engine=WakeEngine.MODEL),
+    wire.WakeWordObservation(word="Richie", engine=WakeEngine.KEYWORDS, error="the model failed its SHA-256 check"),
     wire.BehaviorIntent(behavior=Behavior.LISTENING),
     wire.ExpressionIntent(expression=Expression.JOY, intensity=0.7),
     wire.BeatIntent(),
@@ -88,6 +115,12 @@ def _with(message: wire.Message, **payload: Any) -> dict[str, Any]:
     return data
 
 
+def _model(**changes: Any) -> dict[str, Any]:
+    """An `intent.wake_word` whose model is changed; a key changed to None is removed."""
+    model = {**wire.encode(_intent(model=MODEL))["payload"]["model"], **changes}
+    return _with(_intent(model=MODEL), model={k: v for k, v in model.items() if v is not None})
+
+
 def _manifest(**changes: Any) -> dict[str, Any]:
     """The hello of MANIFEST, changed; a key changed to None is removed."""
     data = wire.encode(wire.Hello(manifest=MANIFEST, token="nst1_test"))
@@ -135,6 +168,34 @@ OFF_CONTRACT = {
     "a word with a listening confirmed": _with(wire.WakeObservation(by=Wake.LISTEN), word="hey", score=0.5),
     "an empty wake word": _with(wire.WakeObservation(by=Wake.WORD, word="hey", score=0.5), word=""),
     "a wake score above 1": _with(wire.WakeObservation(by=Wake.WORD, word="hey", score=0.5), score=1.2),
+    "a null wake word model": _with(_intent(), model=None),
+    "a wake word intent without its variants": {
+        **wire.encode(_intent()),
+        "payload": {"word": "Richie", "sensitivity": 0.5},
+    },
+    "eleven variants": _with(_intent(), variants=[f"Richie {n}" for n in range(11)]),
+    "a variant twice": _with(_intent(), variants=["Ritchie", "Ritchie"]),
+    "an empty variant": _with(_intent(), variants=[""]),
+    "variants as a string": _with(_intent(), variants="Ritchie"),
+    "a sensitivity above 1": _with(_intent(), sensitivity=1.5),
+    "a null wake word error": _with(wire.WakeWordObservation(word="Richie", engine=WakeEngine.KEYWORDS), error=None),
+    "a null wake word": _with(_intent(), word=None),
+    "a wake word longer than 64 characters": _with(_intent(), word="x" * 65),
+    "an unknown wake word engine": _with(
+        wire.WakeWordObservation(word="Richie", engine=WakeEngine.KEYWORDS), engine="microwakeword"
+    ),
+    "an empty wake word error": _with(wire.WakeWordObservation(word="Richie", engine=WakeEngine.KEYWORDS), error=""),
+    "a model digest in capitals": _model(sha256=DIGEST.upper()),
+    "a short model digest": _model(sha256=DIGEST[:63]),
+    "an empty model": _model(size=0),
+    "a model format in capitals": _model(format="LiveKit"),
+    "a model format starting with a sign": _model(format="-livekit"),
+    "a model without its format": _model(format=None),
+    "a model with a field of its own": _model(url="https://example.org/model.onnx"),
+    "a welcome whose wake word has a null model": _with(
+        wire.Welcome(device_id="d", room="salon", capabilities=()),
+        wake={"word": "Richie", "variants": [], "sensitivity": 0.5, "model": None},
+    ),
     "a device sleeping for a reason of its own": _with(
         wire.SleepIntent(reason=SleepReason.ANSWERED), reason="cancelled"
     ),

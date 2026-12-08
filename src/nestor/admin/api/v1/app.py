@@ -36,6 +36,7 @@ from nestor.admin.api.v1.system import routes as system
 from nestor.admin.api.v1.tasks import routes as tasks
 from nestor.admin.api.v1.usage import routes as usage
 from nestor.admin.api.v1.voices import routes as voices
+from nestor.admin.api.v1.wake_word import routes as wake_word
 from nestor.admin.presentation import CATEGORIES, Phrasebook
 from nestor.core.i18n import Localizer
 from nestor.modules.accounts import GRANTS
@@ -72,6 +73,7 @@ RESOURCES = (
     connectors,
     connections,
     satellites,
+    wake_word,
     journal,
     media,
     tasks,
