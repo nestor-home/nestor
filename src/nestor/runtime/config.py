@@ -515,6 +515,11 @@ def parse_config(
     return validate_config(raw, environ, origin=origin, secrets=secrets)
 
 
+def problems(error: ValidationError) -> str:
+    """A validation error on one line: each place, then what is wrong there."""
+    return "; ".join(f"{'.'.join(map(str, e['loc'])) or 'value'}: {e['msg']}" for e in error.errors())
+
+
 def validate_config(
     raw: Any, environ: dict[str, str], *, origin: str = "configuration", secrets: SecretLookup | None = None
 ) -> NestorConfig:
@@ -524,8 +529,7 @@ def validate_config(
     try:
         config = NestorConfig.model_validate(substitute(raw, environ, lookup))
     except ValidationError as error:
-        problems = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())
-        raise ConfigError(f"{origin}: {problems}") from None
+        raise ConfigError(f"{origin}: {problems(error)}") from None
     except NestorError as error:
         raise ConfigError(f"{origin}: {error}") from None
     return config
