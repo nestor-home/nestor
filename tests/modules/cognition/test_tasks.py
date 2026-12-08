@@ -41,6 +41,7 @@ from nestor.testing.cognition import (
     RemoteRun,
     ScriptedExecutor,
     ScriptedRemoteExecutor,
+    turn_ended,
 )
 from nestor.testing.connectors import MemoryVault
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
@@ -99,7 +100,7 @@ async def test_a_task_runs_in_the_background_and_is_logged_turn_by_turn(journal:
     async with TaskManager(journal, [ScriptedExecutor("Trois soucis trouvés.")]) as tasks:
         task = await started(tasks, owner=MATHIS)
         assert task.state is TaskState.WORKING
-        outcome = await tasks.wait(task.id)
+        outcome = await turn_ended(tasks.journal, task.id)
 
     assert outcome.status is TurnStatus.COMPLETED and outcome.result == "Trois soucis trouvés."
     assert task.state is TaskState.READY
@@ -119,10 +120,10 @@ async def test_a_task_goes_on_in_the_same_session_turn_after_turn(journal: Journ
     executor = ScriptedExecutor("Fait.")
     async with TaskManager(journal, [executor]) as tasks:
         task = await started(tasks, "Écris pomme dans note.txt", owner=MATHIS)
-        first = await tasks.wait(task.id)
+        first = await turn_ended(tasks.journal, task.id)
         assert await tasks.direct(task.id, "Quel mot as-tu écrit ?", by=MATHIS) is Directed.STARTED
-        await tasks.wait(task.id)
-    assert first.session and [a.session for a in executor.assignments] == [None, first.session]
+        await turn_ended(tasks.journal, task.id)
+    assert first.executor_session and [a.session for a in executor.assignments] == [None, first.executor_session]
     assert executor.assignments[1].earlier == "", "it keeps its session: nothing to tell it again"
     assert len(task.turns) == 2 and executor.assignments[0].folder == executor.assignments[1].folder
 
@@ -131,9 +132,9 @@ async def test_an_executor_that_keeps_no_session_is_told_the_turns_before(journa
     executor = Forgetful("Fait.")
     async with TaskManager(journal, [executor]) as tasks:
         task = await started(tasks, "Écris pomme dans note.txt")
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
         await tasks.direct(task.id, "Quel mot as-tu écrit ?", by=MATHIS)
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
     second = executor.assignments[1]
     assert second.session is None
     assert "Écris pomme dans note.txt" in second.earlier and "Fait." in second.earlier
@@ -150,7 +151,7 @@ async def test_an_instruction_while_it_works_steers_the_turn(journal: Journal) -
         assert [i for _, i in executor.steered] == ["Ajoute aussi la page contact"]
         assert [(s.instruction, s.by) for s in task.turn.steered] == [("Ajoute aussi la page contact", MATHIS)]
         executor.finish()
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
     [steered] = await journal.history(TaskSteered)
     assert (steered.taken, steered.by, steered.instruction) == (True, MATHIS, "Ajoute aussi la page contact")
 
@@ -188,12 +189,12 @@ async def test_a_turn_that_needs_its_owner_waits_and_their_answer_goes_on_in_the
     executor = ScriptedExecutor(asks="Quelle marque est le lave-vaisselle ?")
     async with TaskManager(journal, [executor]) as tasks:
         task = await started(tasks, "Connecte le lave-vaisselle", owner=MATHIS)
-        asking = await tasks.wait(task.id)
+        asking = await turn_ended(tasks.journal, task.id)
         assert (task.state, task.question) == (TaskState.WAITING, "Quelle marque est le lave-vaisselle ?")
         await tasks.direct(task.id, "C'est un Hisense", by=MATHIS)
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
     assert (task.state, task.question) == (TaskState.READY, None)
-    assert executor.assignments[1].session == asking.session, "the answer goes on in the session that asked"
+    assert executor.assignments[1].session == asking.executor_session, "the answer goes on in the session that asked"
     [asked, answered] = await journal.history(TurnEnded)
     assert (asked.status, asked.question) == (TurnStatus.ASKED, "Quelle marque est le lave-vaisselle ?")
     assert answered.status is TurnStatus.COMPLETED
@@ -202,19 +203,19 @@ async def test_a_turn_that_needs_its_owner_waits_and_their_answer_goes_on_in_the
 async def test_archiving_closes_a_question_and_an_instruction_opens_the_task_again(journal: Journal) -> None:
     async with TaskManager(journal, [ScriptedExecutor(asks="Laquelle ?")]) as tasks:
         task = await started(tasks, owner=MATHIS)
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
         await tasks.archive(task.id, by=MATHIS)
         assert (task.state, task.question) == (TaskState.ARCHIVED, None)
         assert tasks.of(MATHIS) == [], "put away"
         await tasks.direct(task.id, "La première", by=MATHIS)
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
         assert task.state is TaskState.READY and tasks.of(MATHIS) == [task]
 
 
 async def test_a_task_comes_back_after_a_restart_as_it_was(journal: Journal) -> None:
     async with TaskManager(journal, [ScriptedExecutor("Fait.")]) as tasks:
         task = await started(tasks, owner=MATHIS, title="Site")
-        first = await tasks.wait(task.id)
+        first = await turn_ended(tasks.journal, task.id)
         await tasks.rename(task.id, "Site de la famille", by=MATHIS)
         await tasks.note(task, "Le site est dans /srv/site.")
         await tasks.archive(task.id)
@@ -224,7 +225,7 @@ async def test_a_task_comes_back_after_a_restart_as_it_was(journal: Journal) -> 
         assert (again.title, again.state, again.session, again.notes) == (
             "Site de la famille",
             TaskState.ARCHIVED,
-            first.session,
+            first.executor_session,
             ["Le site est dans /srv/site."],
         )
         assert [t.instruction for t in again.turns] == ["Analyse le dépôt"]
@@ -240,8 +241,8 @@ async def test_a_task_left_ready_is_archived_after_its_executor_s_delay_and_neve
     async with TaskManager(journal, [kept, put_away], sweep_s=0.01) as tasks:
         forever = await started(tasks, executor=kept.name)
         soon = await started(tasks, executor=put_away.name)
-        await tasks.wait(forever.id)
-        await tasks.wait(soon.id)
+        await turn_ended(tasks.journal, forever.id)
+        await turn_ended(tasks.journal, soon.id)
         for _ in range(200):
             if soon.state is TaskState.ARCHIVED:
                 break
@@ -269,12 +270,12 @@ async def test_the_files_a_turn_made_are_kept_and_one_that_cannot_be_is_said_not
     blobs = FullDisk()
     async with TaskManager(journal, [Writer()], blobs=blobs) as tasks:
         task = await started(tasks, "Écris-les")
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
     [ended] = await journal.history(TurnEnded)
     assert [blobs.blobs[f.blob.digest] for f in ended.files] == [b"kept"]
     assert ended.result == "Écrits.\nFiles not kept: b.txt (OSError)"
     async with TaskManager(Journal(MemoryEventLog()), [Writer()]) as nowhere:
-        lost = await nowhere.wait((await started(nowhere, "Écris-les")).id)
+        lost = await turn_ended(nowhere.journal, (await started(nowhere, "Écris-les")).id)
     assert lost.result == "Écrits.\nFiles not kept: a.txt (nowhere to keep it); b.txt (nowhere to keep it)"
 
 
@@ -288,7 +289,7 @@ async def test_remote_work_survives_a_restart_and_is_not_started_twice(journal: 
 
     async with TaskManager(journal, [ScriptedRemoteExecutor(remote, duration_s=None)]) as restarted:
         remote.finish(ref, Outcome.completed("fini pendant le redémarrage", session="s1"))
-        outcome = await restarted.wait(task.id)
+        outcome = await turn_ended(restarted.journal, task.id)
         assert restarted.tasks[task.id].session == "s1"
 
     assert outcome.result == "fini pendant le redémarrage"
@@ -364,7 +365,7 @@ async def test_an_executor_that_hangs_on_a_stop_is_reported(journal: Journal) ->
         task = await started(tasks, "x")
         await asyncio.sleep(0.01)
         assert (await tasks.stop(task.id)).error == "stop requested, not confirmed by the executor"
-        assert (await tasks.wait(task.id)).status is TurnStatus.STOPPED
+        assert (await turn_ended(tasks.journal, task.id)).status is TurnStatus.STOPPED
 
 
 async def test_failures_end_the_turn_without_breaking_the_assistant(journal: Journal) -> None:
@@ -383,7 +384,7 @@ async def test_failures_end_the_turn_without_breaking_the_assistant(journal: Jou
     executors = [Crashing(), ScriptedRemoteExecutor(refuses=True), Lost()]
     async with TaskManager(journal, executors) as tasks:
         ids = [(await started(tasks, "x", executor=e.name)).id for e in executors]
-        errors = [(await tasks.wait(i)).error for i in ids]
+        errors = [(await turn_ended(tasks.journal, i)).error for i in ids]
     assert errors == [
         "RuntimeError: remote agent crashed",
         "scripted-remote: instruction refused",
@@ -495,7 +496,7 @@ async def test_an_executor_with_real_power_is_sensitive_for_the_toolbox_to_confi
         assert start.risk_of({"executor": "forgetful"}) is Risk.WRITE
         task = await started(tasks, executor="forgetful")
         assert cont.risk_of({"task": task.id}) is Risk.WRITE
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
 
 
 async def test_the_files_of_the_message_answered_go_with_an_instruction_or_those_named() -> None:
@@ -572,7 +573,7 @@ async def test_the_instructions_say_what_executors_can_do_and_what_their_tasks_w
         assert await Delegation(none).context(turn()) == {}
     async with TaskManager(journal, [ScriptedExecutor(asks="Quel jour ?")]) as tasks:
         task = await started(tasks, "Réserver un resto", owner=MATHIS)
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
         delegation = Delegation(tasks)
         guidance = delegation.guidance()
         theirs = str(await delegation.context(turn(Person(id=MATHIS, name="Mathis"))))
@@ -617,7 +618,7 @@ async def test_each_turn_gets_a_capability_good_for_it_while_it_works() -> None:
         [opened] = [e for e in await journal.history(TaskCreated) if e.task_id == task.id]
         assert opened.capability and given.task not in str(opened.to_record()), "only its digest is journaled"
         remote.finish(next(iter(remote.runs)), Outcome.completed("ok"))
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
         assert await tasks.admit("codex", given.task, "task_brief") is None, "its turn ended"
         await tasks.direct(task.id, "Et l'autre test", by=MATHIS)
         await asyncio.sleep(0.01)
@@ -642,7 +643,7 @@ async def test_a_capability_still_works_for_a_remote_turn_followed_again_after_a
         found = await restarted.admit("codex", run.assignment.task, "task_brief")
         assert found is not None and found.id == task.id
         remote.finish(next(iter(remote.runs)), Outcome.completed("ok"))
-        await restarted.wait(task.id)
+        await turn_ended(restarted.journal, task.id)
 
 
 async def test_a_file_an_executor_hands_back_while_it_works_goes_with_the_turn() -> None:
@@ -656,7 +657,7 @@ async def test_a_file_an_executor_hands_back_while_it_works_goes_with_the_turn()
         )
         kept = await tasks.add_file(task, task.turn.id, pdf)
         remote.finish(next(iter(remote.runs)), Outcome.completed("Devis prêt."))
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
     [ended] = await journal.history(TurnEnded)
     assert ended.files == (kept,) and blobs.blobs[kept.blob.digest] == b"%PDF-1.7 devis"
 
@@ -678,9 +679,9 @@ async def test_a_revoked_key_stays_revoked_and_the_executor_works_without_nestor
     keys = await keys_for(journal, "codex")
     async with TaskManager(journal, [executor], keys=keys) as tasks:
         await keys.revoke("codex")
-        await tasks.wait((await started(tasks, "Corrige le test")).id)
+        await turn_ended(tasks.journal, (await started(tasks, "Corrige le test")).id)
         await keys.issue("codex")
-        await tasks.wait((await started(tasks, "Et celui-là")).id)
+        await turn_ended(tasks.journal, (await started(tasks, "Et celui-là")).id)
     first, second = (r.assignment for r in remote.runs.values())
     assert (first.task, first.access) == (None, None), "no key made behind the person's back"
     assert second.task and second.access, "a key made again works again"
@@ -704,7 +705,7 @@ async def test_an_instruction_is_not_given_while_the_turn_that_works_could_not_b
         assert len(task.turns) == 1 and len(remote.runs) == 1, "never two turns of a task at once"
         assert await journal.history(TurnStarted, TaskSteered) == [], "the instruction was not given"
         remote.finish(next(iter(remote.runs)), Outcome.completed("fini"))
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
 
 
 class TakesAsItEnds(ScriptedRemoteExecutor):
@@ -725,7 +726,7 @@ async def test_an_instruction_the_executor_took_is_not_given_again_when_its_turn
         task = await started(tasks, "Mets à jour le site")
         await asyncio.sleep(0.01)
         assert await tasks.direct(task.id, "Ajoute la page contact", by=MATHIS) is Directed.STEERED
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
     assert len(task.turns) == 1 and len(remote.runs) == 1, "taken once, not run again in a turn of its own"
     [steered] = await journal.history(TaskSteered)
     assert steered.taken and [s.instruction for s in task.turn.steered] == ["Ajoute la page contact"]
@@ -756,7 +757,7 @@ async def test_an_event_of_one_turn_never_changes_another(journal: Journal) -> N
         assert task.session == "s2" and task.turn.steered == []
         assert [s.instruction for s in task.turns[0].steered] == ["trop tard"]
         remote.finish("r2", Outcome.completed("ok"))
-        await tasks.wait("k")
+        await turn_ended(tasks.journal, "k")
 
 
 async def test_files_are_named_apart_across_the_whole_task(journal: Journal) -> None:
@@ -765,10 +766,10 @@ async def test_files_are_named_apart_across_the_whole_task(journal: Journal) -> 
     executor = ScriptedExecutor()
     async with TaskManager(journal, [executor], blobs=blobs) as tasks:
         task = await started(tasks, given=(FileRef(first, "devis.pdf"),))
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
         again = (FileRef(other, "devis.pdf"), FileRef(first, "devis.pdf"))  # another file, then the same one again
         await tasks.direct(task.id, "Et celui-là", by=MATHIS, given=again)
-        await tasks.wait(task.id)
+        await turn_ended(tasks.journal, task.id)
     assert [f.name for f in executor.assignments[1].files] == ["devis (2).pdf", "devis.pdf"], "one folder per task"
     assert [f.name for f in task.turns[1].given] == ["devis (2).pdf", "devis.pdf"]
 
@@ -777,11 +778,11 @@ async def test_a_session_the_executor_lost_is_left_and_the_turn_runs_again_once_
     executor = ScriptedExecutor("Fait.")
     async with TaskManager(journal, [executor]) as tasks:
         task = await started(tasks, "Écris pomme dans note.txt")
-        lost = (await tasks.wait(task.id)).session
+        lost = (await turn_ended(tasks.journal, task.id)).executor_session
         assert lost
         executor.forget(lost)
         await tasks.direct(task.id, "Quel mot as-tu écrit ?", by=MATHIS)
-        outcome = await tasks.wait(task.id)
+        outcome = await turn_ended(tasks.journal, task.id)
     assert outcome.status is TurnStatus.COMPLETED and task.session and task.session != lost
     given, retried = executor.assignments[1:]
     assert (given.session, retried.session) == (lost, None)
@@ -803,7 +804,7 @@ async def test_a_turn_runs_again_only_once_and_its_lost_session_is_never_given_a
     ):  # fmt: skip
         await journal.publish(event)
     async with TaskManager(journal, [ScriptedRemoteExecutor(remote)]) as tasks:
-        outcome = await tasks.wait("k")
+        outcome = await turn_ended(tasks.journal, "k")
         task = tasks.tasks["k"]
     assert (outcome.status, task.session, len(remote.runs)) == (TurnStatus.FAILED, None, 1)
     assert len(await journal.history(TurnRetried)) == 1

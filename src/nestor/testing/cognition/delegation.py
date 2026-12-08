@@ -16,8 +16,25 @@ from nestor.modules.cognition.delegation import (
     Progress,
     RemoteExecutor,
     SessionLost,
+    TaskCreated,
+    TurnEnded,
+    TurnStarted,
     TurnStatus,
 )
+from nestor.modules.journal import Journal
+
+
+async def turn_ended(journal: Journal, task_id: str, *, timeout_s: float = 10.0) -> TurnEnded:
+    """How the task's latest turn ended, read in the journal as anyone sees it, once it has."""
+    async with asyncio.timeout(timeout_s):
+        while True:
+            opened = [e.turn_id for e in await journal.history(TaskCreated) if e.task_id == task_id]
+            opened += [e.turn_id for e in await journal.history(TurnStarted) if e.task_id == task_id]
+            if opened:
+                ended = [e for e in await journal.history(TurnEnded) if e.turn_id == opened[-1]]
+                if ended:
+                    return ended[-1]
+            await asyncio.sleep(0.01)
 
 
 class ScriptedExecutor(Executor):

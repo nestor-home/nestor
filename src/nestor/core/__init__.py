@@ -22,7 +22,7 @@ from nestor.core.contracts import (
     report,
 )
 from nestor.core.events import Event, Record
-from nestor.core.exceptions import CapabilityMissing, ContractError, NestorError, ProviderError
+from nestor.core.exceptions import ContractError, NestorError, ProviderError
 from nestor.core.shared import (
     Day,
     PersonId,
@@ -38,7 +38,6 @@ from nestor.core.shared import (
 __all__ = [
     "Capabilities",
     "Capability",
-    "CapabilityMissing",
     "Component",
     "ContractError",
     "Day",
