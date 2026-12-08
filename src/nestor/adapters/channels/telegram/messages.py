@@ -34,10 +34,6 @@ class Message(BaseModel):
     audio: File | None = None
     document: File | None = None
 
-    @property
-    def has_files(self) -> bool:
-        return bool(self.photo or self.voice or self.audio or self.document)
-
     def files(self) -> list[tuple[AttachmentKind, File, str]]:
         """Its files, each with its kind and media type: the largest size of a photo, a document that is an image
         as an image."""
