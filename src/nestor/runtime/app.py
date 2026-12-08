@@ -53,7 +53,6 @@ from nestor.modules.conversation import (
     ConversationTitles,
     Mentions,
     ModelChoice,
-    Persona,
     RunningNotes,
     Speakers,
 )
@@ -377,7 +376,7 @@ class Nestor:
                 spoken=model("agent.spoken", roles["spoken"]),
                 written=model("agent.written", roles["written"]),
             ),
-            persona=Persona(**{**config.persona.model_dump(), "locale": Locale(config.persona.locale)}),
+            persona=config.persona.to_persona(),
             localizer=self.localizer,
             journal=self.journal,
             household=self.household,

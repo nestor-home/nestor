@@ -19,9 +19,10 @@ from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, ValidationError, ValidationInfo, field_validator
 
 from nestor.core import ModelType, NestorError, PersonId, Unit
+from nestor.core.i18n import Locale
 from nestor.modules.channels import Address
 from nestor.modules.cognition.tools.results import RESULT_CHARS
-from nestor.modules.conversation import AgentSettings
+from nestor.modules.conversation import AgentSettings, Persona
 from nestor.modules.household import Account, Location, Person
 from nestor.modules.identity import VoiceSettings
 from nestor.modules.initiative import QuietHours
@@ -103,6 +104,9 @@ class PersonaConfig(Section):
     locale: str = "en"  # BCP 47: the household's language, for every fixed phrase and the admin default
     language: str = "English"  # how the model's instructions name the language it must write in
     timezone: str = "UTC"  # IANA name ("Europe/Paris"): the household's clock
+
+    def to_persona(self) -> Persona:
+        return Persona(**{**self.model_dump(), "locale": Locale(self.locale)})
 
 
 class PersonConfig(Section):

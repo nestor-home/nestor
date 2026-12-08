@@ -33,7 +33,7 @@ from nestor.bench.errors import BenchError
 from nestor.bench.ports import Knobs, Suite, Trial
 from nestor.bench.types import Better, Case, CaseResult, Dataset, Finding, Metric, Summary, Unit
 from nestor.core import ContractError, PersonId, ProviderError
-from nestor.core.i18n import Locale, Message
+from nestor.core.i18n import Message
 from nestor.modules.channels import Address, Medium
 from nestor.modules.cognition.delegation import Task, TurnEnded, TurnStatus
 from nestor.modules.cognition.tools import Toolbox
@@ -44,7 +44,6 @@ from nestor.modules.conversation import (
     Attachments,
     ModelChoice,
     Notification,
-    Persona,
     Silence,
     Source,
 )
@@ -240,7 +239,7 @@ def _agent(trial: Trial[Knobs]) -> Agent:
     journal = Journal(MemoryEventLog())
     return Agent(
         models=ModelChoice.single(trial.model("written")),
-        persona=Persona(**{**persona.model_dump(), "locale": Locale(persona.locale)}),
+        persona=persona.to_persona(),
         localizer=localizer,
         journal=journal,
         household=Household([PERSON]),
