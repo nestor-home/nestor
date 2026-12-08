@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./clock";
+import { tabStaysInside } from "./settle";
 
 /**
  * The open state of each composite widget, in a real browser and both themes: exactly one item
@@ -78,16 +79,7 @@ test("a dialog keeps Tab inside it and gives focus back on Escape", async ({ pag
   const open = page.getByRole("button", { name: "Invite…" });
   await open.click();
   const dialog = page.getByRole("dialog", { name: "Invite someone" });
-  for (let i = 0; i < 12; i++) {
-    await page.keyboard.press("Tab");
-    // Base UI sends focus back in from its guards on the next frame: a person never tabs faster
-    await page.waitForTimeout(80);
-    // inside the dialog, or on one of Base UI's focus guards that send it back in
-    const where = await dialog.evaluate(
-      (d) => d.contains(document.activeElement) || document.activeElement?.hasAttribute("data-base-ui-focus-guard"),
-    );
-    expect(where).toBe(true);
-  }
+  await tabStaysInside(page, dialog, 12);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(open).toBeFocused();

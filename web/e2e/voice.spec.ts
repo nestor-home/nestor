@@ -1,4 +1,5 @@
 import { expect, test } from "./clock";
+import { settled, tabStaysInside } from "./settle";
 
 /**
  * Recording a voice in a real browser, both themes: the mock API's microphone (mocks/microphone.ts)
@@ -40,15 +41,8 @@ test("fills the whole screen on a phone and keeps Tab inside", async ({ page }, 
   await page.getByRole("button", { name: "Record their voice" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("button", { name: "Start" })).toBeVisible();
-  await page.waitForTimeout(300); // its opening transition
+  await settled(dialog);
   expect(await dialog.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
-  for (let i = 0; i < 8; i++) {
-    await page.keyboard.press("Tab");
-    await page.waitForTimeout(80); // Base UI sends focus back in from its guards on the next frame
-    const where = await dialog.evaluate(
-      (d) => d.contains(document.activeElement) || document.activeElement?.hasAttribute("data-base-ui-focus-guard"),
-    );
-    expect(where).toBe(true);
-  }
+  await tabStaysInside(page, dialog, 8);
   await page.screenshot({ path: info.outputPath("phone.png") });
 });

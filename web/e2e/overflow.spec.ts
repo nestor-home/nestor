@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./clock";
+import { settled } from "./settle";
 
 /**
  * No text pushes its box: every screen, and the main dialogs and sheets, on the stress fixture
@@ -156,8 +157,7 @@ for (const width of [390, 1440]) {
         .click();
       expect(await overflows(page)).toEqual([]);
       await page.locator("[data-journal-entry]").first().click();
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await page.waitForTimeout(300);
+      await settled(page.getByRole("dialog"));
       expect(await overflows(page)).toEqual([]);
     });
 
@@ -177,8 +177,7 @@ for (const width of [390, 1440]) {
       await page.goto("/settings");
       await page.waitForLoadState("networkidle");
       await page.getByRole("button", { name: /New release/ }).click();
-      await expect(page.getByRole("dialog", { name: /is here/ })).toBeVisible();
-      await page.waitForTimeout(300);
+      await settled(page.getByRole("dialog", { name: /is here/ }));
       expect(await overflows(page)).toEqual([]);
     });
 
@@ -186,8 +185,7 @@ for (const width of [390, 1440]) {
       await page.goto("/satellites/reachy-living-room");
       // the rail names Nestor's own update "Update available: <version>": the satellite's is the exact one
       await page.getByRole("button", { name: "Update available", exact: true }).click();
-      await expect(page.getByRole("dialog", { name: /version 0\.4\.1/ })).toBeVisible();
-      await page.waitForTimeout(300);
+      await settled(page.getByRole("dialog", { name: /version 0\.4\.1/ }));
       expect(await overflows(page)).toEqual([]);
     });
 
@@ -196,7 +194,7 @@ for (const width of [390, 1440]) {
       await page.getByRole("button", { name: "Record their voice" }).click();
       const dialog = page.getByRole("dialog");
       await expect(dialog.getByRole("button", { name: "Start" })).toBeVisible();
-      await page.waitForTimeout(300);
+      await settled(dialog);
       expect(await overflows(page)).toEqual([]);
       await dialog.getByRole("button", { name: "Start" }).click();
       await expect(dialog.getByText("I can hear you well.")).toBeVisible({ timeout: 15_000 });
@@ -206,8 +204,7 @@ for (const width of [390, 1440]) {
     test("nothing overflows in a component's sheet and the changes", async ({ page }) => {
       await page.goto("/config/tools");
       await page.getByRole("button", { name: new RegExp(`^${LONG_WORD}`) }).click();
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await page.waitForTimeout(300);
+      await settled(page.getByRole("dialog"));
       expect(await overflows(page)).toEqual([]);
     });
   });
