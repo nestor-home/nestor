@@ -109,20 +109,7 @@ class Toolbox(Component):
         if not running.done():
             return Called(await self._defer(call, context, running, started))
         called = running.result()
-        await self._journal.publish(
-            ToolCompleted(
-                source="toolbox",
-                session=context.address.session,
-                call_id=call.id,
-                name=call.name,
-                output=called.output,
-                ok=called.ok,
-                duration_s=_since(started),
-                files=called.files,
-                seen=called.seen,
-                exchange=context.exchange,
-            )
-        )
+        await self._journal.publish(_ended(ToolCompleted, call, context, called, started))
         return called
 
     async def _defer(self, call: ToolCall, context: ToolContext, running: asyncio.Task[Called], started: float) -> str:
@@ -149,21 +136,7 @@ class Toolbox(Component):
         )
 
         async def returned() -> None:
-            called = await running
-            await self._journal.publish(
-                ToolReturned(
-                    source="toolbox",
-                    session=context.address.session,
-                    call_id=call.id,
-                    name=call.name,
-                    output=called.output,
-                    ok=called.ok,
-                    duration_s=_since(started),
-                    files=called.files,
-                    seen=called.seen,
-                    exchange=context.exchange,
-                )
-            )
+            await self._journal.publish(_ended(ToolReturned, call, context, await running, started))
 
         late = asyncio.create_task(returned(), name=f"tool {call.name} returning")
         self._late.add(late)
@@ -241,8 +214,22 @@ async def _kept(blobs: BlobStore, files: tuple[Attachment, ...]) -> tuple[FileRe
     return tuple([FileRef(await blobs.put(f.data, f.media_type), f.file_name) for f in files])
 
 
-def _since(started: float) -> float:
-    return round(time.monotonic() - started, 3)
+def _ended[E: ToolCompleted | ToolReturned](
+    kind: type[E], call: ToolCall, context: ToolContext, called: Called, started: float
+) -> E:
+    """The record of what came back: within the turn (`ToolCompleted`) or after it (`ToolReturned`)."""
+    return kind(
+        source="toolbox",
+        session=context.address.session,
+        call_id=call.id,
+        name=call.name,
+        output=called.output,
+        ok=called.ok,
+        duration_s=round(time.monotonic() - started, 3),
+        files=called.files,
+        seen=called.seen,
+        exchange=context.exchange,
+    )
 
 
 def _text(output: ToolOutput) -> str:
