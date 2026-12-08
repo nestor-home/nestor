@@ -341,6 +341,23 @@ async def test_a_result_for_someone_speaking_by_voice_message_goes_back_as_one()
         )
 
 
+async def test_a_result_asked_in_writing_goes_back_there_while_that_conversation_goes_on() -> None:
+    """Asked in the admin's chat while in a room with a satellite: the result is written in that chat, not said in
+    the room nor sent to their phone."""
+    model = ScriptedModel("C'est lancé.", "La mise à jour est finie.")
+    in_salon = StaticPresence().set("mathis", home=True, room="salon")
+    sender, journal, voice, telegram = courier(in_salon, model=model)
+    web, chat = Messaging("web"), Address("web", "mathis")
+    here = Courier(journal, sender.agent, [voice, telegram, web], policy=DeliveryPolicy(), presence=in_salon)
+    async with here:
+        await sender.agent.respond(
+            InboundMessage(address=chat, sender=Sender("mathis", person=MATHIS.id), text="Lance la mise à jour")
+        ).collect()
+        done = Notification("The update is finished.", About(Source.TASK, "t1", "completed"))
+        assert await here.deliver(MATHIS, done, origin=chat) == Sent(chat, said=True)
+    assert web.sent == [(chat, "La mise à jour est finie.")] and voice.sent == telegram.sent == []
+
+
 async def test_under_do_not_disturb_nothing_is_said_there_it_is_written() -> None:
     journal = Journal(MemoryEventLog())
     async with DoNotDisturbBook(journal) as quiet:

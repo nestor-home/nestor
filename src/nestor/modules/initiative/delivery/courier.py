@@ -172,11 +172,12 @@ class Courier(Component):
         return tuple(f for f in files if AttachmentKind.of(f.blob.media_type) not in sends)
 
     async def _open(self, origin: Address | None) -> bool:
-        """Whether the conversation it came from is spoken and still going on."""
+        """Whether the conversation it came from is still going on."""
         channel = self.channels.get(origin.channel) if origin else None
-        if origin is None or channel is None or not channel.spoken:
+        if origin is None or channel is None:
             return False
-        return await self.agent.conversations.current(origin, Medium.SPOKEN) is not None
+        medium = Medium.SPOKEN if channel.spoken else Medium.WRITTEN
+        return await self.agent.conversations.current(origin, medium) is not None
 
     async def _send(
         self,

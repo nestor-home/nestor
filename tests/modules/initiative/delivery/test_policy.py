@@ -86,11 +86,25 @@ def test_unknown_whereabouts_and_no_main_satellite_mean_a_message() -> None:
     assert (result.spoken, result.written) == (None, TELEGRAM)
 
 
-def test_nothing_is_ever_spoken_in_the_quiet_hours() -> None:
+def test_nothing_unprompted_is_ever_spoken_in_the_quiet_hours() -> None:
     for presence in (at(Granularity.HOME, home=True), at(Granularity.PERSON_ROOM, home=True, room="bureau")):
-        night = plan(presence, now=NIGHT, origin=Address("voice", "salon"), origin_open=True)
+        night = plan(presence, now=NIGHT, origin=Address("voice", "salon"))
         assert (night.spoken, night.written) == (None, TELEGRAM)
         assert night.reason == Message.of("delivery-quiet-hours")
+
+
+def test_an_answer_goes_back_where_the_conversation_goes_on_as_it_was_asked_whatever_the_hour() -> None:
+    """Asked aloud, answered aloud; asked in writing, answered there: an answer is not news, at night either."""
+    salon, web = Address("voice", "salon"), Address("web", "x")
+    for presence in (None, at(Granularity.PERSON_ROOM, home=True, room="bureau")):
+        for now in (NOON, NIGHT):
+            aloud = plan(presence, now=now, origin=salon, origin_open=True)
+            assert (aloud.spoken, aloud.written, aloud.listen) == (salon, TELEGRAM, True), (presence, now)
+            typed = plan(presence, now=now, origin=web, origin_open=True)
+            assert (typed.spoken, typed.written) == (None, web), (presence, now)
+            assert aloud.reason == typed.reason == Message.of("delivery-back-in-conversation")
+    asked = plan(None, origin=salon, origin_open=True, written=True)
+    assert (asked.spoken, asked.written) == (None, TELEGRAM), "unless they asked for it in writing"
 
 
 def test_a_written_request_is_always_written() -> None:
@@ -98,13 +112,9 @@ def test_a_written_request_is_always_written() -> None:
     assert (result.spoken, result.written) == (None, TELEGRAM)
 
 
-def test_without_presence_it_is_written_unless_the_spoken_conversation_is_still_going_on() -> None:
+def test_without_presence_it_is_written_once_the_conversation_is_over() -> None:
     later = plan(None, origin=Address("voice", "salon"))
-    going_on = plan(None, origin=Address("voice", "salon"), origin_open=True)
-    written = plan(None, origin=Address("web", "x"), origin_open=True)
     assert (later.spoken, later.written) == (None, TELEGRAM)
-    assert (going_on.spoken, going_on.written, going_on.listen) == (Address("voice", "salon"), TELEGRAM, True)
-    assert (written.spoken, written.written) == (None, TELEGRAM)
     stranger = POLICY.plan(None, channels=CHANNELS, presence=None, origin=Address("web", "x"), now=NOON)
     assert (stranger.spoken, stranger.written) == (None, Address("web", "x"))
 
