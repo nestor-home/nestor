@@ -1,5 +1,4 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { type Me, meQuery, type Scope } from "@/api";
 
 /**
@@ -60,17 +59,4 @@ export function can(me: Pick<Me, "scopes">, permission: Permission): boolean {
 
 export function useCan(permission: Permission): boolean {
   return can(useMe(), permission);
-}
-
-/** Renders its children only when the account holds `scope`: the server refuses anyway, the UI does not tempt. */
-export function Can({
-  scope,
-  children,
-  otherwise = null,
-}: {
-  scope: Permission;
-  children: ReactNode;
-  otherwise?: ReactNode;
-}) {
-  return useCan(scope) ? children : otherwise;
 }
