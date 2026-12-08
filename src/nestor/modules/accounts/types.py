@@ -25,7 +25,7 @@ class Account:
     """Someone who signs in to the admin.
 
     Members and guests are always a person of the household: what they may read is defined by that
-    person. Owners and admins usually are one too, but need not be — an installer's technical account
+    person. Owners and admins usually are one too, but need not be: an installer's technical account
     sees everything through its scopes and has no "own" data.
     """
 

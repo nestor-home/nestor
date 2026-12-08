@@ -1,4 +1,4 @@
-"""Nestor assembled from a configuration, served, stopped and restarted — with doubles only."""
+"""Nestor assembled from a configuration, served, stopped and restarted, with doubles only."""
 
 import asyncio
 import json

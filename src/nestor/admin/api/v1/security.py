@@ -69,7 +69,7 @@ def _origin(url: str) -> str:
 
 async def same_origin(request: Request) -> None:
     """For the calls made before any session exists (signing in, opening an invitation): they must come
-    from the admin's own pages — `Origin`, else `Referer`, names the admin's address. Browsers send
+    from the admin's own pages: `Origin`, else `Referer`, names the admin's address. Browsers send
     `Origin` on every POST; a page of another site cannot forge it."""
     expected = _origin(state(request).base_url(request))
     origin = request.headers.get("origin")

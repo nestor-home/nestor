@@ -1,7 +1,7 @@
 """The languages the server speaks, and its catalogues for a front that renders messages itself.
 
 Every sentence the API sends travels both as a message (`{id, args}`) and rendered (`text`). A front
-using Fluent loads `GET /i18n/{locale}` — every package's catalogue, plugins' included — so it can
+using Fluent loads `GET /i18n/{locale}` (every package's catalogue, plugins' included) so it can
 render the ids it receives, including those of plugins it was never built with.
 """
 

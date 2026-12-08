@@ -1510,7 +1510,7 @@ export interface paths {
         /**
          * Restart System
          * @description Stop everything cleanly (channels close, remote tasks are followed again after), then start
-         *     again with the same command line — applying the configuration written since. Never automatic.
+         *     again with the same command line, applying the configuration written since. Never automatic.
          */
         post: operations["restartSystem"];
         delete?: never;
@@ -1627,7 +1627,7 @@ export interface paths {
         put?: never;
         /**
          * Restore Config
-         * @description Write an earlier file again — validated like any write, and kept in the history itself.
+         * @description Write an earlier file again, validated like any write, and kept in the history itself.
          */
         post: operations["restoreConfig"];
         delete?: never;

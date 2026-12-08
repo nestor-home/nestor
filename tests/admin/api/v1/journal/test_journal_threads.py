@@ -1,5 +1,5 @@
 """The journal as threads: causes chaining entries, every filter, facets that
-ignore their own selection, one entry with its record — and sign-in only from the admin's own pages."""
+ignore their own selection, one entry with its record, and sign-in only from the admin's own pages."""
 
 from dataclasses import replace
 from datetime import timedelta

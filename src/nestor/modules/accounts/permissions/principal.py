@@ -29,7 +29,7 @@ class Principal:
 
     def reaches(self, owner: PersonId | None, *, every: Scope, own: Scope, shared: bool = False) -> bool:
         """May act on something belonging to `owner` (`None`: the household as a whole): always with
-        `every`; with `own`, only on the principal's person's things — and the household's when `shared`."""
+        `every`; with `own`, only on the principal's person's things, and the household's when `shared`."""
         if every in self.scopes:
             return True
         if own not in self.scopes or self.person is None:
