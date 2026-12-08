@@ -96,6 +96,7 @@ SECRET_KEY = "NESTOR_SECRET_KEY"
 MCP_PATH = "/mcp"  # Nestor's MCP server, on the admin's address
 DATABASE = "nestor.db"
 BLOBS = "blobs"  # what is too heavy for the journal, by content
+WAKE_MODELS = "wake-models"  # the wake word's model files: their own store, dropped without touching other blobs
 PRICES = "prices/litellm.json"  # the last copy of the public price list
 CONFIGURED = "config"  # the source of a price the configuration sets
 
@@ -250,7 +251,9 @@ class Nestor:
             else None
         )
         self.blobs = FileBlobStore(config.data_dir / BLOBS)
-        self.wake_words = WakeWords(self.journal, self.blobs, default=config.persona.name)
+        self.wake_words = WakeWords(
+            self.journal, FileBlobStore(config.data_dir / WAKE_MODELS), default=config.persona.name
+        )
         for channel in self.channels:
             if isinstance(channel, SatelliteHost):
                 channel.host_satellites(self.pairing, self.journal, self.wake_words)

@@ -5,10 +5,12 @@ Devices spot the word themselves: nothing of the microphone leaves them before a
 they have no engine for, they spot it as keywords (the word and its variants spelt out). A model is trained elsewhere
 for that exact word and uploaded with its format; Nestor never trains one. A model serves only the word it was trained
 for: changing the word drops it. The word and the model are journaled (`wake_word.*`): whoever tells the devices follows
-those events. The model's file is a blob, fetched by the devices by its digest. How each device says it listens is
-its own state, kept by the pairing service (`Pairing.wake_report`).
+those events. The model's file is a blob of a store of its own, so dropping it never touches what else Nestor keeps by
+content; devices fetch it by its digest. How each device says it listens is its own state, kept by the pairing service
+(`Pairing.wake_report`).
 """
 
+import asyncio
 import logging
 import re
 from collections.abc import Iterable
@@ -29,9 +31,11 @@ class WakeWords(Component):
 
     name = "wake-words"
 
-    def __init__(self, journal: Journal, blobs: BlobStore, *, default: str) -> None:
-        """`default`: the word until a person sets one, the assistant's name."""
-        self.journal, self._blobs = journal, blobs
+    def __init__(self, journal: Journal, models: BlobStore, *, default: str) -> None:
+        """`models`: where model files are kept, for them alone. `default`: the word until a person sets one, the
+        assistant's name."""
+        self.journal, self._blobs = journal, models
+        self._changing = asyncio.Lock()  # one change at a time: a model always matches the word and its file is there
         self._default = WakeWord.checked(default)
         self._set: WakeWord | None = None  # by a person
         self._model: WakeModel | None = None
@@ -49,6 +53,9 @@ class WakeWords(Component):
                     )
                 case WakeModelRemoved() if self._model is not None and self._model.sha256 == event.sha256:
                     self._model = None
+        if self._model is not None and not same_word(self._model.word, self.current.word):
+            # the assistant was renamed while nobody had set a word: the model serves the old name
+            await self._drop_model(self._model)
 
     @property
     def default(self) -> str:
@@ -65,21 +72,23 @@ class WakeWords(Component):
         """Every device listens for `word` and its variants at that sensitivity from now on; a model trained for
         another word is dropped. `ContractError` when they are off limits (`WakeWord.checked`)."""
         wanted = WakeWord.checked(word, variants, sensitivity)
-        if wanted == (self._set or self._default):
-            return self.current
-        dropped = self._model if self._model is not None and not same_word(self._model.word, wanted.word) else None
-        await self.journal.publish(
-            WakeWordSet(
-                source=self.name, word=wanted.word, variants=wanted.variants, sensitivity=wanted.sensitivity, by=by
+        async with self._changing:
+            if wanted == (self._set or self._default):
+                return self.current
+            model = self._model
+            dropped = model if model is not None and not same_word(model.word, wanted.word) else None
+            await self.journal.publish(
+                WakeWordSet(
+                    source=self.name, word=wanted.word, variants=wanted.variants, sensitivity=wanted.sensitivity, by=by
+                )
             )
-        )
-        if dropped is not None:  # journaled before either is applied: whoever follows reads the word with no model
-            await self.journal.publish(WakeModelRemoved(source=self.name, sha256=dropped.sha256, by=by))
-            self._model, self._file = None, None
-        self._set = wanted
-        if dropped is not None:
-            await self._blobs.delete(dropped.sha256)
-        return self.current
+            if dropped is not None:  # journaled before either is applied: whoever follows reads the word with no model
+                await self.journal.publish(WakeModelRemoved(source=self.name, sha256=dropped.sha256, by=by))
+                self._model, self._file = None, None
+            self._set = wanted
+            if dropped is not None:
+                await self._blobs.delete(dropped.sha256)
+            return self.current
 
     async def add_model(self, data: bytes, format: str, *, by: PersonId | None = None) -> WakeWord:
         """A model trained for the household's word as it is now, in `format`: devices with an engine for that format
@@ -91,29 +100,36 @@ class WakeWords(Component):
             raise ContractError(
                 f"model format {format!r}: 1 to 64 of a-z, 0-9, '.', '_' and '-', not starting with a sign"
             )
-        blob = await self._blobs.put(data, "application/octet-stream")
-        previous = self._model
-        if previous is not None and (previous.sha256, previous.format) == (blob.digest, format):
+        async with self._changing:
+            word = self.current.word  # the word it was trained for: the one as the upload began
+            blob = await self._blobs.put(data, "application/octet-stream")
+            previous = self._model
+            if previous is not None and (previous.sha256, previous.format) == (blob.digest, format):
+                return self.current
+            event = WakeModelAdded(
+                source=self.name, format=format, sha256=blob.digest, size=blob.size, word=word, by=by
+            )
+            await self.journal.publish(event)
+            self._model = WakeModel(format=format, sha256=blob.digest, size=blob.size, word=word, added_at=event.at)
+            self._file = data
+            if previous is not None and previous.sha256 != blob.digest:
+                await self._blobs.delete(previous.sha256)
             return self.current
-        event = WakeModelAdded(
-            source=self.name, format=format, sha256=blob.digest, size=blob.size, word=self.current.word, by=by
-        )
-        await self.journal.publish(event)
-        self._model = WakeModel(format=format, sha256=blob.digest, size=blob.size, word=event.word, added_at=event.at)
-        self._file = data
-        if previous is not None and previous.sha256 != blob.digest:
-            await self._blobs.delete(previous.sha256)
-        return self.current
 
     async def remove_model(self, *, by: PersonId | None = None) -> WakeWord:
         """Devices go back to keyword spotting; `KeyError` when there is no model."""
-        if self._model is None:
-            raise KeyError("no wake word model")
-        sha256 = self._model.sha256
+        async with self._changing:
+            if self._model is None:
+                raise KeyError("no wake word model")
+            await self._drop_model(self._model, by)
+            return self.current
+
+    async def _drop_model(self, model: WakeModel, by: PersonId | None = None) -> None:
+        """Journal the model's removal, then forget it and delete its file."""
+        sha256 = model.sha256
         await self.journal.publish(WakeModelRemoved(source=self.name, sha256=sha256, by=by))
         self._model, self._file = None, None
         await self._blobs.delete(sha256)
-        return self.current
 
     async def model_file(self, sha256: str) -> bytes | None:
         """The current model's file, when `sha256` is its digest; `None` for any other (an old one, a guess)."""

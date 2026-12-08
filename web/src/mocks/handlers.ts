@@ -344,6 +344,16 @@ function lifts(quiet: { by: In<"PersonRef"> | null }): boolean {
   return scopes().includes("alerts.manage.own") && !!person && person.id === quiet.by?.id;
 }
 
+/** The wake word as the server tidies it (`WakeWord.checked`): spaces collapsed, and a variant repeating the word or
+ * another variant, whatever its case, dropped. */
+const tidy = (word: string) => word.trim().split(/\s+/).join(" ");
+const sameWord = (a: string, b: string) => tidy(a).toLowerCase() === tidy(b).toLowerCase();
+function checkedWord(word: string, variants: string[]): { word: string; variants: string[] } {
+  const kept: string[] = [];
+  for (const variant of variants.map(tidy)) if (![word, ...kept].some((k) => sameWord(variant, k))) kept.push(variant);
+  return { word: tidy(word), variants: kept };
+}
+
 /** Calls that manage satellites and the wake word: the session, then the scope. */
 function manages(request: Request): Response | null {
   return guard(request) ?? (scopes().includes("satellites.manage") ? null : fail(403, "forbidden"));
@@ -1349,15 +1359,16 @@ export const handlers = [
     if (refused) return refused;
     const body = (await request.json()) as In<"WakeWordIn">;
     const { model } = db.wakeWord;
+    const { word, variants } = checkedWord(body.word, body.variants ?? []);
     db.wakeWord = {
       ...db.wakeWord,
-      word: body.word,
-      variants: body.variants ?? [],
+      word,
+      variants,
       sensitivity: body.sensitivity,
-      model: model?.word === body.word ? model : null,
+      model: model && sameWord(model.word, word) ? model : null,
     };
-    for (const s of db.satellites) if (s.wake) s.wake.current = s.wake.word === body.word;
-    journalize({ type: "wake_word.set", title: `Wake word set to “${body.word}”` });
+    for (const s of db.satellites) if (s.wake) s.wake.same_word = sameWord(s.wake.word, word);
+    journalize({ type: "wake_word.set", title: `Wake word set to “${word}”` });
     save();
     return json(db.wakeWord);
   }),

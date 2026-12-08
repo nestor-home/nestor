@@ -4,6 +4,9 @@
       "additionalProperties": false,
       "properties": {
         "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "\\S",
           "title": "Name",
           "type": "string",
           "x-nestor": {
@@ -22,7 +25,7 @@
             "suggest_values": null,
             "variants": null,
             "title": "Name",
-            "help": null
+            "help": "The assistant's name, and the wake word until one is set: 1 to 64 characters."
           }
         },
         "character": {

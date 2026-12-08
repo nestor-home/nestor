@@ -21929,9 +21929,9 @@
             "type": "string",
             "title": "Word"
           },
-          "current": {
+          "same_word": {
             "type": "boolean",
-            "title": "Current"
+            "title": "Same Word"
           },
           "error": {
             "anyOf": [
@@ -21949,7 +21949,7 @@
         "required": [
           "engine",
           "word",
-          "current",
+          "same_word",
           "error"
         ],
         "title": "WakeOut",

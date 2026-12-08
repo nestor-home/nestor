@@ -773,7 +773,7 @@ export function wakeWord(assistant: string): WakeWord {
 }
 
 /** How a device said it listens for the wake word: as keywords, the household's word as it is. */
-const SPOTS_KEYWORDS = (): Satellite["wake"] => ({ engine: "keywords", word: ASSISTANT, current: true, error: null });
+const SPOTS_KEYWORDS = (): Satellite["wake"] => ({ engine: "keywords", word: ASSISTANT, same_word: true, error: null });
 
 export function satellites(): Satellite[] {
   return [

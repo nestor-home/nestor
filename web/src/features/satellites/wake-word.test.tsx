@@ -55,7 +55,7 @@ describe("the household's wake word", () => {
     expect(within(changed).getByText("Hey Richie")).toBeVisible();
     expect(within(changed).getByText("Hey Ritchie")).toBeVisible();
     expect(within(changed).getByText("Fewer false wakes")).toBeVisible();
-    expect((await screen.findAllByText("Wake word not applied yet")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Listens for another word")).length).toBeGreaterThan(0);
   });
 
   it("sends a model as the file it is, with its format, then stops warning", async () => {
@@ -78,6 +78,30 @@ describe("the household's wake word", () => {
     expect(within(shown).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(shown).getByText("livekit-v2")).toBeVisible();
     expect(requests.map((r) => [r.query, [...r.body]])).toEqual([["?format=livekit-v2", [1, 2, 3]]]);
+  });
+
+  it("keeps the model and the devices' word when only the word's case and spacing change", async () => {
+    const user = userEvent.setup();
+    renderApp("/satellites");
+    await user.click(within(await section()).getByRole("button", { name: "Upload a model" }));
+    const upload = await screen.findByRole("dialog", { name: "Upload a wake word model" });
+    await user.type(within(upload).getByRole("textbox", { name: "Format" }), "livekit-v2");
+    await user.upload(within(upload).getByLabelText("Model file"), new File([new Uint8Array([1])], "richie.onnx"));
+    await user.click(within(upload).getByRole("button", { name: "Upload" }));
+    expect(await within(await section()).findByText("livekit-v2")).toBeVisible();
+
+    await user.click(within(await section()).getByRole("button", { name: "Change" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change the wake word" });
+    const field = within(dialog).getByRole("textbox", { name: "Word" });
+    await user.clear(field);
+    await user.type(field, "RICHIE");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Devices now listen for “RICHIE”.")).toBeVisible();
+    const shown = await section();
+    expect(within(shown).getByText("livekit-v2")).toBeVisible();
+    expect(within(shown).queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("Listens for another word")).not.toBeInTheDocument();
   });
 
   it("refuses a model larger than the server takes before sending it", async () => {

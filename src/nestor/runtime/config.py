@@ -27,6 +27,7 @@ from nestor.modules.household import Account, Location, Person
 from nestor.modules.identity import VoiceSettings
 from nestor.modules.initiative import QuietHours
 from nestor.modules.memory.recall import RecallSettings, Strategy
+from nestor.modules.satellites.types import MAX_WAKE_WORD
 
 _MODEL_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _VARIABLE = re.compile(r"\$\{(?:(?P<secret>secret):)?(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)\}")
@@ -99,7 +100,8 @@ class Section(BaseModel):
 
 
 class PersonaConfig(Section):
-    name: str
+    # by default the household's wake word too: a word of 1 to 64 characters
+    name: str = Field(min_length=1, max_length=MAX_WAKE_WORD, pattern=r"\S")
     character: str
     locale: str = "en"  # BCP 47: the household's language, for every fixed phrase and the admin default
     language: str = "English"  # how the model's instructions name the language it must write in

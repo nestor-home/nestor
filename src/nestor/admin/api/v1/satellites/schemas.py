@@ -96,12 +96,12 @@ class WakeOut(BaseModel):
 
     engine: WakeEngine
     word: str  # the word it said it listens for
-    current: bool  # that word is the household's as it is now: it applied the last change
+    same_word: bool  # the device listens for the household's word, whatever its case and spacing
     error: str | None  # why it could not use the model, in English, as the device said
 
     @classmethod
     def of(cls, report: WakeWordReport, word: str) -> "WakeOut":
-        return cls(engine=report.engine, word=report.word, current=same_word(report.word, word), error=report.error)
+        return cls(engine=report.engine, word=report.word, same_word=same_word(report.word, word), error=report.error)
 
 
 class PendingOut(BaseModel):

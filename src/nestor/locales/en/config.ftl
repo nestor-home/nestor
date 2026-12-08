@@ -52,6 +52,7 @@ config-field-style = Writing style
 config-field-timeout_s = Timeout (seconds)
 config-field-data_dir = Data folder
 config-core-data_dir-help = Database, vault and configuration history.
+config-persona-name-help = The assistant's name, and the wake word until one is set: 1 to 64 characters.
 config-persona-character = Personality
 config-persona-character-help = Who the assistant is and how it speaks.
 config-persona-locale = Language

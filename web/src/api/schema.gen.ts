@@ -4413,8 +4413,8 @@ export interface components {
             engine: components["schemas"]["WakeEngine"];
             /** Word */
             word: string;
-            /** Current */
-            current: boolean;
+            /** Same Word */
+            same_word: boolean;
             /** Error */
             error: string | null;
         };

@@ -74,11 +74,11 @@ async def test_each_satellite_says_how_it_listens_for_the_household_word(tmp_pat
         with pairing.online(SPEAKER.device.id, RecordingDevice(), SPEAKER):
             await pairing.reported(SPEAKER.device.id, report)
         said = (await api.get(f"/api/v1/satellites/{SPEAKER.device.id}")).json()["wake"]
-        assert said == {"engine": "keywords", "word": "richie", "current": True, "error": "no engine for livekit-v2"}
+        assert said == {"engine": "keywords", "word": "richie", "same_word": True, "error": "no engine for livekit-v2"}
 
         await api.put("/api/v1/wake-word", {"word": "Jeeves", "sensitivity": "balanced"})
         (behind,) = (await api.get("/api/v1/satellites")).json()["paired"]
-        assert behind["wake"]["current"] is False, "it has not applied the new word yet"
+        assert behind["wake"]["same_word"] is False, "it still listens for the old word"
 
 
 async def test_a_member_may_neither_read_nor_change_the_wake_word(tmp_path: Path) -> None:

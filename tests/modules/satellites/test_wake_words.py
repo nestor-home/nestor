@@ -1,11 +1,14 @@
 """The household's wake word: one word with its variants and sensitivity, and the model trained for it."""
 
+import asyncio
 import hashlib
+from pathlib import Path
 
 import pytest
 
+from nestor.adapters.storage.file import FileBlobStore
 from nestor.core import ContractError, PersonId
-from nestor.modules.journal import Journal
+from nestor.modules.journal import BlobStore, Journal
 from nestor.modules.satellites import (
     WakeModelAdded,
     WakeModelRemoved,
@@ -23,9 +26,9 @@ MATHIS = PersonId("mathis")
 LOW, BALANCED, HIGH = WakeSensitivity.LOW, WakeSensitivity.BALANCED, WakeSensitivity.HIGH
 
 
-async def started(log: MemoryEventLog, blobs: MemoryBlobStore) -> WakeWords:
-    """The household's word as a restarted Nestor rebuilds it from the journal."""
-    words = WakeWords(Journal(log), blobs, default="Richie")
+async def started(log: MemoryEventLog, blobs: BlobStore, *, name: str = "Richie") -> WakeWords:
+    """The household's word as a restarted Nestor named `name` rebuilds it from the journal."""
+    words = WakeWords(Journal(log), blobs, default=name)
     await words.start()
     return words
 
@@ -116,6 +119,42 @@ async def test_changing_the_word_drops_the_model_trained_for_the_old_one_but_var
     assert (await started(log, blobs)).current == WakeWord(word="Jeeves", sensitivity=HIGH)
     journaled = [type(e) for e in await Journal(log).history(WakeWordSet, WakeModelAdded, WakeModelRemoved)]
     assert journaled[-2:] == [WakeWordSet, WakeModelRemoved], "whoever follows reads the new word with no model"
+
+
+async def test_renaming_the_assistant_drops_the_model_trained_for_its_old_name_unless_a_person_set_the_word() -> None:
+    log, blobs = MemoryEventLog(), MemoryBlobStore()
+    await (await started(log, blobs)).add_model(MODEL, "openwakeword")
+    digest = hashlib.sha256(MODEL).hexdigest()
+
+    renamed = await started(log, blobs, name="Jeeves")  # the configuration renamed it, then Nestor restarted
+
+    assert renamed.current == WakeWord(word="Jeeves")
+    assert digest not in blobs.blobs
+    assert (await started(log, blobs, name="Jeeves")).current == WakeWord(word="Jeeves")
+    assert [type(e) for e in await Journal(log).history(WakeModelAdded, WakeModelRemoved)] == [
+        WakeModelAdded,
+        WakeModelRemoved,
+    ], "dropped once, journaled for whoever follows"
+
+    log, blobs = MemoryEventLog(), MemoryBlobStore()
+    words = await started(log, blobs)
+    await words.set_word("Hé Richie", [], BALANCED)
+    await words.add_model(MODEL, "openwakeword")
+    assert (await started(log, blobs, name="Jeeves")).current.model is not None, "the word a person set stays"
+
+
+async def test_a_removal_racing_an_upload_of_the_same_model_never_leaves_a_model_without_its_file(
+    tmp_path: Path,
+) -> None:
+    log, models = MemoryEventLog(), FileBlobStore(tmp_path)  # a real store: writing and deleting take turns
+    words = await started(log, models)
+    await words.add_model(MODEL, "openwakeword")
+
+    await asyncio.gather(words.add_model(MODEL, "openwakeword"), words.remove_model())
+
+    restarted = await started(log, models)
+    model = restarted.current.model
+    assert model is None or await restarted.model_file(model.sha256) == MODEL
 
 
 async def test_removing_the_model_brings_back_keywords() -> None:

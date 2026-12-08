@@ -79,7 +79,7 @@ export function WakeWordSection() {
 /** How a device says it listens for the household's word, on its card: its engine, and why it could not use the model. */
 export function WakeState({ wake }: { wake: SatelliteWake }) {
   const t = useT();
-  if (!wake.current) return <Status tone="pending">{t("wake-engine-waiting")}</Status>;
+  if (!wake.same_word) return <Status tone="pending">{t("wake-device-other-word")}</Status>;
   const { tone, label } = ENGINE[wake.engine];
   return (
     <>
