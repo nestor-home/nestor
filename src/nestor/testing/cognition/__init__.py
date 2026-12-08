@@ -7,6 +7,7 @@ from nestor.testing.cognition.delegation import (
     RemoteRun,
     ScriptedExecutor,
     ScriptedRemoteExecutor,
+    turn_ended,
 )
 from nestor.testing.cognition.embedding import ConceptEmbedder, EmbeddingModelContract, VectorIndexContract
 from nestor.testing.cognition.images import ImageModelContract, ScriptedImages
@@ -26,4 +27,5 @@ __all__ = [
     "ScriptedModel",
     "ScriptedRemoteExecutor",
     "VectorIndexContract",
+    "turn_ended",
 ]

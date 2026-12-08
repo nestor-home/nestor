@@ -32,7 +32,7 @@ from nestor.modules.memory import Place
 from nestor.runtime import Nestor
 from nestor.runtime.config import parse_config
 from nestor.runtime.plugins import Family, Plugin
-from nestor.testing.cognition import FakeRemote, ScriptedRemoteExecutor
+from nestor.testing.cognition import FakeRemote, ScriptedRemoteExecutor, turn_ended
 from nestor.testing.system import DOUBLE
 
 from ..adapters.served import Served, eventually
@@ -188,7 +188,7 @@ async def test_an_executor_works_on_its_task_through_nestor_s_tools(world: World
             assert again.status_code == 404, "an upload link works once"
 
     world.finish(task_id)
-    outcome = await world.nestor.tasks.wait(task_id)
+    outcome = await turn_ended(world.nestor.tasks.journal, task_id)
     [ended] = [e for e in await world.nestor.journal.history(TurnEnded) if e.task_id == task_id]
     assert outcome.status.value == "completed" and len(ended.files) == 1
     assert ended.files[0].name == "devis-corrige.pdf", "by the name the executor gave it"
@@ -224,7 +224,7 @@ async def test_another_executor_s_task_an_ended_task_or_a_guess_all_read_the_sam
         [file] = (await call(nestor, "task_brief", task=given.task))["files"]
         link = (await call(nestor, "read_file", task=given.task, file=file["file"]))["url"]
     world.finish(codex_task)
-    await world.nestor.tasks.wait(codex_task)
+    await turn_ended(world.nestor.tasks.journal, codex_task)
     async with httpx.AsyncClient() as http:
         assert (await http.get(world.reached(link))).status_code == 404, "a link ends with its task"
         forged = link[:-3] + ("abc" if not link.endswith("abc") else "xyz")
@@ -289,7 +289,7 @@ async def test_it_answers_at_the_admin_s_public_address_not_only_on_this_machine
 async def test_a_turn_given_in_another_conversation_is_briefed_from_that_one(world: World) -> None:
     task_id, _ = await delegated(world, "Corrige le devis")
     world.finish(task_id)
-    await world.nestor.tasks.wait(task_id)
+    await turn_ended(world.nestor.tasks.journal, task_id)
     elsewhere = Address("memory", "kitchen")
     turn = await world.nestor.agent.conversations.turn(elsewhere, Medium.WRITTEN)
     await turn.said("Ajoute la remise de 5 % au devis", Medium.WRITTEN, Speaker.account(MATHIS))
@@ -314,7 +314,7 @@ async def test_a_link_ends_with_its_turn_even_while_the_task_goes_on(world: Worl
         download = (await call(nestor, "read_file", task=given.task, file=file["file"]))["url"]
         upload = await call(nestor, "attach_file", task=given.task, name="tard.pdf", media_type="application/pdf")
     world.finish(task_id)
-    await world.nestor.tasks.wait(task_id)
+    await turn_ended(world.nestor.tasks.journal, task_id)
     await world.nestor.tasks.direct(task_id, "Ajoute la remise de 5 %", by=MATHIS)
     await eventually(lambda: world.nestor.tasks.tasks[task_id].turn.ref is not None)
     async with httpx.AsyncClient() as http:

@@ -36,7 +36,7 @@ from nestor.modules.initiative import Courier, Delivered, DeliveryFailed, Delive
 from nestor.modules.initiative.returns import REMINDERS, TICK_S
 from nestor.modules.journal import Journal
 from nestor.testing.channels import InMemoryChannel
-from nestor.testing.cognition import FakeRemote, ScriptedExecutor, ScriptedModel, ScriptedRemoteExecutor
+from nestor.testing.cognition import FakeRemote, ScriptedExecutor, ScriptedModel, ScriptedRemoteExecutor, turn_ended
 from nestor.testing.cognition.images import PNG
 from nestor.testing.i18n import EchoLocalizer
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
@@ -151,7 +151,7 @@ class Home:
                 executor=executor,
                 asked=by_mathis,
             )
-            await tasks.wait(task.id)
+            await turn_ended(tasks.journal, task.id)
         return task.id
 
 
@@ -219,7 +219,7 @@ async def test_a_turn_given_from_the_admin_is_written_to_whoever_gave_it() -> No
     home.telegram.sent.clear()
     async with TaskManager(home.journal, home.executors, blobs=home.blobs) as tasks:
         await tasks.direct(task_id, "Et les tests ?", by=MATHIS.id)  # from the admin: no conversation
-        await tasks.wait(task_id)
+        await turn_ended(tasks.journal, task_id)
     async with home.returns():
         pass
     assert home.telegram.sent == [(TELEGRAM, "Ton analyse est finie : tout est vert.")]
@@ -282,7 +282,7 @@ async def test_each_turn_of_a_task_is_delivered_once() -> None:
         await delivered(home.journal)
         assert home.tasks is not None
         await home.tasks.direct(task_id, "Et les tests ?", by=MATHIS.id, origin=VOICE)
-        await home.tasks.wait(task_id)
+        await turn_ended(home.tasks.journal, task_id)
         await delivered(home.journal, 2)
     async with home.returns():  # a restart
         pass
@@ -360,7 +360,7 @@ async def test_nothing_to_tell_about_one_turn_says_nothing_of_the_next() -> None
         pass
     async with TaskManager(home.journal, home.executors, blobs=home.blobs) as tasks:  # it ends while nobody listens
         await tasks.direct(task_id, "Et les tests ?", by=None)
-        await tasks.wait(task_id)
+        await turn_ended(tasks.journal, task_id)
     async with home.returns():
         pass
     assert len(home.telegram.sent) + len(home.voice.sent) == 1, "the next turn came back with news: it is told"
@@ -618,7 +618,7 @@ async def test_a_turn_given_in_another_conversation_comes_back_there() -> None:
         assert home.tasks is not None
         await home.agent.conversations.turn(TELEGRAM, Medium.WRITTEN)
         await home.tasks.direct(task_id, "Et les tests ?", by=MATHIS.id, origin=TELEGRAM)
-        await home.tasks.wait(task_id)
+        await turn_ended(home.tasks.journal, task_id)
         await delivered(home.journal, 2)
     assert [d.address for d in await home.journal.history(TurnDelivered)] == [VOICE, TELEGRAM]
 
@@ -638,11 +638,11 @@ async def test_a_question_is_recalled_where_it_was_asked() -> None:
         task = await home.tasks.start_task(
             "Analyse", title="Analyse", origin=VOICE, owner=MATHIS.id, executor="always-asks"
         )
-        await home.tasks.wait(task.id)
+        await turn_ended(home.tasks.journal, task.id)
         await delivered(home.journal)
         await home.agent.conversations.turn(TELEGRAM, Medium.WRITTEN)
         await home.tasks.direct(task.id, "Analyse plutôt main", by=MATHIS.id, origin=TELEGRAM)
-        await home.tasks.wait(task.id)
+        await turn_ended(home.tasks.journal, task.id)
         await delivered(home.journal, 2)
         await home.agent.conversations.turn(VOICE, Medium.SPOKEN)  # the spoken one goes on too
         ended = task.turn.ended_at

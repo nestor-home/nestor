@@ -478,14 +478,6 @@ class TaskManager(Component):
         await self.journal.publish(delivered)
         self._replay(delivered)
 
-    async def wait(self, task_id: str) -> Outcome:
-        """The outcome of the task's latest turn, once it ended."""
-        turn = self._task(task_id).turn
-        if turn.job is not None:
-            with contextlib.suppress(asyncio.CancelledError):
-                await asyncio.shield(turn.job)
-        return turn.outcome or Outcome.failed("the turn ended without an outcome")
-
     def working(self) -> list[Task]:
         return [t for t in self.tasks.values() if t.state is TaskState.WORKING]
 
