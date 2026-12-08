@@ -15,7 +15,7 @@ const LiveContext = createContext<Live | null>(null);
 const STALE: Partial<Record<Kind, readonly (readonly unknown[])[]>> = {
   task: [keys.tasks],
   alert: [keys.alerts],
-  memory: [["memories"]],
+  memory: [keys.allMemories],
   connection: [keys.connections],
   // its list, each satellite and the devices one may watch: a connection, an update reported, who may use it
   satellite: [keys.satellites, keys.home, keys.mediaDevices],

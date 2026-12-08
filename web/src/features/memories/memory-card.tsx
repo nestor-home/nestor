@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, BookMarked, FolderInput, Pencil, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { api, type Memory, memoriesQuery, type Place, peopleQuery } from "@/api";
+import { api, keys, type Memory, memoriesQuery, type Place, peopleQuery } from "@/api";
 import { Ago } from "@/components/ago";
 import { Choice, type ChoiceOption } from "@/components/choice";
 import { Confirm } from "@/components/confirm";
@@ -63,7 +63,7 @@ export function MemoryPanel({ memory, editable, onDone }: { memory: Memory; edit
   const forget = useMutation({
     mutationFn: () => api.forgetMemory(memory.id),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["memories"] });
+      await queryClient.invalidateQueries({ queryKey: keys.allMemories });
       notify(t("mem-forgotten"));
       onDone();
     },
@@ -162,7 +162,7 @@ function CorrectForm({ memory, onDone }: { memory: Memory; onDone: () => void })
   const correct = useMutation({
     mutationFn: () => api.correctMemory(memory.id, text.trim()),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["memories"] });
+      await queryClient.invalidateQueries({ queryKey: keys.allMemories });
       notify(t("mem-corrected"));
       onDone();
     },
@@ -253,7 +253,7 @@ function MoveForm({ memory, onDone }: { memory: Memory; onDone: () => void }) {
   const move = useMutation({
     mutationFn: () => api.moveMemory(memory.id, target),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["memories"] });
+      await queryClient.invalidateQueries({ queryKey: keys.allMemories });
       notify(t("mem-moved"));
       onDone();
     },

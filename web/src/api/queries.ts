@@ -12,6 +12,7 @@ export const keys = {
   accounts: ["accounts"] as const,
   account: (id: Id) => ["accounts", id] as const,
   invitations: ["invitations"] as const,
+  invitation: (token: string) => ["invitation", token] as const,
   journal: (filters: JournalFilters) => ["journal", filters] as const,
   journalFacets: (filters: JournalFilters) => ["journal", "facets", filters] as const,
   journalEvent: (position: number) => ["journal", "event", position] as const,
@@ -42,6 +43,7 @@ export const keys = {
   configHistory: ["config", "history"] as const,
   configVersion: (id: Id) => ["config", "history", id] as const,
   secrets: ["config", "secrets"] as const,
+  allMemories: ["memories"] as const,
   memories: (query: MemoryQuery) => ["memories", query] as const,
   retired: ["memories", "retired"] as const,
   chats: ["chats"] as const,
@@ -69,6 +71,8 @@ export const voiceQuery = (id: Id) =>
 export const accountsQuery = queryOptions({ queryKey: keys.accounts, queryFn: api.accounts });
 export const accountQuery = (id: Id) => queryOptions({ queryKey: keys.account(id), queryFn: () => api.account(id) });
 export const invitationsQuery = queryOptions({ queryKey: keys.invitations, queryFn: api.invitations });
+export const invitationQuery = (token: string) =>
+  queryOptions({ queryKey: keys.invitation(token), queryFn: () => api.invitation(token), retry: false });
 
 export const journalQuery = (filters: JournalFilters) =>
   infiniteQueryOptions({

@@ -1,7 +1,7 @@
 import { Localized } from "@fluent/react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { api } from "@/api";
+import { invitationQuery } from "@/api";
 import { Failure, Loading } from "@/components/states";
 import { buttonVariants } from "@/components/ui/button";
 import { AuthLayout, partOfDay } from "@/features/auth/auth-layout";
@@ -15,7 +15,7 @@ function Invitation() {
   const { token } = Route.useParams();
   const navigate = useNavigate();
   const t = useT();
-  const invitation = useQuery({ queryKey: ["invitation", token], queryFn: () => api.invitation(token), retry: false });
+  const invitation = useQuery(invitationQuery(token));
 
   if (invitation.isPending) {
     return (
