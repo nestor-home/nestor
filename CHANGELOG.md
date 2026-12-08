@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.19.1](https://github.com/nestor-home/nestor/compare/v0.19.0...v0.19.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** the voice extra pins the aiortc that handshakes with cryptography 51 ([#304](https://github.com/nestor-home/nestor/issues/304)) ([dc7b29e](https://github.com/nestor-home/nestor/commit/dc7b29e975e269628fcbce65234c4bb3fabb2713))
+* **deps:** update dependency @fontsource/ibm-plex-mono to v5.3.1 ([#301](https://github.com/nestor-home/nestor/issues/301)) ([03ddf88](https://github.com/nestor-home/nestor/commit/03ddf88efc2a9ccfce87722db3ba81ddd8a6d68d))
+* **deps:** update dependency @lobehub/icons-static-svg to v1.107.0 ([#274](https://github.com/nestor-home/nestor/issues/274)) ([ec2269f](https://github.com/nestor-home/nestor/commit/ec2269f53f5a6b7db3a8ec8644e9f520433a6487))
+* **deps:** update dependency @tanstack/react-query to v5.108.5 ([#299](https://github.com/nestor-home/nestor/issues/299)) ([89b57e9](https://github.com/nestor-home/nestor/commit/89b57e92924d445426a8b3665839021b27497be2))
+* **deps:** update dependency @tanstack/react-query to v5.108.6 ([#302](https://github.com/nestor-home/nestor/issues/302)) ([b24cd54](https://github.com/nestor-home/nestor/commit/b24cd5433e0174de108b9ed6ffb1b19e56661819))
+* **deps:** update dependency aiortc to v1.17.1 ([#282](https://github.com/nestor-home/nestor/issues/282)) ([47369cb](https://github.com/nestor-home/nestor/commit/47369cb11cf1a17ab98c71c99b109ef341f7b60a))
+* **deps:** update dependency aiortc to v1.17.2 ([#283](https://github.com/nestor-home/nestor/issues/283)) ([efe1b99](https://github.com/nestor-home/nestor/commit/efe1b99397d8a333eb98f3b3b76dfad449fef590))
+* **deps:** update dependency lucide-react to v1.84.0 ([#270](https://github.com/nestor-home/nestor/issues/270)) ([fdabc68](https://github.com/nestor-home/nestor/commit/fdabc68b7a9b555bd3b9bb6e34c34ec888af2b03))
+* **deps:** update dependency lucide-react to v1.85.0 ([#280](https://github.com/nestor-home/nestor/issues/280)) ([51dd2a3](https://github.com/nestor-home/nestor/commit/51dd2a3e4b9cfd8470c16080c83ceca2d3dee2ef))
+* **deps:** update dependency lucide-react to v1.86.0 ([#290](https://github.com/nestor-home/nestor/issues/290)) ([9c3359f](https://github.com/nestor-home/nestor/commit/9c3359ffc6c83665b279961fbf9f2ddaab8a0333))
+* **deps:** update dependency lucide-react to v1.87.0 ([#291](https://github.com/nestor-home/nestor/issues/291)) ([5c5f974](https://github.com/nestor-home/nestor/commit/5c5f974460ecf7f8636bdf876f4061a32ac67422))
+* **deps:** update dependency lucide-react to v1.88.0 ([#298](https://github.com/nestor-home/nestor/issues/298)) ([1ea587d](https://github.com/nestor-home/nestor/commit/1ea587dccf8e2aee33cf38373b7b2f8b6d8195ce))
+* **deps:** update dependency simple-icons to v16.40.0 ([#307](https://github.com/nestor-home/nestor/issues/307)) ([18e9f21](https://github.com/nestor-home/nestor/commit/18e9f214b00fb97c670ac83758cebe39409fffe2))
+* **deps:** update dependency tailwind-merge to v3.7.2 ([#278](https://github.com/nestor-home/nestor/issues/278)) ([f4fdd4e](https://github.com/nestor-home/nestor/commit/f4fdd4e825d3b26fe18d0ab328ff8a025c18b12b))
+* **deps:** update dependency tailwind-merge to v3.7.3 ([#284](https://github.com/nestor-home/nestor/issues/284)) ([742a044](https://github.com/nestor-home/nestor/commit/742a044cce73eab372b4e97ec8dda9b40651e276))
+* **deps:** update fontsource monorepo ([#306](https://github.com/nestor-home/nestor/issues/306)) ([95d22ab](https://github.com/nestor-home/nestor/commit/95d22ab72ea9d918ccc92d204290345dc85ac0e8))
+* **deps:** update tanstack-router monorepo ([#300](https://github.com/nestor-home/nestor/issues/300)) ([c12c7b5](https://github.com/nestor-home/nestor/commit/c12c7b5e39519d343ead819ed7da3c460503c9b8))
+
 ## [0.19.0](https://github.com/nestor-home/nestor/compare/v0.18.0...v0.19.0) (2026-11-30)
 
 
