@@ -418,7 +418,7 @@ async def test_a_channel_that_ends_when_closed_is_not_served_again(tmp_path: Pat
     nestor = Nestor(config(tmp_path, []), fakes.registry(), backoff=FAST)
     async with nestor:
         serving = asyncio.create_task(nestor.serve())
-        fakes.channels[0]._inbox.put_nowait(None)
+        await fakes.channels[0].close()
         await asyncio.wait_for(serving, 1)
 
 
