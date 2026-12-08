@@ -1,15 +1,15 @@
-"""Where and how to deliver an unprompted message: a pure decision, explained in words.
+"""Where and how to deliver a message from Nestor: a pure decision, explained in words.
 
-Spoken only when the home is sure, written otherwise:
+An answer to a conversation still going on goes back there, as it was asked: aloud to what was said aloud, in
+writing to what was written, whatever the hour or do not disturb (someone is talking with Nestor there). Unless they
+asked for it in writing. Anything else is unprompted, spoken only when the home is sure, written otherwise:
 - the person wants it in writing, or is away → message where they read;
 - they are in a room with a satellite → said there; when the home only knows that they are home, by the
   household's main satellite; then a message if nobody reacts;
 - they are in a room without a satellite → message;
 - quiet hours → nothing spoken, ever; the message still goes in writing (the phone decides how to ring);
 - do not disturb in a room → as if it had no satellite: another satellite where the person is, else a message;
-  a spoken conversation going on there still hears what comes back to it;
-- no presence information → message; said only back into a spoken conversation still going on, or when
-  there is nowhere to write (someone without a phone).
+- no presence information → message; said aloud only when there is nowhere to write (someone without a phone).
 
 A question said aloud may be answered there without the wake word (`listen`) only where the person is known to be:
 the room presence places them in, or the spoken conversation still going on. Elsewhere they answer by waking the
@@ -79,13 +79,12 @@ class DeliveryPolicy:
         origin_open: bool = False,
         silenced: Callable[[str], bool] = lambda _room: False,
     ) -> Plan:
-        """`origin_open`: the conversation it came from is spoken and still going on; `silenced`: whether a room is
-        under do not disturb."""
+        """`origin_open`: the conversation it came from is still going on; `silenced`: whether a room is under do not
+        disturb."""
         channels = tuple(channels)
         spoken_ids = {c.channel_id for c in channels if c.spoken}
         heard = {room: Address(c.channel_id, room) for c in channels if c.channel_id in spoken_ids for room in c.rooms}
-        talking = origin.conversation if origin_open and origin else None  # someone woke it: its answers are no news
-        quieted = {room for room in heard if silenced(room) and room != talking}
+        quieted = {room for room in heard if silenced(room)}
         satellites = {room: address for room, address in heard.items() if room not in quieted}
         reach = person.reach if person else None
         fallback = reach or origin
@@ -93,17 +92,17 @@ class DeliveryPolicy:
 
         if written:
             return Plan(spoken=None, written=fallback, reason=Message.of("delivery-asked-in-writing"))
+        if origin_open and origin is not None:  # an answer, not news: back where they talk, as they talk
+            reason = Message.of("delivery-back-in-conversation")
+            if origin.channel in spoken_ids:
+                return Plan(spoken=origin, written=reach, reason=reason, listen=True)
+            return Plan(spoken=None, written=origin, reason=reason)
         if self.quiet_hours and self.quiet_hours.contains(local):
             return Plan(spoken=None, written=reach, reason=Message.of("delivery-quiet-hours"))
         if person is None or presence is None:
             back = origin if origin and origin.channel in spoken_ids and origin.conversation not in quieted else None
-            if back is not None and (origin_open or reach is None):
-                return Plan(
-                    spoken=back,
-                    written=reach,
-                    reason=Message.of("delivery-back-in-conversation"),
-                    listen=origin_open,
-                )
+            if back is not None and reach is None:  # nowhere to write: said where it came from
+                return Plan(spoken=back, written=None, reason=Message.of("delivery-back-in-conversation"))
             return Plan(spoken=None, written=reach or origin, reason=Message.of("delivery-no-presence"))
         if presence.of(person.id).home is False:
             return Plan(spoken=None, written=fallback, reason=Message.of("delivery-away", person=person.name))
