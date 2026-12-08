@@ -52,12 +52,6 @@
   --series-5: light-dark(#93518a, #b465ac);
   --series-6: light-dark(#5f7f2e, #76983c);
 
-  /* fixed, whatever the scheme: the daylight paper and ink that stay so inside the dark rail and the night sky,
-     and the rail's night */
-  --day-paper: #f5f0e6;
-  --day-ink: #1d1913;
-  --night: #100e0b;
-
   /* type */
   --font-display: "Fraunces Variable", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --font-ui: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;

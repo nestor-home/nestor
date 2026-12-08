@@ -93,10 +93,6 @@
   --color-brick: var(--brick);
   --color-brick-soft: var(--brick-soft);
 
-  --color-day-paper: var(--day-paper);
-  --color-day-ink: var(--day-ink);
-  --color-night: var(--night);
-
   --color-kind-task: var(--kind-task);
   --color-kind-alert: var(--kind-alert);
 
