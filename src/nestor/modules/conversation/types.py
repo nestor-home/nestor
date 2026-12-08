@@ -6,9 +6,8 @@ from enum import StrEnum
 from nestor.modules.channels import Attachment, AttachmentKind
 from nestor.modules.journal import BlobRef, FileRef
 
-NOTIFICATION_CHARS = (
-    8000  # of what a notification brings into a conversation: a task's long result keeps its beginning and end
-)
+# of what a notification brings into a conversation: a task's long result keeps its beginning and end
+NOTIFICATION_CHARS = 8000
 
 
 class FallbackReason(StrEnum):
