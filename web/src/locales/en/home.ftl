@@ -46,7 +46,6 @@ home-room-someone = someone is there
 home-at-home = At home
 home-away = Out
 home-now = Right now
-home-task-starting = starting
 home-talking = Talking with { $people }
 home-talking-someone = Conversation under way
 home-nothing-now = Nothing right now.
