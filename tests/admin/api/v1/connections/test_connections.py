@@ -187,9 +187,7 @@ async def test_a_broken_connection_is_reconnected_with_its_settings_and_kept_unt
         connections = admin.nestor.connections
         assert connections
         await connections.configure(old_id, disabled_tools=["mailbox_send"])
-        await connections._mark(
-            connections.connections[old_id], Status.NEEDS_REAUTH, Message.of("connection-refresh-refused")
-        )
+        await connections.revoked(connections.connections[old_id])
 
         refused = query(await begin(api, person="mathis", replaces=old_id))["state"]
         await admin.come_back(state=refused, error="access_denied")
@@ -444,7 +442,7 @@ async def test_a_server_reconnected_keeps_what_was_typed_for_it_and_nothing_for_
         async def reconnect(values: dict[str, str]) -> dict:
             nonlocal current
             broken = connections.connections[current]
-            await connections._mark(broken, Status.NEEDS_REAUTH, Message.of("connection-refresh-refused"))
+            await connections.revoked(broken)
             current = (await found(api, replaces=current, values=values))["connection"]["id"]
             return dict(admin.servers.discovered[-1][0])
 
