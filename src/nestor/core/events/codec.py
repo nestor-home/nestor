@@ -9,6 +9,7 @@ plain data so that the event log remains readable without the code that wrote it
 
 import dataclasses
 import enum
+import functools
 import types
 import typing
 from collections.abc import Mapping
@@ -18,6 +19,12 @@ from typing import Any, get_args, get_origin, get_type_hints
 from nestor.core.exceptions import ContractError
 
 type JSON = bool | int | float | str | list[JSON] | dict[str, JSON] | None
+
+
+@functools.cache
+def hints(cls: type) -> dict[str, Any]:
+    """The resolved field types of a class, read once: every record of the journal is decoded through them."""
+    return get_type_hints(cls)
 
 
 def encode(value: object) -> JSON:
@@ -62,8 +69,8 @@ def decode(value: JSON, hint: Any) -> Any:
         if hint is time and isinstance(value, str):
             return time.fromisoformat(value)
         if dataclasses.is_dataclass(hint) and isinstance(value, dict):
-            hints = get_type_hints(hint)
-            return hint(**{k: decode(v, hints[k]) for k, v in value.items()})
+            fields = hints(hint)
+            return hint(**{k: decode(v, fields[k]) for k, v in value.items()})
         if hint is float and isinstance(value, int | float):
             return float(value)
         if hint in (str, int, bool) and isinstance(value, hint):
