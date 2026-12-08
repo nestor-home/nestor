@@ -460,17 +460,18 @@ async def test_a_call_reconnects_once_the_server_is_back(served_home: Served) ->
         assert provider.tools()
 
 
-async def test_the_tools_come_back_on_their_own_once_the_server_is_back(caplog: LogCapture) -> None:
+async def test_the_tools_come_back_on_their_own_once_the_server_is_back_while_nobody_asks(caplog: LogCapture) -> None:
+    """A home that restarts at night has its tools back for the first request of the morning."""
     caplog.set_level(logging.INFO)
     served = Served(lambda: bearer(home_server().streamable_http_app(), TOKEN))
     served.port = free_port()
     provider = provider_for(served, retry_after_s=0.05)
     await provider.start()
     try:
-        assert provider.tools() == ()  # and a reconnection attempt, which fails: nothing listens yet
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(0.2)  # several attempts, which fail: nothing listens yet
         await served.start()
-        await eventually(lambda: bool(provider.tools()))
+        await eventually(lambda: provider.health() is Health.STARTED)  # nobody looked at its tools meanwhile
+        assert provider.tools()
     finally:
         await provider.close()
         await served.stop()
