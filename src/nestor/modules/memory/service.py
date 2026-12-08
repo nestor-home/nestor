@@ -1,4 +1,4 @@
-"""Remembering, recalling, correcting, moving, forgetting and retiring — every change logged before it applies.
+"""Remembering, recalling, correcting, moving, forgetting and retiring, every change logged before it applies.
 Recall is hybrid when an index is plugged in (words and meaning, see `index`), by words only without."""
 
 from collections.abc import Awaitable, Collection
