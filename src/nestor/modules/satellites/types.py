@@ -367,9 +367,8 @@ class Wake(StrEnum):
 
 MAX_WAKE_WORD = 64  # characters of the household's wake word, and of each of its variants
 MAX_VARIANTS = 10  # other spellings of the word that wake a device too
-DEFAULT_SENSITIVITY = 0.5
-FORMAT_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,63}$"  # a wake word model's format, as its uploader names it
-_FORMAT = re.compile(FORMAT_PATTERN)
+# A wake word model's format, as its uploader names it (`livekit-v2`, `openwakeword`…): devices pick their engine by it.
+FORMAT_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,63}$"
 
 
 def same_word(a: str, b: str) -> bool:
@@ -384,12 +383,21 @@ def _tidy(word: str) -> str:
     return tidy
 
 
-def check_model_format(name: str) -> str:
-    """A model's format as its uploader names it (`livekit-v2`, `openwakeword`…): lowercase letters, digits, `.`, `_`
-    and `-`, at most 64 characters. Devices pick their engine by it."""
-    if not _FORMAT.match(name):
-        raise ContractError(f"model format {name!r}: 1 to 64 of a-z, 0-9, '.', '_' and '-', not starting with a sign")
-    return name
+class WakeSensitivity(StrEnum):
+    """How readily devices wake on the household's word, as a person chooses it: fewer false wakes, balanced, or
+    fewer misses. Devices take it as a number from 0 to 1 (`level`)."""
+
+    LOW = "low"
+    BALANCED = "balanced"
+    HIGH = "high"
+
+    @property
+    def level(self) -> float:
+        """What the protocol carries: higher wakes more easily, and by mistake more often."""
+        return _LEVELS[self]
+
+
+_LEVELS = {WakeSensitivity.LOW: 0.3, WakeSensitivity.BALANCED: 0.5, WakeSensitivity.HIGH: 0.7}
 
 
 class WakeEngine(StrEnum):
@@ -408,24 +416,26 @@ class WakeModel:
     sha256: str
     size: int  # bytes
     word: str  # the word it was trained for: it serves no other
-    added_at: datetime | None = None
+    added_at: datetime
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class WakeWord:
     """The household's wake word, one for every device: its variants (other spellings that wake a device too), its
-    sensitivity (0 to 1, higher wakes more easily and by mistake more often), and the model trained for it if any."""
+    sensitivity, and the model trained for it if any."""
 
     word: str
     variants: tuple[str, ...] = ()
-    sensitivity: float = DEFAULT_SENSITIVITY
+    sensitivity: WakeSensitivity = WakeSensitivity.BALANCED
     model: WakeModel | None = None
 
     @classmethod
-    def checked(cls, word: str, variants: Iterable[str] = (), sensitivity: float = DEFAULT_SENSITIVITY) -> "WakeWord":
+    def checked(
+        cls, word: str, variants: Iterable[str] = (), sensitivity: WakeSensitivity = WakeSensitivity.BALANCED
+    ) -> "WakeWord":
         """The word and variants with their spaces tidied; a variant that repeats the word or another variant, whatever
-        its case, is dropped. `ContractError` when a word is empty or longer than 64 characters, when there are more
-        than 10 variants, or when the sensitivity is outside 0 to 1."""
+        its case, is dropped. `ContractError` when a word is empty or longer than 64 characters, or when there are more
+        than 10 variants."""
         word = _tidy(word)
         kept: list[str] = []
         for variant in map(_tidy, variants):
@@ -433,8 +443,6 @@ class WakeWord:
                 kept.append(variant)
         if len(kept) > MAX_VARIANTS:
             raise ContractError(f"a wake word has at most {MAX_VARIANTS} variants")
-        if not 0.0 <= sensitivity <= 1.0:
-            raise ContractError("a wake word's sensitivity is between 0 and 1")
         return cls(word=word, variants=tuple(kept), sensitivity=sensitivity)
 
 
@@ -445,7 +453,6 @@ class WakeWordReport:
     word: str
     engine: WakeEngine
     error: str | None = None  # why it could not use the model, as the device said
-    at: datetime
 
 
 class SleepReason(StrEnum):

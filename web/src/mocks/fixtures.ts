@@ -767,34 +767,13 @@ export function arriving(pairingId: string, room: string | null): MockPending {
 /** No privacy rule: a camera films whenever someone allowed asks, until the household sets one. */
 export const NO_RULE = (): Satellite["access"]["privacy"] => ({ quiet: [], off_when_home: false, home_people: [] });
 
-/**
- * The household's wake word: the assistant's name, with no model yet, so the admin warns about false wakes. Every
- * paired device allowed its microphone, with how it said it listens: the first two spot the word as keywords, the last
- * has not said yet.
- */
-export function wakeWord(paired: readonly Satellite[], assistant: string): WakeWord {
-  const hearing = paired.filter((s) => s.capabilities.some((c) => c.name === "audio.capture"));
-  return {
-    word: assistant,
-    variants: [],
-    sensitivity: 0.5,
-    default_word: assistant,
-    model: null,
-    devices: hearing.map((s, i) => {
-      const said = i < hearing.length - 1;
-      return {
-        device_id: s.id,
-        name: s.name,
-        room: s.room,
-        engine: said ? "keywords" : null,
-        word: said ? assistant : null,
-        current: said,
-        error: null,
-        reported_at: said ? minutes(60 * 3 + i) : null,
-      };
-    }),
-  };
+/** The household's wake word: the assistant's name, with no model yet, so the admin warns about false wakes. */
+export function wakeWord(assistant: string): WakeWord {
+  return { word: assistant, variants: [], sensitivity: "balanced", default_word: assistant, model: null };
 }
+
+/** How a device said it listens for the wake word: as keywords, the household's word as it is. */
+const SPOTS_KEYWORDS = (): Satellite["wake"] => ({ engine: "keywords", word: ASSISTANT, current: true, error: null });
 
 export function satellites(): Satellite[] {
   return [
@@ -822,6 +801,7 @@ export function satellites(): Satellite[] {
       },
       access: { viewers: [ref("lea")], callers: [ref("jules"), ref("lea")], camera: true, privacy: NO_RULE() },
       awaits_answers: true,
+      wake: SPOTS_KEYWORDS(),
     },
     {
       id: "reachy-office",
@@ -843,6 +823,7 @@ export function satellites(): Satellite[] {
       update: null,
       access: { viewers: [], callers: [], camera: false, privacy: NO_RULE() },
       awaits_answers: false,
+      wake: SPOTS_KEYWORDS(),
     },
     {
       id: "pi-bedroom",
@@ -864,6 +845,7 @@ export function satellites(): Satellite[] {
       update: { state: "current", version: null, notes: null },
       access: { viewers: [], callers: [ref("lea")], camera: true, privacy: NO_RULE() },
       awaits_answers: true,
+      wake: null, // it has not said yet
     },
   ];
 }

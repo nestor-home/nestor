@@ -18,6 +18,7 @@ from nestor.modules.satellites.types import (
     UpdateState,
     Wake,
     WakeEngine,
+    WakeSensitivity,
 )
 
 
@@ -175,7 +176,7 @@ class WakeWordSet(Event, event_type="wake_word.set"):
 
     word: str
     variants: tuple[str, ...]
-    sensitivity: float
+    sensitivity: WakeSensitivity
     by: PersonId | None = None
 
 

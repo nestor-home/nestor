@@ -49,6 +49,7 @@ from nestor.modules.satellites.events import (
     SatelliteRevoked,
     SatelliteUpdateReported,
     SatelliteUpdateRequested,
+    SatelliteWakeWord,
 )
 from nestor.modules.satellites.types import (
     IDENTIFY,
@@ -70,6 +71,7 @@ from nestor.modules.satellites.types import (
     StartedAddition,
     UpdateState,
     UpdateStatus,
+    WakeWordReport,
     check_room,
 )
 
@@ -201,12 +203,13 @@ class Pairing(Component):
         self._additions: dict[str, Addition] = {}
         self._online: dict[str, Online] = {}
         self._updates: dict[str, UpdateStatus] = {}  # what each online device last reported about its software
+        self._wakes: dict[str, WakeWordReport] = {}  # how each paired device last said it listens for the wake word
         self._seen: dict[str, datetime] = {}  # when each device last connected or disconnected
 
     async def start(self) -> None:
         """Rebuild the paired satellites (the latest pairing of each device, unless revoked since, with
-        the software it last connected with, when it was last seen and who may watch or call it) and the additions
-        in progress."""
+        the software it last connected with, when it was last seen, who may watch or call it and how it last said it
+        listens for the wake word) and the additions in progress."""
         history = await self.journal.history(
             SatellitePaired,
             SatelliteRevoked,
@@ -214,6 +217,7 @@ class Pairing(Component):
             SatelliteAnswersSet,
             SatelliteConnected,
             SatelliteDisconnected,
+            SatelliteWakeWord,
             SatelliteAdditionStarted,
             SatelliteAdditionCompleted,
             SatelliteAdditionExpired,
@@ -225,6 +229,7 @@ class Pairing(Component):
                     self._satellites[event.device.id] = _satellite(event)
                 case SatelliteRevoked():
                     self._satellites.pop(event.device_id, None)
+                    self._wakes.pop(event.device_id, None)
                 case SatelliteMediaAccessSet() if event.device_id in self._satellites:
                     access = MediaAccess(
                         frozenset(event.viewers), frozenset(event.callers), event.camera, event.privacy
@@ -238,6 +243,9 @@ class Pairing(Component):
                     self._seen[event.device_id] = event.at
                 case SatelliteDisconnected():
                     self._seen[event.device_id] = event.at
+                case SatelliteWakeWord() if event.device_id in self._satellites:
+                    self._wakes[event.device_id] = WakeWordReport(word=event.word, engine=event.engine,
+                                                                  error=event.error)  # fmt: skip
                 case SatelliteAdditionStarted():
                     self._additions[event.addition_id] = _addition(event)
                 case SatelliteAdditionCompleted():
@@ -497,18 +505,41 @@ class Pairing(Component):
                                                             target=status.version, requested_by=by))  # fmt: skip
         return status.version
 
-    async def reported(self, device_id: str, status: UpdateStatus) -> None:
-        """What an online device says about its software (`update.status`): kept while its link is up,
-        journaled when it changes."""
-        if device_id not in self._online or self._updates.get(device_id) == status:
+    async def reported(self, device_id: str, report: UpdateStatus | WakeWordReport) -> None:
+        """What an online device says of itself, journaled when it changes: where its software stands
+        (`update.status`, kept while its link is up), or how it listens for the household's wake word
+        (`observation.wake_word`, kept until it is revoked)."""
+        satellite = self._satellites.get(device_id)
+        if satellite is None or device_id not in self._online:
             return
-        self._updates[device_id] = status
-        await self.journal.publish(SatelliteUpdateReported(source=self.name, device_id=device_id,
-                                                           state=status.state, target=status.version))  # fmt: skip
+        match report:
+            case UpdateStatus() if self._updates.get(device_id) != report:
+                self._updates[device_id] = report
+                await self.journal.publish(
+                    SatelliteUpdateReported(
+                        source=self.name, device_id=device_id, state=report.state, target=report.version
+                    )
+                )
+            case WakeWordReport() if self._wakes.get(device_id) != report:
+                self._wakes[device_id] = report
+                await self.journal.publish(
+                    SatelliteWakeWord(
+                        source=self.name,
+                        device_id=device_id,
+                        room=satellite.room,
+                        word=report.word,
+                        engine=report.engine,
+                        error=report.error,
+                    )
+                )
 
     def update_status(self, device_id: str) -> UpdateStatus | None:
         """What the device reported about its software, while its link is up."""
         return self._updates.get(device_id)
+
+    def wake_report(self, device_id: str) -> WakeWordReport | None:
+        """How the device last said it listens for the household's wake word; `None` before it said."""
+        return self._wakes.get(device_id)
 
     def last_seen(self, device_id: str) -> datetime | None:
         """When the device last connected or disconnected; `None` when never since it was paired."""
@@ -541,6 +572,7 @@ class Pairing(Component):
             raise ContractError(f"no paired satellite {device_id!r}")
         await self.journal.publish(SatelliteRevoked(source=self.name, device_id=device_id, revoked_by=by))
         del self._satellites[device_id]
+        self._wakes.pop(device_id, None)
 
     # Inside.
 

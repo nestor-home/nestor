@@ -17,8 +17,7 @@ class FileBlobStore(BlobStore):
         self.root = Path(root)
 
     async def put(self, data: bytes, media_type: str) -> BlobRef:
-        digest = hashlib.sha256(data).hexdigest()
-        await asyncio.to_thread(self._write, self._path(digest), data)
+        digest = await asyncio.to_thread(self._store, data)  # hashing a large file holds the loop too
         return BlobRef(digest, len(data), media_type)
 
     async def get(self, digest: str) -> bytes:
@@ -35,13 +34,15 @@ class FileBlobStore(BlobStore):
             raise ContractError(f"invalid blob digest {digest!r}")
         return self.root / digest[:2] / digest
 
-    @staticmethod
-    def _write(path: Path, data: bytes) -> None:
+    def _store(self, data: bytes) -> str:
+        digest = hashlib.sha256(data).hexdigest()
+        path = self._path(digest)
         if path.exists():
-            return
+            return digest
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:  # atomic: never a half blob
             tmp.write(data)
             tmp.flush()
             os.fsync(tmp.fileno())
         Path(tmp.name).replace(path)
+        return digest

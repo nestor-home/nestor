@@ -344,14 +344,9 @@ function lifts(quiet: { by: In<"PersonRef"> | null }): boolean {
   return scopes().includes("alerts.manage.own") && !!person && person.id === quiet.by?.id;
 }
 
-/** A wake word or variant as the server keeps it: its spaces tidied. */
-function tidyWord(word: string): string {
-  return word.trim().split(/\s+/).join(" ");
-}
-
-/** Whether two spellings name the same wake word, as the server compares them: case and spacing do not count. */
-function sameWord(a: string, b: string): boolean {
-  return tidyWord(a).toLocaleLowerCase() === tidyWord(b).toLocaleLowerCase();
+/** Calls that manage satellites and the wake word: the session, then the scope. */
+function manages(request: Request): Response | null {
+  return guard(request) ?? (scopes().includes("satellites.manage") ? null : fail(403, "forbidden"));
 }
 
 /** A new journal entry at the next position, as the stream and the list will send it. */
@@ -1348,66 +1343,44 @@ export const handlers = [
   }),
 
   // -- the household's wake word --------------------------------------------------------------
-  http.get(`${API}/wake-word`, ({ request }) => {
-    const refused = guard(request);
-    if (refused) return refused;
-    if (!scopes().includes("satellites.manage")) return fail(403, "forbidden");
-    return json(db.wakeWord);
-  }),
+  http.get(`${API}/wake-word`, ({ request }) => manages(request) ?? json(db.wakeWord)),
   http.put(`${API}/wake-word`, async ({ request }) => {
-    const refused = guard(request);
+    const refused = manages(request);
     if (refused) return refused;
-    if (!scopes().includes("satellites.manage")) return fail(403, "forbidden");
     const body = (await request.json()) as In<"WakeWordIn">;
-    const word = tidyWord(body.word);
-    const variants: string[] = [];
-    for (const v of (body.variants ?? []).map(tidyWord))
-      if (![word, ...variants].some((known) => sameWord(known, v))) variants.push(v);
-    const { model, ...current } = db.wakeWord;
-    if (
-      word === current.word &&
-      variants.join("\n") === current.variants.join("\n") &&
-      body.sensitivity === current.sensitivity
-    )
-      return json(db.wakeWord);
+    const { model } = db.wakeWord;
     db.wakeWord = {
-      ...current,
-      word,
-      variants,
+      ...db.wakeWord,
+      word: body.word,
+      variants: body.variants ?? [],
       sensitivity: body.sensitivity,
-      model: model && sameWord(model.word, word) ? model : null,
-      devices: current.devices.map((d) => ({ ...d, current: d.word !== null && sameWord(d.word, word) })),
+      model: model?.word === body.word ? model : null,
     };
-    journalize({ type: "wake_word.set", title: `Wake word set to “${word}”` });
+    for (const s of db.satellites) if (s.wake) s.wake.current = s.wake.word === body.word;
+    journalize({ type: "wake_word.set", title: `Wake word set to “${body.word}”` });
     save();
     return json(db.wakeWord);
   }),
   http.put(`${API}/wake-word/model`, async ({ request }) => {
-    const refused = guard(request);
+    const refused = manages(request);
     if (refused) return refused;
-    if (!scopes().includes("satellites.manage")) return fail(403, "forbidden");
-    const body = (await request.json()) as In<"WakeModelIn">;
-    if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(body.format)) return fail(422, "invalid_request");
-    const bytes = Uint8Array.from(atob(body.model), (c) => c.charCodeAt(0));
+    const format = new URL(request.url).searchParams.get("format") ?? "";
+    const bytes = new Uint8Array(await request.arrayBuffer());
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
     db.wakeWord.model = {
-      format: body.format,
+      format,
       sha256: Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join(""),
       size: bytes.length,
       word: db.wakeWord.word,
       added_at: new Date().toISOString(),
     };
-    journalize({
-      type: "wake_word.model.added",
-      title: `Wake word model added for “${db.wakeWord.word}” (${body.format})`,
-    });
+    journalize({ type: "wake_word.model.added", title: `Wake word model added for “${db.wakeWord.word}” (${format})` });
     save();
     return json(db.wakeWord);
   }),
   http.delete(`${API}/wake-word/model`, ({ request }) => {
-    const refused = guard(request);
+    const refused = manages(request);
     if (refused) return refused;
-    if (!scopes().includes("satellites.manage")) return fail(403, "forbidden");
     if (!db.wakeWord.model) return fail(404, "wake_model_unknown");
     db.wakeWord.model = null;
     journalize({ type: "wake_word.model.removed", title: "Wake word model removed" });
@@ -2165,6 +2138,7 @@ function pair(
     update: null,
     access: { viewers: [], callers: [], camera: true, privacy: NO_RULE() },
     awaits_answers: true,
+    wake: null, // until it says how it listens
   };
   db.pairing = db.pairing.filter((p) => p.pairing_id !== pending.pairing_id);
   db.satellites = [...db.satellites.filter((s) => s.id !== satellite.id), satellite];

@@ -19,6 +19,7 @@ drivers written in other languages, and `decode` enforces the same constraints.
 
 import dataclasses
 import enum
+import functools
 import json
 import re
 import types
@@ -27,13 +28,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, ClassVar, dataclass_transform, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, ClassVar, Self, dataclass_transform, get_args, get_origin, get_type_hints
 
 from nestor.core import Capability, ContractError, new_id, utc_now
 from nestor.core.events import codec
 from nestor.modules.behavior import Behavior, Expression
 from nestor.modules.satellites.types import (
     AUDIO_CAPTURE,
+    FORMAT_PATTERN,
+    MAX_VARIANTS,
+    MAX_WAKE_WORD,
     PERSON_DETECTION,
     PROTOCOL,
     SPEECH_ACTIVITY,
@@ -97,10 +101,10 @@ type Session = Annotated[str, Size(1, 64)]  # a media session's id, given by the
 type Lasting = Annotated[int, Bounds(1, 3600)]  # the longest a media session may last, in seconds
 SNAPSHOT_MAX = 4_000_000  # characters of a still picture in base64: about 3 MB of JPEG
 type Jpeg = Annotated[str, Size(1, SNAPSHOT_MAX)]  # a JPEG picture, in base64
-type Word = Annotated[str, Size(1, 64)]  # a wake word, or one of its variants
-type Variants = Annotated[tuple[Word, ...], Items(0, 10, unique=True)]  # other spellings that wake the device too
+type Word = Annotated[str, Size(1, MAX_WAKE_WORD)]  # a wake word, or one of its variants
+type Variants = Annotated[tuple[Word, ...], Items(0, MAX_VARIANTS, unique=True)]  # other spellings that wake it too
 type Digest = Annotated[str, Size(64, 64, r"^[0-9a-f]{64}$")]  # a SHA-256, in lowercase hexadecimal
-type Format = Annotated[str, Size(1, 64, r"^[a-z0-9][a-z0-9._-]{0,63}$")]  # a model's format, named by its uploader
+type Format = Annotated[str, Size(1, 64, FORMAT_PATTERN)]  # a model's format, named by its uploader
 type Why = Annotated[str, Size(1, 500)]  # why something failed, in English, for whoever reads the logs
 
 
@@ -115,21 +119,21 @@ class WakeModelFile:
     size: Annotated[int, Bounds(1)]  # bytes
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class WakeSettings:
     """The household's wake word: its variants, its sensitivity (0 to 1, higher wakes more easily), and the model
-    trained for it (`null` when there is none: spot it as keywords)."""
+    trained for it (absent when there is none: spot it as keywords). `welcome.wake` and `intent.wake_word` carry it."""
 
     word: Word
     variants: Variants
     sensitivity: Unit
-    model: WakeModelFile | None
+    model: WakeModelFile | None = None
 
     @classmethod
-    def of(cls, wake: WakeWord) -> "WakeSettings":
+    def of(cls, wake: WakeWord) -> Self:
         model = wake.model
         file = WakeModelFile(format=model.format, sha256=model.sha256, size=model.size) if model else None
-        return cls(word=wake.word, variants=wake.variants, sensitivity=wake.sensitivity, model=file)
+        return cls(word=wake.word, variants=wake.variants, sensitivity=wake.sensitivity.level, model=file)
 
 
 class Direction(StrEnum):
@@ -214,7 +218,7 @@ class WakeWordObservation(Message, message_type="observation.wake_word", directi
 
     word: Word
     engine: WakeEngine
-    error: Why | None
+    error: Why | None = None
 
 
 class TextInput(Message, message_type="input.text", direction=Direction.TO_CORE):
@@ -286,21 +290,10 @@ class UpdateIntent(Message, message_type="intent.update", direction=Direction.TO
     version: Version
 
 
-class WakeWordIntent(Message, message_type="intent.wake_word", direction=Direction.TO_SATELLITE):
+class WakeWordIntent(WakeSettings, Message, message_type="intent.wake_word", direction=Direction.TO_SATELLITE):
     """The household's wake word changed: listen for it as given from now on, and say how (W7).
-    The word and its variants at that sensitivity, with `model` when the device has an engine for its format; the
-    device answers with `observation.wake_word`."""
-
-    word: Word
-    variants: Variants
-    sensitivity: Unit
-    model: WakeModelFile | None
-
-    @classmethod
-    def of(cls, wake: WakeWord) -> "WakeWordIntent":
-        settings = WakeSettings.of(wake)
-        return cls(word=settings.word, variants=settings.variants, sensitivity=settings.sensitivity,
-                   model=settings.model)  # fmt: skip
+    The word and its variants at that sensitivity, with `model` when one was trained for it; the device answers with
+    `observation.wake_word`."""
 
 
 class ListenIntent(Message, message_type="intent.listen", direction=Direction.TO_SATELLITE):
@@ -562,21 +555,16 @@ def _required(field: dataclasses.Field[Any]) -> bool:
     return field.default is dataclasses.MISSING and field.default_factory is dataclasses.MISSING
 
 
-def _nullable(field: dataclasses.Field[Any], hint: Any) -> bool:
-    """A required field typed `X | None` is always sent, `null` when unset; an optional one is absent instead."""
-    return _required(field) and _optional(hint) is not None
+@functools.cache
+def _shape(cls: type) -> tuple[tuple[dataclasses.Field[Any], ...], dict[str, Any]]:
+    """A dataclass's fields and their type hints, read once per class."""
+    return dataclasses.fields(cls), get_type_hints(cls, include_extras=True)  # ty: ignore[invalid-argument-type]
 
 
 def _encode_object(value: object) -> dict[str, Any]:
-    hints = get_type_hints(type(value), include_extras=True)
-    encoded = {}
-    for f in dataclasses.fields(value):  # ty: ignore[invalid-argument-type]
-        item = getattr(value, f.name)
-        if item is not None:
-            encoded[f.name] = _encode(item)
-        elif _nullable(f, hints[f.name]):
-            encoded[f.name] = None
-    return encoded
+    """Its fields, those unset (`None`) absent, never null."""
+    fields, _ = _shape(type(value))
+    return {f.name: _encode(item) for f in fields if (item := getattr(value, f.name)) is not None}
 
 
 def _encode(value: object) -> Any:
@@ -588,34 +576,21 @@ def _encode(value: object) -> Any:
 
 
 def _decode_object(value: object, cls: Any, where: str) -> Any:
-    hints = get_type_hints(cls, include_extras=True)
-    fields = {f.name: f for f in dataclasses.fields(cls)}
-    if not isinstance(value, dict) or set(value) - fields.keys():
+    fields, hints = _shape(cls)
+    names = {f.name for f in fields}
+    if not isinstance(value, dict) or set(value) - names:
         raise ContractError(f"{where}: unexpected payload {value!r}")
-    missing = [n for n, f in fields.items() if n not in value and _required(f)]
+    missing = [f.name for f in fields if f.name not in value and _required(f)]
     if missing:
         raise ContractError(f"{where}: missing {', '.join(missing)}")
-    decoded = {}
-    for name, item in value.items():
-        if item is None:
-            if not _nullable(fields[name], hints[name]):
-                raise ContractError(f"{where}.{name}: null where a value is expected")
-            decoded[name] = None
-        else:
-            decoded[name] = _decode(item, hints[name], f"{where}.{name}")
-    return cls(**decoded)
+    return cls(**{name: _decode(item, hints[name], f"{where}.{name}") for name, item in value.items()})
 
 
 def _object_schema(cls: Any) -> dict[str, Any]:
-    hints = get_type_hints(cls, include_extras=True)
-    fields = dataclasses.fields(cls)
-    properties = {}
-    for f in fields:
-        schema = _schema(hints[f.name])
-        properties[f.name] = {"anyOf": [schema, {"type": "null"}]} if _nullable(f, hints[f.name]) else schema
+    fields, hints = _shape(cls)
     return {
         "type": "object",
-        "properties": properties,
+        "properties": {f.name: _schema(hints[f.name]) for f in fields},
         "required": [f.name for f in fields if _required(f)],
         "additionalProperties": False,
     }
@@ -639,7 +614,7 @@ def _unwrap(hint: Any) -> tuple[Any, Bounds | Size | Items | None]:
 
 
 def _decode(value: object, hint: Any, where: str) -> Any:
-    if (inner := _optional(hint)) is not None:
+    if (inner := _optional(hint)) is not None:  # absent when unset, never null
         return _decode(value, inner, where)
     base, bounds = _unwrap(hint)
     if base is Manifest:
@@ -681,7 +656,7 @@ def _decode_items(value: object, item: Any, bounds: Items | None, where: str) ->
 
 def _schema(hint: Any) -> dict[str, Any]:
     if (inner := _optional(hint)) is not None:
-        return _schema(inner)
+        return _schema(inner)  # optional: absent rather than null
     base, bounds = _unwrap(hint)
     if base is Manifest:
         return {"$ref": "manifest.json"}

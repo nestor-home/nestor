@@ -8,7 +8,7 @@ import pytest
 from nestor.adapters.channels.satellites.conformance import Launch, check_satellite
 from nestor.adapters.i18n import FluentLocalizer, catalogue_dirs
 from nestor.core import Capability
-from nestor.modules.satellites import Device, Manifest, PairingMethod
+from nestor.modules.satellites import Device, Manifest, PairingMethod, WakeEngine
 from nestor.modules.satellites.types import DeclaredCapability
 from nestor.testing.satellites import SOFTWARE, Finding
 
@@ -58,13 +58,9 @@ async def test_a_confirmation_of_intent_listen_may_come_after_the_sound_it_opene
 
 async def test_a_satellite_without_a_wake_word_engine_conforms() -> None:
     """W7: which engines a device has is its own; one that wakes only by hand says `none` and still names the format."""
-    findings = await check_satellite(
-        ReferenceSatellite("", MANIFEST, faults=Faults(spots_keywords=False)), deadline_s=10
-    )
+    driver = ReferenceSatellite("", MANIFEST, wake_engine=WakeEngine.NONE)
+    findings = await check_satellite(driver, deadline_s=10)
     assert findings.passed, findings.failures()
-    assert "names the format in its error and never fetches a model in a format no device reads (W7)" in named(
-        findings.items
-    )
 
 
 async def test_the_reference_satellite_conforms() -> None:
@@ -158,7 +154,11 @@ async def test_a_driver_program_that_exits_is_reported() -> None:
         (Faults(reports_wake_word=False), "says how it listens for the household's wake word once welcomed (W7)"),
         (Faults(follows_wake_word=False), "acknowledges intent.wake_word and listens for the new word (W7)"),
         (
-            Faults(knows_formats=False),
+            Faults(fetches_unreadable=True),
+            "names the format in its error and never fetches a model in a format no device reads (W7)",
+        ),
+        (
+            Faults(names_format=False),
             "names the format in its error and never fetches a model in a format no device reads (W7)",
         ),
         (
@@ -190,13 +190,13 @@ async def test_a_driver_program_that_exits_is_reported() -> None:
         "never sleeps",
         "silent about its wake word",
         "keeps its old wake word",
-        "claims a model it cannot read",
+        "fetches a model it cannot read",
+        "silent about the unread format",
         "never confirms a listening",
     ],
 )
 async def test_a_broken_satellite_is_caught(faults: Faults, failing: str) -> None:
-    driver = ReferenceSatellite("", MANIFEST, faults=faults)
-    findings = await check_satellite(driver, deadline_s=3)
+    findings = await check_satellite(ReferenceSatellite("", MANIFEST, faults=faults), deadline_s=3)
     assert failing in named(findings.failures())
 
 

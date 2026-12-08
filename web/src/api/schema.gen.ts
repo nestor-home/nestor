@@ -922,7 +922,8 @@ export interface paths {
         get?: never;
         /**
          * Upload Wake Model
-         * @description A model trained for the household's word as it is now, in its format; it replaces the previous model.
+         * @description A model trained for the household's word as it is now, in its format, as the request's body (at most 20 MB);
+         *     it replaces the previous model.
          */
         put: operations["uploadWakeModel"];
         post?: never;
@@ -2666,27 +2667,6 @@ export interface components {
             /** Brand */
             brand: string | null;
         };
-        /**
-         * DeviceWakeOut
-         * @description A satellite allowed `audio.capture`, and how it last said it listens for the word.
-         */
-        DeviceWakeOut: {
-            /** Device Id */
-            device_id: string;
-            /** Name */
-            name: string | null;
-            /** Room */
-            room: string;
-            engine: components["schemas"]["WakeEngine"] | null;
-            /** Word */
-            word: string | null;
-            /** Current */
-            current: boolean;
-            /** Error */
-            error: string | null;
-            /** Reported At */
-            reported_at: string | null;
-        };
         /** DiffOut */
         DiffOut: {
             /** Added */
@@ -3942,6 +3922,7 @@ export interface components {
             access: components["schemas"]["MediaAccessOut"];
             /** Awaits Answers */
             awaits_answers: boolean;
+            wake: components["schemas"]["WakeOut"] | null;
         };
         /** SatellitesOut */
         SatellitesOut: {
@@ -4408,16 +4389,6 @@ export interface components {
          * @enum {string}
          */
         WakeEngine: "keywords" | "model" | "none";
-        /** WakeModelIn */
-        WakeModelIn: {
-            /** Format */
-            format: string;
-            /**
-             * Model
-             * Format: base64
-             */
-            model: string;
-        };
         /** WakeModelOut */
         WakeModelOut: {
             /** Format */
@@ -4428,9 +4399,32 @@ export interface components {
             size: number;
             /** Word */
             word: string;
-            /** Added At */
-            added_at: string | null;
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
         };
+        /**
+         * WakeOut
+         * @description How a device last said it listens for the household's wake word.
+         */
+        WakeOut: {
+            engine: components["schemas"]["WakeEngine"];
+            /** Word */
+            word: string;
+            /** Current */
+            current: boolean;
+            /** Error */
+            error: string | null;
+        };
+        /**
+         * WakeSensitivity
+         * @description How readily devices wake on the household's word, as a person chooses it: fewer false wakes, balanced, or
+         *     fewer misses. Devices take it as a number from 0 to 1 (`level`).
+         * @enum {string}
+         */
+        WakeSensitivity: "low" | "balanced" | "high";
         /** WakeWordIn */
         WakeWordIn: {
             /** Word */
@@ -4440,8 +4434,7 @@ export interface components {
              * @default []
              */
             variants: string[];
-            /** Sensitivity */
-            sensitivity: number;
+            sensitivity: components["schemas"]["WakeSensitivity"];
         };
         /** WakeWordOut */
         WakeWordOut: {
@@ -4449,13 +4442,10 @@ export interface components {
             word: string;
             /** Variants */
             variants: string[];
-            /** Sensitivity */
-            sensitivity: number;
+            sensitivity: components["schemas"]["WakeSensitivity"];
             /** Default Word */
             default_word: string;
             model: components["schemas"]["WakeModelOut"] | null;
-            /** Devices */
-            devices: components["schemas"]["DeviceWakeOut"][];
         };
         /** WrittenOut */
         WrittenOut: {
@@ -9546,14 +9536,17 @@ export interface operations {
     };
     uploadWakeModel: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description `livekit-v2`, `openwakeword`, or one's own */
+                format: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WakeModelIn"];
+                "application/octet-stream": string;
             };
         };
         responses: {
@@ -15575,3 +15568,4 @@ export const turnStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["
 export const unitValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Unit"]> = ["input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens", "images", "audio_seconds", "characters", "requests"];
 export const updateStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["UpdateState"]> = ["current", "available", "installing", "failed"];
 export const wakeEngineValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["WakeEngine"]> = ["keywords", "model", "none"];
+export const wakeSensitivityValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["WakeSensitivity"]> = ["low", "balanced", "high"];

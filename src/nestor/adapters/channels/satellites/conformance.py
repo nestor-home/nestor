@@ -40,7 +40,6 @@ Checking audio needs the `voice` extra (WebRTC), media the `media` extra (aiortc
 
 import asyncio
 import contextlib
-import hashlib
 import json
 import os
 import secrets
@@ -111,7 +110,7 @@ MEDIA_OFFER_WAIT_S = 30.0  # a device's media offer: ICE gathering alone takes s
 NEW_WAKE_WORD = "Hey Nestor"  # the word the check changes to (W7)
 NEW_VARIANTS = ("Hey Nester", "Hay Nestor")  # their variants (W7)
 UNSUPPORTED_FORMAT = "nestor-conformance-unknown"  # a model format no device has an engine for (W7)
-FORGED_MODEL = b"not the model the digest names"  # what the core serves for the model it announces (W7)
+UNREADABLE_MODEL = wire.WakeModelFile(format=UNSUPPORTED_FORMAT, sha256="0" * 64, size=1)  # never served (W7)
 
 
 @dataclass(frozen=True, slots=True)
@@ -337,8 +336,7 @@ class _Core:
     missing: str | None = None  # the module audio checks need, when missing
     media: _Media | None = None
     media_missing: str | None = None  # the module media checks need, when missing
-    wake_models: dict[str, bytes] = field(default_factory=dict)  # what the model route serves, by the digest asked
-    wake_model_fetches: list[str] = field(default_factory=list)  # the digests devices asked for
+    wake_model_fetched: bool = False  # a device asked for a wake word model: the suite never offers one it can read
 
     @contextlib.asynccontextmanager
     async def serving(self) -> Any:
@@ -373,9 +371,9 @@ class _Core:
             if self.audio is not None:
                 await self.audio.close()
 
-    async def _wake_model(self, sha256: str) -> bytes | None:
-        self.wake_model_fetches.append(sha256)
-        return self.wake_models.get(sha256)
+    async def _wake_model(self, _sha256: str) -> bytes | None:
+        self.wake_model_fetched = True
+        return None
 
     async def _linked(self, connection: Connection, satellite: Satellite, manifest: Manifest) -> None:
         link = _Link(connection.socket, satellite, connection.allowed)
@@ -518,23 +516,26 @@ class FakeCore:
         suite never asks for a model it can read."""
         if AUDIO_CAPTURE not in link.allowed:
             return
-        first = await _wake_word_report(link, set(), self.deadline_s)
+        acks: set[str] = set()
+        first = await _read_until(link, acks, _is_wake_word_report, self.deadline_s)
         if not findings.add(Message.of("conformance-reports-wake-word"),
                             *_held(_wake_word_seen(first, WAKE_WORD, deadline_s=self.deadline_s))):  # fmt: skip
             return
-        forged = hashlib.sha256(b"a model in a format no device reads").hexdigest()
-        core.wake_models[forged] = FORGED_MODEL
-        model = wire.WakeModelFile(format=UNSUPPORTED_FORMAT, sha256=forged, size=len(FORGED_MODEL))
-        sent = wire.encode(wire.WakeWordIntent(word=NEW_WAKE_WORD, variants=NEW_VARIANTS, sensitivity=0.7, model=model))
-        acks: set[str] = set()
+        intent = wire.WakeWordIntent(word=NEW_WAKE_WORD, variants=NEW_VARIANTS, sensitivity=0.7, model=UNREADABLE_MODEL)
+        sent = wire.encode(intent)
         link.send(sent)
-        after = await _wake_word_report(link, acks, self.deadline_s)
+        after = await _read_until(link, acks, _is_wake_word_report, self.deadline_s)
         seen = _wake_word_seen(after, NEW_WAKE_WORD, deadline_s=self.deadline_s)
-        if seen is None and not await _within(_acknowledged(link, acks, sent["id"]), self.probe.ack_deadline_s):
+        acknowledged = (
+            sent["id"] in acks
+            or await _read_until(link, acks, lambda _message: sent["id"] in acks, self.probe.ack_deadline_s) is not None
+        )
+        if seen is None and not acknowledged:
             seen = Message.of("conformance-no-wake-word-ack")
-        if not findings.add(Message.of("conformance-follows-wake-word"), *_held(seen)) or after is None:
+        if not findings.add(Message.of("conformance-follows-wake-word"), *_held(seen)):
             return
-        if core.wake_model_fetches:
+        assert isinstance(after, wire.WakeWordObservation)  # its word was seen
+        if core.wake_model_fetched:
             seen = Message.of("conformance-fetched-unreadable-model")
         elif after.engine is WakeEngine.MODEL or UNSUPPORTED_FORMAT not in (after.error or ""):
             seen = _reported(after)
@@ -699,10 +700,11 @@ class _Confirmations:
     (`observation.wake {by: listen}`); what it read is left for the probe to judge."""
 
     def __init__(self, link: _Link) -> None:
-        self._link = link
         self.at: list[float] = []  # monotonic
         self._came = asyncio.Event()
-        self._reading = asyncio.create_task(self._read(), name="conformance confirmations")
+        self._reading = asyncio.create_task(
+            _read_until(link, set(), self._confirmed, None), name="conformance confirmations"
+        )
 
     def since(self, moment: float) -> bool:
         return any(t >= moment for t in self.at)
@@ -718,22 +720,20 @@ class _Confirmations:
         with contextlib.suppress(asyncio.CancelledError):
             await self._reading
 
-    async def _read(self) -> None:
-        while True:
-            data = await self._link.read()
-            self._link.unread.append(data)
-            with contextlib.suppress(ContractError):
-                message = wire.decode(data).message
-                if isinstance(message, wire.WakeObservation) and message.by is Wake.LISTEN:
-                    self.at.append(time.monotonic())
-                    self._came.set()
+    def _confirmed(self, message: wire.Message) -> bool:
+        if isinstance(message, wire.WakeObservation) and message.by is Wake.LISTEN:
+            self.at.append(time.monotonic())
+            self._came.set()
+        return False  # reads on until closed
 
 
-async def _wake_word_report(link: _Link, acks: set[str], deadline_s: float) -> "wire.WakeWordObservation | None":
-    """The device's next `observation.wake_word`, noting the acks read on the way; what it read is left for the
-    probe to judge."""
+async def _read_until(
+    link: _Link, acks: set[str], stop: Callable[[wire.Message], bool], deadline_s: float | None
+) -> wire.Message | None:
+    """Reads the link ahead, noting the acknowledged intents in `acks`, until a message meets `stop`: that message;
+    `None` past the deadline. What it read is left for the probe to judge."""
 
-    async def report() -> wire.WakeWordObservation:
+    async def read() -> wire.Message:
         while True:
             data = await link.read()
             link.unread.append(data)
@@ -741,29 +741,22 @@ async def _wake_word_report(link: _Link, acks: set[str], deadline_s: float) -> "
                 message = wire.decode(data).message
                 if isinstance(message, wire.Ack):
                     acks.add(message.of)
-                elif isinstance(message, wire.WakeWordObservation):
+                if stop(message):
                     return message
 
     try:
-        return await asyncio.wait_for(report(), deadline_s)
+        return await asyncio.wait_for(read(), deadline_s)
     except TimeoutError:
         return None
 
 
-async def _acknowledged(link: _Link, acks: set[str], intent: str) -> None:
-    """Until the device acknowledged `intent`, reading on where `_wake_word_report` stopped."""
-    while intent not in acks:
-        data = await link.read()
-        link.unread.append(data)
-        with contextlib.suppress(ContractError):
-            message = wire.decode(data).message
-            if isinstance(message, wire.Ack):
-                acks.add(message.of)
+def _is_wake_word_report(message: wire.Message) -> bool:
+    return isinstance(message, wire.WakeWordObservation)
 
 
-def _wake_word_seen(report: "wire.WakeWordObservation | None", word: str, *, deadline_s: float) -> Message | None:
+def _wake_word_seen(report: wire.Message | None, word: str, *, deadline_s: float) -> Message | None:
     """What was seen instead of a report of `word`."""
-    if report is None:
+    if not isinstance(report, wire.WakeWordObservation):
         return Message.of("conformance-no-wake-word-report", seconds=deadline_s)
     return None if report.word == word else _reported(report)
 

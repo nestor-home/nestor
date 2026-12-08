@@ -79,8 +79,8 @@ class Faults:
     sleeps: bool = True  # stops its microphone when told to sleep (W4)
     reports_wake_word: bool = True  # says how it listens for the household's word (W7)
     follows_wake_word: bool = True  # listens for the word intent.wake_word gives (W7)
-    knows_formats: bool = True  # keeps keywords for a model in a format it has no engine for, and says why (W7)
-    spots_keywords: bool = True  # not a fault: without a wake word engine it says `none` and wakes by hand (W7)
+    fetches_unreadable: bool = False  # fetches a model in a format it has no engine for (W7)
+    names_format: bool = True  # says it keeps keywords for want of an engine for the model's format (W7)
 
 
 class ReferenceSatellite:
@@ -91,9 +91,12 @@ class ReferenceSatellite:
         *,
         faults: Faults | None = None,
         observe: bool | None = None,
+        wake_engine: WakeEngine = WakeEngine.KEYWORDS,
     ) -> None:
-        """`observe`: report people seen; by default only when it declared person detection."""
+        """`observe`: report people seen; by default only when it declared person detection. `wake_engine`: how it
+        listens for the household's word, keywords or none at all (it reads no model format)."""
         self.url, self.manifest, self.faults = url, manifest, faults or Faults()
+        self.wake_engine = wake_engine
         self.observe = PERSON_DETECTION in manifest.names if observe is None else observe
         self.code: str | None = None
         self.token: str | None = None
@@ -270,16 +273,15 @@ class ReferenceSatellite:
         word: str,
         model: wire.WakeModelFile | None,
     ) -> None:
-        """Apply the household's word as keywords: it reads no model format, and says so (W7)."""
-        engine, error = WakeEngine.KEYWORDS if self.faults.spots_keywords else WakeEngine.NONE, None
-        if model is not None and self.faults.knows_formats:
+        """Apply the household's word with its engine: it reads no model format, and says so (W7)."""
+        engine, error = self.wake_engine, None
+        if model is not None and self.faults.names_format:
             error = f"no engine for the format {model.format}"
-        elif model is not None:  # it fetches what it cannot read, and claims to use it
+        if model is not None and self.faults.fetches_unreadable:
             await http.get(
                 f"/satellites/{self.manifest.device.id}/wake-model/{model.sha256}",
                 headers={"Authorization": f"Bearer {token}"},
             )
-            engine = WakeEngine.MODEL
         if self.faults.reports_wake_word:
             await send(wire.WakeWordObservation(word=word, engine=engine, error=error))
 

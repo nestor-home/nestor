@@ -20,15 +20,14 @@ import type {
   ToolSettings,
   UsageDimension,
   UsageQuery,
-  WakeModelUpload,
   WakeWordChange,
 } from "./types";
 
-/** A WAV file as the body of a request: sent as it is, not as JSON. */
-const wav = (audio: ArrayBuffer) => ({
-  body: audio as unknown as string,
-  bodySerializer: (body: unknown) => body as ArrayBuffer,
-  headers: { "Content-Type": "audio/wav" },
+/** A file as the body of a request, of that type: sent as it is, not as JSON. */
+const raw = (file: ArrayBuffer | Blob, type: string) => ({
+  body: file as unknown as string,
+  bodySerializer: (body: unknown) => body as ArrayBuffer | Blob,
+  headers: { "Content-Type": type },
 });
 
 /** An operation whose answer the screens do not read. */
@@ -186,7 +185,14 @@ export const api = {
   // the household's wake word
   wakeWord: () => unwrap(client.GET("/api/v1/wake-word")),
   setWakeWord: (body: WakeWordChange) => unwrap(client.PUT("/api/v1/wake-word", { body })),
-  uploadWakeModel: (body: WakeModelUpload) => unwrap(client.PUT("/api/v1/wake-word/model", { body })),
+  /** A model trained for the word, in its format, sent as the file it is. */
+  uploadWakeModel: (format: string, model: File) =>
+    unwrap(
+      client.PUT("/api/v1/wake-word/model", {
+        params: { query: { format } },
+        ...raw(model, "application/octet-stream"),
+      }),
+    ),
   removeWakeModel: () => unwrap(client.DELETE("/api/v1/wake-word/model")),
   // watching and calling through satellites
   mediaDevices: () => unwrap(client.GET("/api/v1/media/devices")),
@@ -245,7 +251,7 @@ export const api = {
     unwrap(
       client.PUT("/api/v1/voice/recordings/{recording_id}/phrases/{phrase}", {
         params: { path: { recording_id: recording, phrase } },
-        ...wav(audio),
+        ...raw(audio, "audio/wav"),
       }),
     ),
   finishRecording: (recording: Id) =>
@@ -254,7 +260,7 @@ export const api = {
     ),
   abandonRecording: (recording: Id) =>
     done(client.DELETE("/api/v1/voice/recordings/{recording_id}", { params: { path: { recording_id: recording } } })),
-  hear: (audio: ArrayBuffer) => unwrap(client.POST("/api/v1/voice/hear", wav(audio))),
+  hear: (audio: ArrayBuffer) => unwrap(client.POST("/api/v1/voice/hear", raw(audio, "audio/wav"))),
   setVoiceLearning: (person: Id, learning: boolean) =>
     unwrap(
       client.PUT("/api/v1/household/people/{person_id}/voice/learning", {

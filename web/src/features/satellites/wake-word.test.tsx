@@ -8,19 +8,22 @@ afterEach(() => server.events.removeAllListeners());
 
 const section = () => screen.findByRole("region", { name: "Wake word" });
 
-/** The bodies the admin sends to a path of the wake word. */
-function sent(method: string, path: string): unknown[] {
-  const bodies: unknown[] = [];
+/** What the admin sends to a path of the wake word: its query and its body, as sent. */
+function sent(method: string, path: string): { query: string; body: Uint8Array }[] {
+  const requests: { query: string; body: Uint8Array }[] = [];
   server.events.on("request:start", async ({ request }) => {
-    if (request.method === method && new URL(request.url).pathname.endsWith(path))
-      bodies.push(await request.clone().json());
+    const url = new URL(request.url);
+    if (request.method === method && url.pathname.endsWith(path))
+      requests.push({ query: url.search, body: new Uint8Array(await request.clone().arrayBuffer()) });
   });
-  return bodies;
+  return requests;
 }
+
+const json = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes));
 
 describe("the household's wake word", () => {
   it("warns while no model is trained for it, and changes with its variants and sensitivity in a dialog", async () => {
-    const bodies = sent("PUT", "/wake-word");
+    const requests = sent("PUT", "/wake-word");
     const user = userEvent.setup();
     renderApp("/satellites");
     const shown = await section();
@@ -30,29 +33,33 @@ describe("the household's wake word", () => {
       "href",
       "https://nestorhome.dev/docs/satellites/#wake-word",
     );
-    expect(within(shown).getAllByText("keywords").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Wake word as keywords").length).toBeGreaterThan(0);
 
     await user.click(within(shown).getByRole("button", { name: "Change" }));
     const dialog = await screen.findByRole("dialog", { name: "Change the wake word" });
     const field = within(dialog).getByRole("textbox", { name: "Word" });
     await user.clear(field);
     await user.type(field, "Hey Richie");
-    await user.type(within(dialog).getByRole("textbox", { name: "Variants" }), "Hey Ritchie,  hey  Richi , ");
+    const variants = within(dialog).getByRole("combobox", { name: "Variants" });
+    await user.type(variants, "Hey Ritchie{Enter}");
+    await user.type(variants, "Hey Richi{Enter}");
     await user.click(within(dialog).getByRole("combobox", { name: "Sensitivity" }));
     await user.click(await screen.findByRole("option", { name: "Fewer false wakes" }));
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     expect(await screen.findByText("Devices now listen for “Hey Richie”.")).toBeVisible();
-    expect(bodies).toEqual([{ word: "Hey Richie", variants: ["Hey Ritchie", "hey Richi"], sensitivity: 0.3 }]);
+    expect(requests.map((r) => json(r.body))).toEqual([
+      { word: "Hey Richie", variants: ["Hey Ritchie", "Hey Richi"], sensitivity: "low" },
+    ]);
     const changed = await section();
     expect(within(changed).getByText("Hey Richie")).toBeVisible();
     expect(within(changed).getByText("Hey Ritchie")).toBeVisible();
     expect(within(changed).getByText("Fewer false wakes")).toBeVisible();
-    expect(within(changed).getAllByText("not applied yet").length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Wake word not applied yet")).length).toBeGreaterThan(0);
   });
 
-  it("takes a model with its format, then stops warning", async () => {
-    const bodies = sent("PUT", "/wake-word/model");
+  it("sends a model as the file it is, with its format, then stops warning", async () => {
+    const requests = sent("PUT", "/wake-word/model");
     const user = userEvent.setup();
     renderApp("/satellites");
     await user.click(within(await section()).getByRole("button", { name: "Upload a model" }));
@@ -70,6 +77,21 @@ describe("the household's wake word", () => {
     const shown = await section();
     expect(within(shown).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(shown).getByText("livekit-v2")).toBeVisible();
-    expect(bodies).toEqual([{ format: "livekit-v2", model: "AQID" }]);
+    expect(requests.map((r) => [r.query, [...r.body]])).toEqual([["?format=livekit-v2", [1, 2, 3]]]);
+  });
+
+  it("refuses a model larger than the server takes before sending it", async () => {
+    const requests = sent("PUT", "/wake-word/model");
+    const user = userEvent.setup();
+    renderApp("/satellites");
+    await user.click(within(await section()).getByRole("button", { name: "Upload a model" }));
+    const dialog = await screen.findByRole("dialog", { name: "Upload a wake word model" });
+    const huge = new File([new Uint8Array(1)], "huge.onnx");
+    Object.defineProperty(huge, "size", { value: 20_000_001 });
+    await user.upload(within(dialog).getByLabelText("Model file"), huge);
+
+    expect(await screen.findByText(/huge\.onnx is too large/)).toBeVisible();
+    expect(within(dialog).getByText("No file chosen")).toBeVisible();
+    expect(requests).toEqual([]);
   });
 });

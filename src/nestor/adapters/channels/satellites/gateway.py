@@ -31,6 +31,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import JSONResponse, Response
 
 from nestor.core import Capability, ContractError
+from nestor.http import file_response
 from nestor.modules.satellites import (
     AUDIO,
     AUDIO_CAPTURE,
@@ -237,7 +238,7 @@ class SatelliteGateway:
         data = await self._wake_model(sha256) if self._wake_model is not None else None
         if data is None:
             raise HTTPException(404, "no such wake word model: ask for the one the core last gave")
-        return Response(data, media_type="application/octet-stream")
+        return file_response(data, "application/octet-stream", f"wake-model-{sha256}")
 
     def _authenticate(self, device_id: str, request: Request) -> Satellite:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")

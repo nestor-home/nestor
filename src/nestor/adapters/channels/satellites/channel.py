@@ -19,9 +19,10 @@ from nestor.adapters.channels.satellites.link import SatelliteLink
 from nestor.adapters.channels.satellites.server import DeviceServer
 from nestor.core import Capability, ContractError, ProviderError
 from nestor.modules.channels import Address, Assistant, Attachment, Channel, InboundMessage, Medium, MessageEnd
-from nestor.modules.journal import Journal
+from nestor.modules.journal import Journal, Subscription
 from nestor.modules.satellites import (
     AUDIO,
+    AUDIO_CAPTURE,
     MEDIA_INDICATOR,
     TEXT_DISPLAY,
     VIDEO_CAPTURE,
@@ -29,8 +30,11 @@ from nestor.modules.satellites import (
     Pairing,
     Satellite,
     SatelliteHost,
-    WakeWord,
+    WakeModelAdded,
+    WakeModelRemoved,
     WakeWords,
+    WakeWordSet,
+    wire,
 )
 
 if TYPE_CHECKING:
@@ -77,7 +81,6 @@ class SatellitesChannel(Channel, SatelliteHost):
 
     def host_satellites(self, pairing: Pairing, journal: Journal, wake_words: WakeWords) -> None:
         self._hosting = (pairing, journal, wake_words)
-        wake_words.follow(self._wake_word_changed)
 
     def satellite_url(self, seen_as: str) -> str | None:
         if self._hosting is None:
@@ -104,7 +107,7 @@ class SatellitesChannel(Channel, SatelliteHost):
         if self._closed.is_set():
             return
         offer = self._media.device_offer if self._media else None
-        pairing, _, wake_words = self._hosting
+        pairing, journal, wake_words = self._hosting
         gateway = SatelliteGateway(
             pairing,
             on_link=self._linked,
@@ -116,7 +119,13 @@ class SatellitesChannel(Channel, SatelliteHost):
         self._gateway = gateway
         self._server = DeviceServer(host=self._host, port=self._port, gateway=gateway)
         logger.info("satellites: %s serving on http://%s:%d", self.channel_id, self._host, self._port)
-        await self._server.serve()
+        changes = journal.subscribe(WakeWordSet, WakeModelAdded, WakeModelRemoved)
+        telling = asyncio.create_task(self._tell_wake_word(changes, wake_words), name="satellites wake word")
+        try:
+            await self._server.serve()
+        finally:
+            changes.close()
+            await telling
 
     @property
     def rooms(self) -> frozenset[str]:
@@ -160,9 +169,16 @@ class SatellitesChannel(Channel, SatelliteHost):
         if self._server is not None:
             self._server.stop()
 
-    def _wake_word_changed(self, wake: WakeWord) -> None:
-        for link in self._links.values():
-            link.tell_wake_word(wake)
+    async def _tell_wake_word(self, changes: Subscription, words: WakeWords) -> None:
+        """Each time the household's wake word changes, tell every linked device allowed `audio.capture` (W7)."""
+        told = words.current
+        async for _ in changes:
+            if (wake := words.current) == told:  # a change in two events (a word that drops its model) is told once
+                continue
+            told, intent = wake, wire.WakeWordIntent.of(wake)
+            for link in self._links.values():
+                if AUDIO_CAPTURE in link.allowed:
+                    link.send(intent)
 
     def _showing(self, room: str) -> list[SatelliteLink]:
         return [link for link in self._links.values() if link.satellite.room == room and TEXT_DISPLAY in link.allowed]

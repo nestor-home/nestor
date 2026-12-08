@@ -5918,18 +5918,22 @@
           "wake-word"
         ],
         "summary": "Upload Wake Model",
-        "description": "A model trained for the household's word as it is now, in its format; it replaces the previous model.",
+        "description": "A model trained for the household's word as it is now, in its format, as the request's body (at most 20 MB);\nit replaces the previous model.",
         "operationId": "uploadWakeModel",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WakeModelIn"
-              }
-            }
-          },
-          "required": true
-        },
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+              "description": "`livekit-v2`, `openwakeword`, or one's own",
+              "title": "Format"
+            },
+            "description": "`livekit-v2`, `openwakeword`, or one's own"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -6018,6 +6022,17 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorOut"
                 }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
               }
             }
           }
@@ -16826,90 +16841,6 @@
         ],
         "title": "DeviceOut"
       },
-      "DeviceWakeOut": {
-        "properties": {
-          "device_id": {
-            "type": "string",
-            "title": "Device Id"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "room": {
-            "type": "string",
-            "title": "Room"
-          },
-          "engine": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WakeEngine"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "word": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Word"
-          },
-          "current": {
-            "type": "boolean",
-            "title": "Current"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "reported_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reported At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "device_id",
-          "name",
-          "room",
-          "engine",
-          "word",
-          "current",
-          "error",
-          "reported_at"
-        ],
-        "title": "DeviceWakeOut",
-        "description": "A satellite allowed `audio.capture`, and how it last said it listens for the word."
-      },
       "DiffOut": {
         "properties": {
           "added": {
@@ -20569,6 +20500,16 @@
           "awaits_answers": {
             "type": "boolean",
             "title": "Awaits Answers"
+          },
+          "wake": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WakeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -20591,7 +20532,8 @@
           "films",
           "calls",
           "access",
-          "awaits_answers"
+          "awaits_answers",
+          "wake"
         ],
         "title": "SatelliteOut"
       },
@@ -21944,28 +21886,6 @@
         "title": "WakeEngine",
         "description": "How a device listens for the household's wake word, as it says (`observation.wake_word`)."
       },
-      "WakeModelIn": {
-        "properties": {
-          "format": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
-            "title": "Format"
-          },
-          "model": {
-            "type": "string",
-            "format": "base64",
-            "contentMediaType": "application/octet-stream",
-            "title": "Model"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "format",
-          "model"
-        ],
-        "title": "WakeModelIn"
-      },
       "WakeModelOut": {
         "properties": {
           "format": {
@@ -21985,15 +21905,8 @@
             "title": "Word"
           },
           "added_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "format": "date-time",
             "title": "Added At"
           }
         },
@@ -22006,6 +21919,51 @@
           "added_at"
         ],
         "title": "WakeModelOut"
+      },
+      "WakeOut": {
+        "properties": {
+          "engine": {
+            "$ref": "#/components/schemas/WakeEngine"
+          },
+          "word": {
+            "type": "string",
+            "title": "Word"
+          },
+          "current": {
+            "type": "boolean",
+            "title": "Current"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "engine",
+          "word",
+          "current",
+          "error"
+        ],
+        "title": "WakeOut",
+        "description": "How a device last said it listens for the household's wake word."
+      },
+      "WakeSensitivity": {
+        "type": "string",
+        "enum": [
+          "low",
+          "balanced",
+          "high"
+        ],
+        "title": "WakeSensitivity",
+        "description": "How readily devices wake on the household's word, as a person chooses it: fewer false wakes, balanced, or\nfewer misses. Devices take it as a number from 0 to 1 (`level`)."
       },
       "WakeWordIn": {
         "properties": {
@@ -22027,10 +21985,7 @@
             "default": []
           },
           "sensitivity": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Sensitivity"
+            "$ref": "#/components/schemas/WakeSensitivity"
           }
         },
         "additionalProperties": false,
@@ -22055,8 +22010,7 @@
             "title": "Variants"
           },
           "sensitivity": {
-            "type": "number",
-            "title": "Sensitivity"
+            "$ref": "#/components/schemas/WakeSensitivity"
           },
           "default_word": {
             "type": "string",
@@ -22071,13 +22025,6 @@
                 "type": "null"
               }
             ]
-          },
-          "devices": {
-            "items": {
-              "$ref": "#/components/schemas/DeviceWakeOut"
-            },
-            "type": "array",
-            "title": "Devices"
           }
         },
         "type": "object",
@@ -22086,8 +22033,7 @@
           "variants",
           "sensitivity",
           "default_word",
-          "model",
-          "devices"
+          "model"
         ],
         "title": "WakeWordOut"
       },

@@ -2,12 +2,22 @@
  * The household's wake word, on the satellites page: one word for every device, by default the assistant's name.
  * With its variants (other spellings that wake a device too) and its sensitivity. Until a model trained for it is
  * uploaded, devices spot it as keywords and wake more often by mistake: the section says so and leads to the
- * documentation. Then, how each device that hears says it listens for the word.
+ * documentation. How each device listens for it shows on its card (`WakeState`).
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AudioLines, ExternalLink, FileUp } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
-import { api, type DeviceWake, keys, type WakeEngine, type WakeWord, wakeWordQuery } from "@/api";
+import { toast } from "sonner";
+import {
+  api,
+  keys,
+  type SatelliteWake,
+  type WakeEngine,
+  type WakeSensitivity,
+  type WakeWord,
+  wakeWordQuery,
+} from "@/api";
+import { wakeSensitivityValues } from "@/api/schema.gen";
 import { Choice } from "@/components/choice";
 import { Confirm } from "@/components/confirm";
 import { Field } from "@/components/field";
@@ -15,41 +25,35 @@ import { FormActions } from "@/components/form-actions";
 import { IconTile } from "@/components/marks";
 import { useNotify } from "@/components/notices";
 import { FormDialog } from "@/components/overlay-form";
-import { Fact, Facts, RowList, Section } from "@/components/page";
+import { Fact, Facts, Section } from "@/components/page";
 import { Failure, FormError, Loading, Notice } from "@/components/states";
 import { Status, type StatusTone, Tag } from "@/components/status";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Combobox,
+  ComboboxChip,
+  ComboboxChips,
+  ComboboxChipsInput,
+  ComboboxContent,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxValue,
+  useComboboxAnchor,
+} from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { useLocale, useT } from "@/i18n";
 import { docsUrl } from "@/lib/docs";
-import { deviceName } from "@/lib/labels";
 import { useCan } from "@/lib/session";
+import { fileSize } from "@/lib/time";
 
 const DOCS = "satellites#wake-word";
+const MODEL_LIMIT = 20_000_000; // bytes: what the server takes
 
-/** The sensitivities the admin offers: fewer false wakes, balanced, wakes more easily. */
-const LEVELS = ["0.3", "0.5", "0.7"] as const;
-type Level = (typeof LEVELS)[number];
-const SENSITIVITY: Record<Level, string> = {
-  "0.3": "wake-sensitivity-low",
-  "0.5": "wake-sensitivity-balanced",
-  "0.7": "wake-sensitivity-high",
+const SENSITIVITY: Record<WakeSensitivity, string> = {
+  low: "wake-sensitivity-low",
+  balanced: "wake-sensitivity-balanced",
+  high: "wake-sensitivity-high",
 };
-
-/** The offered level nearest to a sensitivity set elsewhere. */
-function level(sensitivity: number): Level {
-  return LEVELS.reduce((best, l) =>
-    Math.abs(Number(l) - sensitivity) < Math.abs(Number(best) - sensitivity) ? l : best,
-  );
-}
-
-/** Variants as typed, comma-separated: each one tidied, the empty ones dropped. */
-function variantsOf(typed: string): string[] {
-  return typed
-    .split(",")
-    .map((v) => v.trim().split(/\s+/).join(" "))
-    .filter(Boolean);
-}
 
 /** How a device listens, as a state: a colour and a word. */
 const ENGINE: Record<WakeEngine, { tone: StatusTone; label: string }> = {
@@ -65,14 +69,25 @@ export function WakeWordSection() {
   if (!manages) return null;
   if (wake.isPending) return <Loading lines={2} />;
   if (wake.isError) return <Failure error={wake.error} retry={() => void wake.refetch()} />;
-  const { data } = wake;
   return (
-    <Section title={t("wake-title")} aside={<ChangeWord wake={data} />}>
-      <div className="grid gap-3">
-        <WordCard wake={data} />
-        {data.devices.length ? <Devices devices={data.devices} /> : null}
-      </div>
+    <Section title={t("wake-title")} aside={<ChangeWord wake={wake.data} />}>
+      <WordCard wake={wake.data} />
     </Section>
+  );
+}
+
+/** How a device says it listens for the household's word, on its card: its engine, and why it could not use the model. */
+export function WakeState({ wake }: { wake: SatelliteWake }) {
+  const t = useT();
+  if (!wake.current) return <Status tone="pending">{t("wake-engine-waiting")}</Status>;
+  const { tone, label } = ENGINE[wake.engine];
+  return (
+    <>
+      <Status tone={wake.error ? "error" : tone}>{t(label)}</Status>
+      {wake.error ? (
+        <span className="w-full break-words text-micro">{t("wake-device-error", { error: wake.error })}</span>
+      ) : null}
+    </>
   );
 }
 
@@ -102,11 +117,11 @@ function WordCard({ wake }: { wake: WakeWord }) {
             </span>
           </Fact>
         ) : null}
-        <Fact term={t("wake-fact-sensitivity")}>{t(SENSITIVITY[level(wake.sensitivity)])}</Fact>
+        <Fact term={t("wake-fact-sensitivity")}>{t(SENSITIVITY[wake.sensitivity])}</Fact>
         {model ? (
           <Fact term={t("wake-fact-model")}>
             <span className="font-mono text-meta">{model.format}</span>
-            <span className="tabular text-ink-muted"> · {t("wake-model-size", { megabytes: model.size / 1e6 })}</span>
+            <span className="tabular text-ink-muted"> · {fileSize(model.size)}</span>
           </Fact>
         ) : null}
       </Facts>
@@ -128,34 +143,12 @@ function WordCard({ wake }: { wake: WakeWord }) {
   );
 }
 
-/** How each device that hears says it listens for the word. */
-function Devices({ devices }: { devices: DeviceWake[] }) {
-  const t = useT();
-  return (
-    <RowList aria-label={t("wake-devices")}>
-      {devices.map((d) => (
-        <li key={d.device_id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-5 py-3.5">
-          <div className="min-w-0 flex-1 basis-48">
-            <p className="font-medium text-ink">{deviceName({ id: d.device_id, name: d.name })}</p>
-            {d.error ? <p className="text-micro text-ink-muted">{t("wake-device-error", { error: d.error })}</p> : null}
-          </div>
-          <DeviceState device={d} />
-        </li>
-      ))}
-    </RowList>
-  );
-}
-
-function DeviceState({ device: d }: { device: DeviceWake }) {
-  const t = useT();
-  if (d.engine === null || !d.current) return <Status tone="pending">{t("wake-engine-waiting")}</Status>;
-  const { tone, label } = ENGINE[d.engine];
-  return <Status tone={d.error ? "error" : tone}>{t(label)}</Status>;
-}
-
 function useSaved() {
   const queryClient = useQueryClient();
-  return (wake: WakeWord) => queryClient.setQueryData(keys.wakeWord, wake);
+  return (wake: WakeWord) => {
+    queryClient.setQueryData(keys.wakeWord, wake);
+    void queryClient.invalidateQueries({ queryKey: keys.satellites, exact: true }); // whether devices follow it
+  };
 }
 
 /** Change the word: a model trained for the old one goes with it. */
@@ -181,10 +174,10 @@ function WordForm({ wake, onDone }: { wake: WakeWord; onDone: () => void }) {
   const notify = useNotify();
   const saved = useSaved();
   const [word, setWord] = useState(wake.word);
-  const [variants, setVariants] = useState(wake.variants.join(", "));
-  const [sensitivity, setSensitivity] = useState<Level>(level(wake.sensitivity));
+  const [variants, setVariants] = useState(wake.variants);
+  const [sensitivity, setSensitivity] = useState(wake.sensitivity);
   const save = useMutation({
-    mutationFn: () => api.setWakeWord({ word, variants: variantsOf(variants), sensitivity: Number(sensitivity) }),
+    mutationFn: () => api.setWakeWord({ word: word.trim(), variants, sensitivity }),
     onSuccess: (next) => {
       saved(next);
       notify(t("wake-changed", { word: next.word }));
@@ -207,18 +200,13 @@ function WordForm({ wake, onDone }: { wake: WakeWord; onDone: () => void }) {
         />
       </Field>
       <Field label={t("wake-variants-label")} htmlFor="wake-variants" hint={t("wake-variants-hint")}>
-        <Input
-          id="wake-variants"
-          value={variants}
-          autoComplete="off"
-          onChange={(event) => setVariants(event.target.value)}
-        />
+        <Variants id="wake-variants" value={variants} onChange={setVariants} />
       </Field>
       <Field label={t("wake-sensitivity-label")} htmlFor="wake-sensitivity" hint={t("wake-sensitivity-hint")}>
         <Choice
           id="wake-sensitivity"
           value={sensitivity}
-          options={LEVELS.map((l) => ({ value: l, label: t(SENSITIVITY[l]) }))}
+          options={wakeSensitivityValues.map((s) => ({ value: s, label: t(SENSITIVITY[s]) }))}
           onChange={setSensitivity}
         />
       </Field>
@@ -229,6 +217,52 @@ function WordForm({ wake, onDone }: { wake: WakeWord; onDone: () => void }) {
         </Button>
       </FormActions>
     </form>
+  );
+}
+
+/** The variants as chips: a typed spelling is added with Enter, a chip removed with its cross. */
+function Variants({ id, value, onChange }: { id: string; value: string[]; onChange: (value: string[]) => void }) {
+  const t = useT();
+  const anchor = useComboboxAnchor();
+  const [typed, setTyped] = useState("");
+  const adding = typed.trim();
+  // what is being typed comes first, so Enter adds it rather than a chip it happens to match
+  const items = adding && !value.includes(adding) ? [adding, ...value] : value;
+  return (
+    <Combobox
+      multiple
+      items={items}
+      value={value}
+      inputValue={typed}
+      onInputValueChange={setTyped}
+      onValueChange={(next: string[]) => {
+        onChange(next);
+        setTyped("");
+      }}
+      autoHighlight
+    >
+      <ComboboxChips ref={anchor}>
+        <ComboboxValue>
+          {(chosen: string[]) =>
+            chosen.map((v) => (
+              <ComboboxChip key={v} aria-label={v}>
+                {v}
+              </ComboboxChip>
+            ))
+          }
+        </ComboboxValue>
+        <ComboboxChipsInput id={id} maxLength={64} autoComplete="off" />
+      </ComboboxChips>
+      <ComboboxContent anchor={anchor}>
+        <ComboboxList>
+          {(item: string) => (
+            <ComboboxItem key={item} value={item}>
+              {value.includes(item) ? item : t("wake-variant-add", { variant: item })}
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
   );
 }
 
@@ -258,10 +292,7 @@ function UploadForm({ onDone }: { onDone: () => void }) {
   const [format, setFormat] = useState("");
   const [model, setModel] = useState<File | null>(null);
   const upload = useMutation({
-    mutationFn: async () => {
-      if (!model) throw new Error("no model");
-      return api.uploadWakeModel({ format: format.trim(), model: await base64(model) });
-    },
+    mutationFn: (file: File) => api.uploadWakeModel(format.trim(), file),
     onSuccess: (next) => {
       saved(next);
       notify(t("wake-uploaded", { word: next.word }));
@@ -273,7 +304,7 @@ function UploadForm({ onDone }: { onDone: () => void }) {
       className="grid gap-5"
       onSubmit={(event) => {
         event.preventDefault();
-        upload.mutate();
+        if (model) upload.mutate(model);
       }}
     >
       <Field label={t("wake-format-label")} htmlFor="wake-format" hint={t("wake-format-hint")}>
@@ -298,7 +329,7 @@ function UploadForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** A file to pick, behind a button: the name once picked. */
+/** A model file to pick, behind a button: its name and size once picked; one over the server's limit is refused. */
 function FilePick({
   id,
   label,
@@ -320,13 +351,21 @@ function FilePick({
           id={id}
           type="file"
           className="hidden"
-          onChange={(event) => onPick(event.target.files?.[0] ?? null)}
+          onChange={(event) => {
+            const picked = event.target.files?.[0] ?? null;
+            event.target.value = ""; // the same file can be picked again
+            if (picked && picked.size > MODEL_LIMIT) {
+              toast.error(t("wake-model-too-large", { name: picked.name, limit: fileSize(MODEL_LIMIT) }));
+              return;
+            }
+            onPick(picked);
+          }}
         />
         <Button type="button" variant="outline" size="sm" onClick={() => picker.current?.click()}>
           {t("wake-pick")}
         </Button>
         <span className="min-w-0 break-words font-mono text-meta text-ink-muted">
-          {file?.name ?? t("wake-none-picked")}
+          {file ? `${file.name} · ${fileSize(file.size)}` : t("wake-none-picked")}
         </span>
       </div>
     </Field>
@@ -354,12 +393,4 @@ function RemoveModel() {
       {t("wake-remove-description")}
     </Confirm>
   );
-}
-
-/** A file's bytes in base64, as the API takes a model. */
-async function base64(file: File): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
 }

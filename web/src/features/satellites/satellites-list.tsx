@@ -19,7 +19,7 @@ import { useCan, useMe } from "@/lib/session";
 import { AddSatelliteButton, IdentifyButton } from "./add-satellite";
 import { ApproveForm } from "./approve-form";
 import { CapabilityMarks, DeviceTile } from "./device-mark";
-import { WakeWordSection } from "./wake-word";
+import { WakeState, WakeWordSection } from "./wake-word";
 
 /**
  * "Satellites": the devices the agent hears, speaks and sees through. Those asking to pair come first, with
@@ -169,6 +169,7 @@ function PairedCard({ satellite: s }: { satellite: Satellite }) {
                   {t("sat-update-badge")}
                 </span>
               ) : null}
+              {s.wake ? <WakeState wake={s.wake} /> : null}
             </>
           }
         />

@@ -58,11 +58,11 @@ async def list_satellites(request: Request, caller: Pairer) -> SatellitesOut:
     pairing, words = admin.nestor.pairing, caller.phrasebook
     additions = await pairing.expire_additions()
     approved, people, heard = await approvers(admin), People(admin.nestor.household), admin.nestor.heard_rooms()
-    pending, now = pairing.pending(), utc_now()
+    pending, now, word = pairing.pending(), utc_now(), admin.nestor.wake_words.current.word
     return SatellitesOut(
         pending=[PendingOut.of(p, words, now) for p in pending],
         paired=[
-            SatelliteOut.of(s, pairing, people.ref(approved.get(s.id)), heard, words, people)
+            SatelliteOut.of(s, pairing, people.ref(approved.get(s.id)), heard, words, people, word)
             for s in pairing.satellites()
         ],
         additions=[AdditionOut.of(a, pending, people, words) for a in additions],
@@ -152,7 +152,9 @@ async def get_satellite(request: Request, caller: Pairer, device_id: str) -> Sat
         raise not_found("satellite_unknown")
     people = People(admin.nestor.household)
     approved = people.ref((await approvers(admin)).get(device_id))
-    return SatelliteOut.of(satellite, pairing, approved, admin.nestor.heard_rooms(), caller.phrasebook, people)
+    nestor = admin.nestor
+    word = nestor.wake_words.current.word
+    return SatelliteOut.of(satellite, pairing, approved, nestor.heard_rooms(), caller.phrasebook, people, word)
 
 
 @router.post("/satellites/{device_id}/identify", status_code=204)
@@ -202,9 +204,9 @@ async def approve_satellite(request: Request, caller: Pairer, body: ApprovalIn) 
         raise ApiError(400, "pairing_refused") from None
     people = People(admin.nestor.household)
     nestor = admin.nestor
-    return SatelliteOut.of(
-        satellite, nestor.pairing, people.ref(caller.person), nestor.heard_rooms(), caller.phrasebook, people
-    )
+    approved = people.ref(caller.person)
+    word = nestor.wake_words.current.word
+    return SatelliteOut.of(satellite, nestor.pairing, approved, nestor.heard_rooms(), caller.phrasebook, people, word)
 
 
 @router.put("/satellites/{device_id}/answers", status_code=204)

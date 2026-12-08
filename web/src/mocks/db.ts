@@ -79,7 +79,7 @@ export interface Db {
 }
 
 /** Bumped when the shape changes; the stress fixture keeps its own copy. */
-const KEY = () => (stressed() ? "nestor.mock.db.v26.stress" : "nestor.mock.db.v26");
+const KEY = () => (stressed() ? "nestor.mock.db.v27.stress" : "nestor.mock.db.v27");
 
 export function fresh(): Db {
   const settings = config.fresh();
@@ -109,7 +109,7 @@ export function fresh(): Db {
     pairing: fixtures.pairing(),
     additions: [],
     satellites,
-    wakeWord: fixtures.wakeWord(satellites, system.agent.name),
+    wakeWord: fixtures.wakeWord(system.agent.name),
     tasks,
     alerts: fixtures.alerts(),
     doNotDisturb: fixtures.doNotDisturb(),

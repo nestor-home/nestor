@@ -39,6 +39,7 @@ from nestor.modules.satellites import (
     UpdateState,
     UpdateStatus,
     Wake,
+    WakeWordReport,
     WakeWords,
     wire,
 )
@@ -60,10 +61,6 @@ CUISINE = Satellite(
     protocol=PROTOCOL,
 )
 MANIFEST = Manifest(Device(CUISINE.id, CUISINE.model, "cuisine"), software=Software("nestor-satellite", "0.5.0"))
-
-
-def _words(journal: Journal) -> WakeWords:
-    return WakeWords(journal, MemoryBlobStore(), default="Richie")
 
 
 class Socket:
@@ -97,31 +94,39 @@ def journal() -> Journal:
     return Journal(MemoryEventLog())
 
 
+def _link(
+    journal: Journal,
+    socket: Socket,
+    allowed: frozenset[Capability] = ALLOWED,
+    reported: list[UpdateStatus | WakeWordReport] | None = None,
+    **options: Any,
+) -> SatelliteLink:
+    """The kitchen's link over `socket`, the household's word Richie; `reported` collects what the device says about
+    itself."""
+    heard = reported if reported is not None else []
+
+    async def report(status: UpdateStatus | WakeWordReport) -> None:
+        heard.append(status)
+
+    words = WakeWords(journal, MemoryBlobStore(), default="Richie")
+    return SatelliteLink(
+        Connection(cast(WebSocket, socket), allowed), CUISINE, MANIFEST, journal, wake_words=words, reported=report,
+        **options,
+    )  # fmt: skip
+
+
 @asynccontextmanager
 async def linked(
     journal: Journal,
     allowed: frozenset[Capability] = ALLOWED,
     typed: list[str] | None = None,
-    reported: list[UpdateStatus] | None = None,
+    reported: list[UpdateStatus | WakeWordReport] | None = None,
     **options: Any,
 ) -> AsyncGenerator[tuple[SatelliteLink, Socket]]:
-    """A running link; `typed` collects the texts it answers, `reported` what the device says about its
-    software. It ends when the device leaves."""
+    """A running link; `typed` collects the texts it answers, `reported` what the device says about itself. It ends
+    when the device leaves."""
     socket = Socket()
-    heard = reported if reported is not None else []
-
-    async def report(status: UpdateStatus) -> None:
-        heard.append(status)
-
-    link = SatelliteLink(
-        Connection(cast(WebSocket, socket), allowed),
-        CUISINE,
-        MANIFEST,
-        journal,
-        wake_words=_words(journal),
-        reported=report,
-        **options,
-    )
+    link = _link(journal, socket, allowed, reported, **options)
 
     async def answer(_link: SatelliteLink, text: str) -> None:
         if typed is not None:
@@ -224,18 +229,7 @@ async def test_acknowledged_intents_are_settled_and_overdue_ones_forgotten(journ
         await settle()
         assert link.unacknowledged == ["intent.beat"]
 
-    async def ignore(_: UpdateStatus) -> None:
-        pass
-
-    impatient = SatelliteLink(
-        Connection(cast(WebSocket, Socket()), ALLOWED),
-        CUISINE,
-        MANIFEST,
-        journal,
-        wake_words=_words(journal),
-        reported=ignore,
-        ack_timeout_s=0,
-    )
+    impatient = _link(journal, Socket(), ack_timeout_s=0)
     impatient.send(wire.BeatIntent())
     impatient.send(wire.BeatIntent())
     assert impatient.unacknowledged == ["intent.beat"], "the first beat was given up on"
@@ -296,7 +290,7 @@ async def test_a_long_answer_is_shown_in_messages_the_protocol_allows(journal: J
 
 async def test_what_a_device_reports_about_its_software_goes_to_the_pairing_service(journal: Journal) -> None:
     available = wire.UpdateStatusReport(state=UpdateState.AVAILABLE, version="0.6.0", notes="https://x.org/0.6.0")
-    reported: list[UpdateStatus] = []
+    reported: list[UpdateStatus | WakeWordReport] = []
     async with linked(journal, ALLOWED | {UPDATE}, reported=reported) as (link, socket):
         socket.deliver(wire.encode(available))
         await settle()
@@ -307,7 +301,7 @@ async def test_what_a_device_reports_about_its_software_goes_to_the_pairing_serv
 
 
 async def test_a_device_not_allowed_to_update_is_not_heard_about_its_software(journal: Journal) -> None:
-    reported: list[UpdateStatus] = []
+    reported: list[UpdateStatus | WakeWordReport] = []
     async with linked(journal, reported=reported) as (_, socket):
         socket.deliver(wire.encode(wire.UpdateStatusReport(state=UpdateState.AVAILABLE, version="0.6.0")))
         await settle()
@@ -365,17 +359,7 @@ async def test_a_device_not_allowed_its_microphone_never_wakes(journal: Journal)
 
 async def test_a_link_that_breaks_is_told_apart_from_a_device_leaving(journal: Journal) -> None:
     socket = Socket()
-
-    async def report(_status: UpdateStatus) -> None: ...
-
-    link = SatelliteLink(
-        Connection(cast(WebSocket, socket), ALLOWED),
-        CUISINE,
-        MANIFEST,
-        journal,
-        wake_words=_words(journal),
-        reported=report,
-    )
+    link = _link(journal, socket)
     running = asyncio.create_task(link.run(lambda _link, _text: asyncio.sleep(0)))
     await settle()
     socket.leave(1006)

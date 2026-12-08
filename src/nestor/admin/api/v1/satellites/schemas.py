@@ -25,7 +25,10 @@ from nestor.modules.satellites import (
     Satellite,
     Software,
     UpdateState,
+    WakeEngine,
+    WakeWordReport,
     recommended,
+    same_word,
 )
 from nestor.modules.satellites.service import MAX_ADDITION_TTL_S, MIN_ADDITION_TTL_S
 from nestor.modules.satellites.types import MAX_NAME
@@ -88,6 +91,19 @@ class UpdateOut(BaseModel):
     notes: str | None  # an https address of what it changes, as the device found it: a link, never fetched
 
 
+class WakeOut(BaseModel):
+    """How a device last said it listens for the household's wake word."""
+
+    engine: WakeEngine
+    word: str  # the word it said it listens for
+    current: bool  # that word is the household's as it is now: it applied the last change
+    error: str | None  # why it could not use the model, in English, as the device said
+
+    @classmethod
+    def of(cls, report: WakeWordReport, word: str) -> "WakeOut":
+        return cls(engine=report.engine, word=report.word, current=same_word(report.word, word), error=report.error)
+
+
 class PendingOut(BaseModel):
     pairing_id: str
     device: DeviceOut
@@ -135,6 +151,7 @@ class SatelliteOut(BaseModel):
     calls: bool  # allowed audio.capture and audio.playback: it can be called through
     access: MediaAccessOut  # who may watch it or call through it besides the owners (`PUT …/media/access`)
     awaits_answers: bool  # after a question said unprompted, the assistant listens for the answer (`PUT …/answers`)
+    wake: WakeOut | None  # how it listens for the wake word; None until it says (allowed audio.capture only)
 
     @classmethod
     def of(
@@ -145,8 +162,10 @@ class SatelliteOut(BaseModel):
         heard: frozenset[str] | None,
         words: Phrasebook,
         people: People,
+        wake_word: str,
     ) -> "SatelliteOut":
-        status = pairing.update_status(satellite.id)
+        """`wake_word`: the household's, as it is now."""
+        status, wake = pairing.update_status(satellite.id), pairing.wake_report(satellite.id)
         return cls(
             id=satellite.id,
             name=satellite.name,
@@ -167,6 +186,7 @@ class SatelliteOut(BaseModel):
             calls=satellite.capabilities >= AUDIO,
             access=MediaAccessOut.of(satellite.access, people),
             awaits_answers=satellite.awaits_answers,
+            wake=WakeOut.of(wake, wake_word) if wake else None,
         )
 
 

@@ -101,13 +101,13 @@ from nestor.modules.satellites.types import (
     Wake,
     WakeEngine,
     WakeModel,
+    WakeSensitivity,
     WakeWord,
     WakeWordReport,
-    check_model_format,
     recommended,
     same_word,
 )
-from nestor.modules.satellites.wake_words import WakeModelTooLarge, WakeWords
+from nestor.modules.satellites.wake_words import WakeWords
 
 __all__ = [
     "AUDIO",
@@ -200,12 +200,11 @@ __all__ = [
     "WakeModel",
     "WakeModelAdded",
     "WakeModelRemoved",
-    "WakeModelTooLarge",
+    "WakeSensitivity",
     "WakeWord",
     "WakeWordReport",
     "WakeWordSet",
     "WakeWords",
-    "check_model_format",
     "group",
     "hash_token",
     "normalize_enrollment_code",

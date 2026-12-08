@@ -30,11 +30,11 @@ MANIFEST = Manifest(
 )
 DIGEST = "a3f1" * 16
 MODEL = wire.WakeModelFile(format="livekit-v2", sha256=DIGEST, size=7_000_000)
-KEYWORDS = wire.WakeSettings(word="Richie", variants=("Ritchie", "Richi"), sensitivity=0.5, model=None)
+KEYWORDS = wire.WakeSettings(word="Richie", variants=("Ritchie", "Richi"), sensitivity=0.5)
 
 
 def _intent(**changes: Any) -> wire.WakeWordIntent:
-    fields = {"word": "Richie", "variants": (), "sensitivity": 0.5, "model": None, **changes}
+    fields: dict[str, Any] = {"word": "Richie", "variants": (), "sensitivity": 0.5, **changes}
     return wire.WakeWordIntent(**fields)
 
 
@@ -58,7 +58,7 @@ MESSAGES: list[wire.Message] = [
     ),
     _intent(word="Hé Richie", variants=("Hey Richie",), sensitivity=0.3, model=MODEL),
     _intent(),
-    wire.WakeWordObservation(word="Richie", engine=WakeEngine.MODEL, error=None),
+    wire.WakeWordObservation(word="Richie", engine=WakeEngine.MODEL),
     wire.WakeWordObservation(word="Richie", engine=WakeEngine.KEYWORDS, error="the model failed its SHA-256 check"),
     wire.BehaviorIntent(behavior=Behavior.LISTENING),
     wire.ExpressionIntent(expression=Expression.JOY, intensity=0.7),
@@ -168,31 +168,23 @@ OFF_CONTRACT = {
     "a word with a listening confirmed": _with(wire.WakeObservation(by=Wake.LISTEN), word="hey", score=0.5),
     "an empty wake word": _with(wire.WakeObservation(by=Wake.WORD, word="hey", score=0.5), word=""),
     "a wake score above 1": _with(wire.WakeObservation(by=Wake.WORD, word="hey", score=0.5), score=1.2),
-    "a wake word intent without its model key": {
-        **wire.encode(_intent()),
-        "payload": {"word": "Richie", "variants": [], "sensitivity": 0.5},
-    },
+    "a null wake word model": _with(_intent(), model=None),
     "a wake word intent without its variants": {
         **wire.encode(_intent()),
-        "payload": {"word": "Richie", "sensitivity": 0.5, "model": None},
+        "payload": {"word": "Richie", "sensitivity": 0.5},
     },
     "eleven variants": _with(_intent(), variants=[f"Richie {n}" for n in range(11)]),
     "a variant twice": _with(_intent(), variants=["Ritchie", "Ritchie"]),
     "an empty variant": _with(_intent(), variants=[""]),
     "variants as a string": _with(_intent(), variants="Ritchie"),
     "a sensitivity above 1": _with(_intent(), sensitivity=1.5),
-    "a wake word report without its error key": {
-        **wire.encode(wire.WakeWordObservation(word="Richie", engine=WakeEngine.KEYWORDS, error=None)),
-        "payload": {"word": "Richie", "engine": "keywords"},
-    },
+    "a null wake word error": _with(wire.WakeWordObservation(word="Richie", engine=WakeEngine.KEYWORDS), error=None),
     "a null wake word": _with(_intent(), word=None),
     "a wake word longer than 64 characters": _with(_intent(), word="x" * 65),
     "an unknown wake word engine": _with(
-        wire.WakeWordObservation(word="Richie", engine=WakeEngine.KEYWORDS, error=None), engine="microwakeword"
+        wire.WakeWordObservation(word="Richie", engine=WakeEngine.KEYWORDS), engine="microwakeword"
     ),
-    "an empty wake word error": _with(
-        wire.WakeWordObservation(word="Richie", engine=WakeEngine.KEYWORDS, error=None), error=""
-    ),
+    "an empty wake word error": _with(wire.WakeWordObservation(word="Richie", engine=WakeEngine.KEYWORDS), error=""),
     "a model digest in capitals": _model(sha256=DIGEST.upper()),
     "a short model digest": _model(sha256=DIGEST[:63]),
     "an empty model": _model(size=0),
@@ -200,9 +192,9 @@ OFF_CONTRACT = {
     "a model format starting with a sign": _model(format="-livekit"),
     "a model without its format": _model(format=None),
     "a model with a field of its own": _model(url="https://example.org/model.onnx"),
-    "a welcome whose wake word has no model key": _with(
+    "a welcome whose wake word has a null model": _with(
         wire.Welcome(device_id="d", room="salon", capabilities=()),
-        wake={"word": "Richie", "variants": [], "sensitivity": 0.5},
+        wake={"word": "Richie", "variants": [], "sensitivity": 0.5, "model": None},
     ),
     "a device sleeping for a reason of its own": _with(
         wire.SleepIntent(reason=SleepReason.ANSWERED), reason="cancelled"

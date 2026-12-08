@@ -3,11 +3,10 @@
 Everything the device says is checked against the wire contract and attributed to the *paired*
 device and room, never to what the message claims. Observations become journal events, typed text
 becomes turns of the room's conversation, intents go out (through `RemoteBody` for the body) and are
-acknowledged by id. What the device reports about its software goes to `reported` (the pairing
-service keeps it), how it listens for the household's wake word to `wake_words`, which it gives the device in
-`welcome` and again in `intent.wake_word` when it changes. Its wake state (`wake`) follows what it says
-(`observation.wake`, `observation.wake.cancelled`, `observation.speech.activity`) and sleeps when the link or the audio
-goes down. What the device was not allowed is ignored.
+acknowledged by id. What the device reports about itself goes to `reported` (the pairing service keeps it): its
+software, and how it listens for the household's wake word, which `welcome` gives it. Its wake state (`wake`) follows
+what it says (`observation.wake`, `observation.wake.cancelled`, `observation.speech.activity`) and sleeps when the link
+or the audio goes down. What the device was not allowed is ignored.
 """
 
 import asyncio
@@ -36,7 +35,7 @@ from nestor.modules.satellites import (
     Sleep,
     SpeechActivityObserved,
     UpdateStatus,
-    WakeWord,
+    WakeWordReport,
     WakeWords,
     wire,
 )
@@ -48,7 +47,7 @@ LEFT = frozenset({1000, 1001})  # close codes of a device that closed its link i
 
 
 type Typed = Callable[["SatelliteLink", str], Awaitable[None]]
-type Reported = Callable[[UpdateStatus], Awaitable[None]]  # what the device said about its software
+type Reported = Callable[[UpdateStatus | WakeWordReport], Awaitable[None]]  # what the device said about itself
 
 
 class SatelliteLink(Online):
@@ -104,11 +103,6 @@ class SatelliteLink(Online):
     def update(self, version: str) -> None:
         """Ask the device to install `version` of its software (it was allowed `device.update`)."""
         self.send(wire.UpdateIntent(version=version))
-
-    def tell_wake_word(self, wake: WakeWord) -> None:
-        """The household's word changed: tell the device, when it was allowed `audio.capture` (W7)."""
-        if AUDIO_CAPTURE in self.allowed:
-            self.send(wire.WakeWordIntent.of(wake))
 
     def send(self, message: wire.Message) -> str:
         """Queue `message` for the device; its id."""
@@ -238,7 +232,7 @@ class SatelliteLink(Online):
             case wire.WakeObservation(by=by, word=word, score=score):
                 await self.wake.wake(by, word=word, score=score)
             case wire.WakeWordObservation(word=word, engine=engine, error=error):
-                await self._wake_words.observed(satellite, word, engine, error)
+                await self._reported(WakeWordReport(word=word, engine=engine, error=error))
             case wire.WakeCancelled():
                 await self.wake.sleep(Sleep.CANCELLED)
             case wire.SpeechActivityObservation(active=active):

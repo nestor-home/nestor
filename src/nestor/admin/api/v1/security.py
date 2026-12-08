@@ -49,11 +49,12 @@ class Caller:
 
 
 # Bodies the API takes: none a form of another site can send without the browser asking first (CORS preflight).
-BODIES = frozenset({"application/json", "audio/wav"})
+BODIES = frozenset({"application/json", "audio/wav", "application/octet-stream"})
 
 
 async def json_only(request: Request) -> None:
-    """Applied to the whole API: an unsafe request with a body must declare it as JSON (or a WAV recording)."""
+    """Applied to the whole API: an unsafe request with a body must declare it as JSON (or a WAV recording, or a
+    file sent as it is)."""
     if request.method not in UNSAFE:
         return
     has_body = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
