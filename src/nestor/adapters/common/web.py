@@ -15,7 +15,7 @@ import httpcore
 import httpx
 from httpcore._backends.anyio import AnyIOBackend  # `httpcore.AnyIOBackend` is a placeholder without anyio
 
-from nestor.adapters.common.http import USER_AGENT, retry_after, retryable
+from nestor.adapters.common.http import USER_AGENT, retry_after, retryable, within
 from nestor.adapters.common.text import Page, page_text
 from nestor.adapters.documents.reader import HTML
 from nestor.core import ProviderError
@@ -89,13 +89,9 @@ class PublicWeb:
         raise WebError(f"{url} redirects too many times", transient=False)
 
     async def _body(self, response: httpx.Response) -> bytes:
-        chunks, size = [], 0
-        async for chunk in response.aiter_bytes():
-            chunks.append(chunk)
-            size += len(chunk)
-            if size > self._max_bytes:
-                raise WebError(f"{response.url} is larger than {self._max_bytes // 1_000_000} MB", transient=False)
-        return b"".join(chunks)
+        if (body := await within(response, self._max_bytes)) is None:
+            raise WebError(f"{response.url} is larger than {self._max_bytes // 1_000_000} MB", transient=False)
+        return body
 
 
 async def readable(fetched: Fetched, reader: DocumentReader) -> Page:

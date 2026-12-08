@@ -94,6 +94,17 @@ async def sse_payloads(lines: AsyncIterator[str], error: Failure) -> AsyncGenera
         yield payload
 
 
+async def within(response: httpx.Response, max_bytes: int) -> bytes | None:
+    """The body of `response`, read as it streams; `None` as soon as it grows past `max_bytes`."""
+    chunks, size = [], 0
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        if size > max_bytes:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def signature(secret: str, body: bytes) -> str:
     """`sha256=<hex HMAC-SHA256 of body>`, how GitHub, Meta and Nestor's webhook sign a body."""
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
@@ -201,13 +212,9 @@ class HttpApi:
     async def download(self, path: str, *, max_bytes: int, **kwargs: Any) -> bytes:
         """A file, read until `max_bytes`: a larger one is refused (`ProviderError`, not transient)."""
         async with self.stream("GET", path, **kwargs) as response:
-            chunks, size = [], 0
-            async for chunk in response.aiter_bytes():
-                size += len(chunk)
-                if size > max_bytes:
-                    raise self.error(f"{path}: larger than {max_bytes // 1_000_000} MB", transient=False)
-                chunks.append(chunk)
-            return b"".join(chunks)
+            if (body := await within(response, max_bytes)) is None:
+                raise self.error(f"{path}: larger than {max_bytes // 1_000_000} MB", transient=False)
+            return body
 
     @contextlib.asynccontextmanager
     async def stream(

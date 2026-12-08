@@ -4,7 +4,7 @@ import json
 
 import httpx
 
-from nestor.adapters.common.http import open_client
+from nestor.adapters.common.http import open_client, within
 from nestor.core import ProviderError
 from nestor.modules.system import ReleaseFeed, Releases
 
@@ -32,16 +32,12 @@ class HttpReleaseFeed(ReleaseFeed):
 
     async def fetch(self) -> Releases:
         assert self._client is not None, "start the feed first"
-        body = bytearray()
         try:
             async with self._client.stream("GET", self.url) as response:
                 if response.status_code != 200:
                     raise ProviderError(PROVIDER, f"{self.url}: HTTP {response.status_code}", transient=True)
-                async for chunk in response.aiter_bytes():  # read no further than a feed can weigh
-                    body += chunk
-                    if len(body) > MAX_BYTES:
-                        raise ProviderError(PROVIDER, f"{self.url}: over {MAX_BYTES} bytes, not a release feed",
-                                            transient=False)  # fmt: skip
+                if (body := await within(response, MAX_BYTES)) is None:  # read no further than a feed can weigh
+                    raise ProviderError(PROVIDER, f"{self.url}: over {MAX_BYTES} bytes, not a feed", transient=False)
         except httpx.HTTPError as error:
             raise ProviderError(PROVIDER, f"{self.url}: {type(error).__name__}", transient=True) from None
         try:
