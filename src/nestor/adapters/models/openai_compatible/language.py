@@ -18,7 +18,7 @@ from contextlib import aclosing
 
 import httpx
 
-from nestor.adapters.common.http import identity, provider_error, streamed_lines
+from nestor.adapters.common.http import open_client, provider_error, streamed_lines
 from nestor.adapters.models.common import brand, on_premises
 from nestor.adapters.models.openai_compatible.stream import ChunkDecoder
 from nestor.adapters.models.openai_compatible.wire import wire_messages, wire_tool
@@ -70,10 +70,10 @@ class OpenAICompatibleLanguage(LanguageModel):
         return {"model": self._model}
 
     async def start(self) -> None:
-        headers = {**identity(self._base_url), "Accept": "text/event-stream"}
+        headers = {"Accept": "text/event-stream"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
-        self._client = httpx.AsyncClient(base_url=self._base_url, headers=headers, timeout=self._timeout)
+        self._client = open_client(self._base_url, headers=headers, timeout=self._timeout)
 
     async def close(self) -> None:
         client, self._client = self._client, None

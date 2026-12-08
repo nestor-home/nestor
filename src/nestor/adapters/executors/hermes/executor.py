@@ -5,6 +5,7 @@ from typing import Any
 
 import httpx
 
+from nestor.adapters.common.http import open_client
 from nestor.adapters.executors.common import INSTRUCTIONS, QUESTION_INSTRUCTIONS, described
 from nestor.adapters.executors.hermes.runs import (
     UnexpectedReply,
@@ -78,8 +79,8 @@ class HermesExecutor(RemoteExecutor):
 
     async def start(self) -> None:
         if self._client is None:
-            self._client = httpx.AsyncClient(
-                base_url=self._base_url,
+            self._client = open_client(
+                self._base_url,
                 headers={"Authorization": f"Bearer {self._api_key}"},
                 timeout=self._timeout_s,
                 transport=self._transport,
