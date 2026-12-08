@@ -133,9 +133,7 @@ function BrokenCard({ connection: c }: { connection: Connection }) {
         aside={<ConnectionStatusMark status={c.status} />}
       >
         <span className="grid gap-1">
-          <span className="text-body text-ink">
-            {t("conn-fix-reauth", { assistant: me.assistant })}
-          </span>
+          <span className="text-body text-ink">{t("conn-fix-reauth", { assistant: me.assistant })}</span>
           {c.status_reason ? (
             <span className="font-mono text-meta text-ink-muted">{rendered(c.status_reason)}</span>
           ) : null}
