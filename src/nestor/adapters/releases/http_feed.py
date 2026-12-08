@@ -4,6 +4,7 @@ import json
 
 import httpx
 
+from nestor.adapters.common.http import open_client
 from nestor.core import ProviderError
 from nestor.modules.system import ReleaseFeed, Releases
 
@@ -22,7 +23,7 @@ class HttpReleaseFeed(ReleaseFeed):
 
     async def start(self) -> None:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=self._timeout_s, follow_redirects=True)
+            self._client = open_client(timeout=self._timeout_s, follow_redirects=True)
 
     async def close(self) -> None:
         if self._own_client and self._client is not None:

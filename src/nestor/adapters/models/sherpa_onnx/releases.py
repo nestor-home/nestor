@@ -8,6 +8,7 @@ from pathlib import Path
 
 import httpx
 
+from nestor.adapters.common.http import open_client
 from nestor.core import ProviderError
 
 UNPACKED = ".unpacked"  # written once a release is unpacked
@@ -22,7 +23,7 @@ async def fetch(url: str, path: Path, sha256: str, *, provider: str) -> None:
     digest = hashlib.sha256()
     try:
         async with (
-            httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(60, connect=10)) as client,
+            open_client(follow_redirects=True, timeout=httpx.Timeout(60, connect=10)) as client,
             client.stream("GET", url) as response,
         ):
             if response.is_error:
