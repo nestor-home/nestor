@@ -10,16 +10,15 @@ Change notifications arrive differently per era: handshake-era servers push
 `notifications/tools/list_changed` to the message handler; 2026-07-28 servers deliver them only on a
 `subscriptions/listen` stream the client opens. Either way the tool list is fetched again.
 
-A dropped session (transport error, closed stream, protocol error) is not retried in a loop: the
-provider then lists no tools, and the next call — or the next look at `tools()`, at most every
-`retry_after_s` — opens a new session. Tool results are passed on unchanged: the toolbox keeps a long one aside.
+A dropped session (transport error, closed stream, protocol error), or a server down at start, leaves the provider
+with no tools; it tries again every `retry_after_s` until the server answers, and a call meanwhile tries at once.
+Tool results are passed on unchanged: the toolbox keeps a long one aside.
 """
 
 import asyncio
 import json
 import logging
 import re
-import time
 from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from enum import StrEnum
@@ -185,7 +184,6 @@ class McpToolProvider(ToolProvider):
         self._session: _Session | None = None
         self._lock = asyncio.Lock()
         self._closed = False
-        self._next_retry = 0.0
         self._retry: asyncio.Task[None] | None = None
         self._availability = Availability(logger, lambda: self.name, "its tools are missing until it answers")
 
@@ -198,6 +196,7 @@ class McpToolProvider(ToolProvider):
             if not error.transient:
                 raise
             self._availability.lost(error)
+            self._heal()
 
     async def connect(self) -> None:
         """Opens the session now, or says why not (`ProviderError`, transient when trying again may help)."""
@@ -229,7 +228,7 @@ class McpToolProvider(ToolProvider):
         session = self._session
         if session is not None and session.alive:
             return session.tools
-        self._reconnect_soon()
+        self._heal()
         return ()
 
     async def close(self) -> None:
@@ -310,6 +309,7 @@ class McpToolProvider(ToolProvider):
         except Exception as error:
             if ready.done():
                 self._availability.lost(_reason(error))
+                self._heal()
             else:
                 ready.set_exception(error)
         finally:
@@ -322,22 +322,26 @@ class McpToolProvider(ToolProvider):
             session.tools = self._convert(await _list_tools(session.client))
             logger.info("%s: tool list changed, %d tools", self.name, len(session.tools))
 
-    def _reconnect_soon(self) -> None:
-        """Schedules one attempt to reopen the session, at most every `retry_after_s`."""
-        if self._closed or time.monotonic() < self._next_retry:
+    def _heal(self) -> None:
+        """Tries again now, then every `retry_after_s` until the server answers, unless that is already under way."""
+        if self._closed or (self._retry is not None and not self._retry.done()):
             return
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:  # looked at outside the event loop: nothing to schedule on
             return
-        self._next_retry = time.monotonic() + self._retry_after_s
-        self._retry = loop.create_task(self._try_open(), name=f"mcp:{self.name}:reconnect")
+        self._retry = loop.create_task(self._healing(), name=f"mcp:{self.name}:reconnect")
 
-    async def _try_open(self) -> None:
-        try:
-            await self._open()
-        except _Unreachable as error:
-            self._availability.lost(error)
+    async def _healing(self) -> None:
+        while not self._closed:
+            try:
+                await self._open()
+                return
+            except _Unreachable as error:
+                self._availability.lost(error)
+                if not error.transient:  # refused credentials: only a person can fix them
+                    return
+            await asyncio.sleep(self._retry_after_s)
 
     def _transport_streams(self, url: str, auth: httpx2.Auth | None, errors: _HttpErrors) -> Any:
         hooks: dict[str, list[Callable[..., Any]]] = {"response": [errors]}
