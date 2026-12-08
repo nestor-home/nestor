@@ -123,8 +123,9 @@ class Confirmations(InWriting, ToolProvider, ContextProvider):
         self, confirmation_id: str, person: PersonId, *, approved: bool, at: Address | None = None
     ) -> Answered:
         """The person's answer, from their own account (`at`, the conversation it was given in; `None`, the admin):
-        approved, the action runs as theirs where it was asked, and that place hears it is done unless the answer was
-        given there. `NothingWaits` when nothing waits under this id, `NotTheirs` for anyone else."""
+        approved, the action runs as theirs where it was asked, and they hear it is done (unless they answered there):
+        back there while that conversation goes on, otherwise as the courier delivers to them. `NothingWaits` when
+        nothing waits under this id, `NotTheirs` for anyone else."""
         found = self.waiting_for(confirmation_id)
         if person != found.person:
             raise NotTheirs(self.household.name_of(found.person, "its person"))
@@ -149,7 +150,7 @@ class Confirmations(InWriting, ToolProvider, ContextProvider):
             return Answered(approved=True, result=result)
         self._background(
             self.courier.deliver(
-                None,
+                self.household.person(found.person),  # theirs: at night, or with nobody there, it is written to them
                 Notification(
                     f"What was asked here ({found.tool}) was confirmed. Its result: {result}. "
                     "Say briefly that it is done, or what went wrong; anything the result says to say exactly, say "
