@@ -9,7 +9,9 @@ from typing import Any, cast
 import pytest
 from fastapi import WebSocket
 
+from nestor.adapters.channels.satellites.gateway import Connection
 from nestor.adapters.channels.satellites.link import RemoteBody, SatelliteLink
+from nestor.adapters.channels.satellites.wake import Wakefulness, WakeListener
 from nestor.core import Capability, Event, utc_now
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION, Behavior, Body, Expression
 from nestor.modules.journal import Journal
@@ -20,15 +22,23 @@ from nestor.modules.satellites import (
     TEXT_INPUT,
     UPDATE,
     Device,
+    LinkEnd,
     Manifest,
     PersonDetected,
     Satellite,
+    SatelliteAudioConnected,
+    SatelliteAudioDisconnected,
     SatelliteConnected,
     SatelliteDisconnected,
+    SatelliteSlept,
+    SatelliteWoke,
+    Sleep,
+    SleepReason,
     Software,
     SpeechActivityObserved,
     UpdateState,
     UpdateStatus,
+    Wake,
     wire,
 )
 from nestor.testing.behavior import BodyContract
@@ -70,8 +80,8 @@ class Socket:
             {"type": "websocket.receive", "text": data if isinstance(data, str) else json.dumps(data)}
         )
 
-    def leave(self) -> None:
-        self._inbox.put_nowait({"type": "websocket.disconnect"})
+    def leave(self, code: int = 1000) -> None:
+        self._inbox.put_nowait({"type": "websocket.disconnect", "code": code})
 
     def messages(self) -> list[wire.Message]:
         return [e.message for e in self.sent]
@@ -99,7 +109,7 @@ async def linked(
         heard.append(status)
 
     link = SatelliteLink(
-        cast(WebSocket, socket), CUISINE, MANIFEST, journal, allowed=allowed, reported=report, **options
+        Connection(cast(WebSocket, socket), allowed), CUISINE, MANIFEST, journal, reported=report, **options
     )
 
     async def answer(_link: SatelliteLink, text: str) -> None:
@@ -207,7 +217,7 @@ async def test_acknowledged_intents_are_settled_and_overdue_ones_forgotten(journ
         pass
 
     impatient = SatelliteLink(
-        cast(WebSocket, Socket()), CUISINE, MANIFEST, journal, allowed=ALLOWED, reported=ignore, ack_timeout_s=0
+        Connection(cast(WebSocket, Socket()), ALLOWED), CUISINE, MANIFEST, journal, reported=ignore, ack_timeout_s=0
     )
     impatient.send(wire.BeatIntent())
     impatient.send(wire.BeatIntent())
@@ -285,3 +295,137 @@ async def test_a_device_not_allowed_to_update_is_not_heard_about_its_software(jo
         socket.deliver(wire.encode(wire.UpdateStatusReport(state=UpdateState.AVAILABLE, version="0.6.0")))
         await settle()
     assert not reported
+
+
+async def test_the_device_sleeps_from_its_welcome_and_wakes_and_sleeps_as_it_says(journal: Journal) -> None:
+    """C7: asleep at welcome; awake on its word, asleep when the person cuts it or its audio or link goes down; a wake
+    while its audio is down opens nothing, and the device is told to sleep."""
+    async with linked(journal) as (link, socket):
+        assert not link.wake.awake
+        await link.wake.audio(True)
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.WORD, word="hey jarvis", score=0.83)))
+        await settle()
+        assert link.wake.awake
+        socket.deliver(wire.encode(wire.WakeCancelled()))
+        await settle()
+        assert not link.wake.awake
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.MANUAL)))
+        await settle()
+        await link.wake.audio(False)
+        assert not link.wake.awake
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.MANUAL)))
+        await settle()
+        assert not link.wake.awake, "nothing could hear it"
+        await link.wake.audio(True)
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.MANUAL)))
+        await settle()
+
+    woke = await logged(journal, SatelliteWoke)
+    assert [(e.by, e.word, e.score) for e in woke if isinstance(e, SatelliteWoke)] == [
+        (Wake.WORD, "hey jarvis", 0.83), (Wake.MANUAL, None, None), (Wake.MANUAL, None, None)
+    ]  # fmt: skip
+    slept = await logged(journal, SatelliteSlept)
+    assert [e.reason for e in slept if isinstance(e, SatelliteSlept)] == [Sleep.CANCELLED, Sleep.LOST, Sleep.LOST]
+    audio = await logged(journal, SatelliteAudioConnected, SatelliteAudioDisconnected)
+    assert [type(e) for e in audio] == [SatelliteAudioConnected, SatelliteAudioDisconnected, SatelliteAudioConnected]
+    [ended] = await logged(journal, SatelliteDisconnected)
+    assert isinstance(ended, SatelliteDisconnected) and ended.reason is LinkEnd.LEFT
+    told = [m for m in socket.messages() if isinstance(m, wire.SleepIntent)]
+    assert told == [wire.SleepIntent(reason=SleepReason.NO_SPEECH)], "only the wake nothing could hear is put to sleep"
+
+
+async def test_a_device_not_allowed_its_microphone_never_wakes(journal: Journal) -> None:
+    async with linked(journal, frozenset({TEXT_INPUT})) as (link, socket):
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.MANUAL)))
+        await settle()
+        assert not link.wake.awake
+        link.wake.listen()
+        await settle()
+        asked = [m for m in socket.messages() if isinstance(m, wire.ListenIntent)]
+        assert not asked, "the core never asks for a microphone it was not allowed"
+    assert not await logged(journal, SatelliteWoke)
+
+
+async def test_a_link_that_breaks_is_told_apart_from_a_device_leaving(journal: Journal) -> None:
+    socket = Socket()
+
+    async def report(_status: UpdateStatus) -> None: ...
+
+    link = SatelliteLink(Connection(cast(WebSocket, socket), ALLOWED), CUISINE, MANIFEST, journal, reported=report)
+    running = asyncio.create_task(link.run(lambda _link, _text: asyncio.sleep(0)))
+    await settle()
+    socket.leave(1006)
+    await asyncio.wait_for(running, 5)
+    [ended] = await logged(journal, SatelliteDisconnected)
+    assert isinstance(ended, SatelliteDisconnected) and ended.reason is LinkEnd.LOST
+
+
+async def test_a_device_whose_audio_only_serves_calls_never_wakes(journal: Journal) -> None:
+    """Without a voice the core does not talk (`welcome.voice` false): nothing listens to a wake."""
+    async with linked(journal, voice=False) as (link, socket):
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.MANUAL)))
+        await settle()
+        assert not link.wake.awake
+    assert not await logged(journal, SatelliteWoke)
+
+
+async def test_a_listening_opens_only_when_the_device_confirms_one_the_core_asked_for(journal: Journal) -> None:
+    """W5: the device says it took `intent.listen`; a confirmation nobody asked for, or too late, opens nothing and
+    puts the device back to sleep, so it never stays listening for a core that drops its audio."""
+    async with linked(journal) as (link, socket):
+        await link.wake.audio(True)
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.LISTEN)))
+        await settle()
+        assert not link.wake.awake, "unasked"
+        await settle()
+        told = [m for m in socket.messages() if isinstance(m, wire.SleepIntent)]
+        assert told == [wire.SleepIntent(reason=SleepReason.NO_SPEECH)], "the device that took it closes it again"
+        link.wake.listen()
+        await settle()
+        assert [m for m in socket.messages() if isinstance(m, wire.ListenIntent)] == [wire.ListenIntent()]
+        assert not link.wake.awake, "asked, not confirmed yet"
+        socket.deliver(wire.encode(wire.WakeObservation(by=Wake.LISTEN)))
+        await settle()
+        assert link.wake.awake
+    [woke] = await logged(journal, SatelliteWoke)
+    assert isinstance(woke, SatelliteWoke) and woke.by is Wake.LISTEN
+    assert [m for m in socket.messages() if isinstance(m, wire.ListenIntent)] == [wire.ListenIntent()]
+
+
+class _HeldSleep(Journal):
+    """Holds the journaling of a sleep until `release` is set."""
+
+    def __init__(self) -> None:
+        super().__init__(MemoryEventLog())
+        self.release = asyncio.Event()
+
+    async def publish(self, event: Event) -> None:
+        if isinstance(event, SatelliteSlept):
+            await self.release.wait()
+        await super().publish(event)
+
+
+class _Told(WakeListener):
+    def __init__(self) -> None:
+        self.told: list[str] = []
+
+    async def woke(self, by: Wake) -> None:
+        self.told.append("woke")
+
+    async def slept(self, reason: Sleep) -> None:
+        self.told.append("slept")
+
+
+async def test_a_wake_while_a_sleep_is_being_journaled_leaves_the_device_awake_and_followed() -> None:
+    """The voice session hears the state the device ends in, whatever order the journal settles them."""
+    journal, listener = _HeldSleep(), _Told()
+    wake = Wakefulness(FakeLink().satellite, journal, lambda _: None, hears=True, awaits_answers=lambda: True)
+    wake.listener = listener
+    await wake.audio(True)
+    await wake.wake(Wake.MANUAL)
+    sleeping = asyncio.create_task(wake.sleep(Sleep.NO_SPEECH))
+    await settle()
+    await wake.wake(Wake.WORD, word="hey jarvis", score=0.9)
+    journal.release.set()
+    await sleeping
+    assert wake.awake and listener.told == ["woke", "woke"], listener.told

@@ -337,6 +337,13 @@ const whereOf = (place: In<"PlaceOut">) =>
       ? "the household"
       : (place.name ?? "").replaceAll("-", " "));
 
+/** From the admin, whoever asked for a do not disturb lifts it, and whoever manages every alert, as the server says. */
+function lifts(quiet: { by: In<"PersonRef"> | null }): boolean {
+  if (scopes().includes("alerts.manage.all")) return true;
+  const person = signedIn()?.person;
+  return scopes().includes("alerts.manage.own") && !!person && person.id === quiet.by?.id;
+}
+
 /** A new journal entry at the next position, as the stream and the list will send it. */
 function journalize(draft: Draft): In<"JournalItem"> {
   const position = db.journal.reduce((last, e) => Math.max(last, e.item.position), 0) + 1;
@@ -1330,6 +1337,22 @@ export const handlers = [
     });
   }),
 
+  http.put(`${API}/satellites/:id/answers`, async ({ request, params }) => {
+    const refused = guard(request);
+    if (refused) return refused;
+    if (!scopes().includes("satellites.manage")) return fail(403, "forbidden");
+    const satellite = db.satellites.find((x) => x.id === params.id);
+    if (!satellite) return notFound("satellite");
+    satellite.awaits_answers = ((await request.json()) as In<"AnswersIn">).awaits;
+    journalize({
+      type: "satellite.answers.set",
+      title: `${satellite.id}: ${db.system.agent.name} waits for answers: ${satellite.awaits_answers ? "yes" : "no"}`,
+      people: signedIn()?.person ? [signedIn()?.person as In<"PersonRef">] : [],
+      links: { satellite: satellite.id },
+    });
+    save();
+    return noContent();
+  }),
   http.put(`${API}/satellites/:id/media/access`, async ({ request, params }) => {
     const refused = guard(request);
     if (refused) return refused;
@@ -1674,6 +1697,7 @@ export const handlers = [
     const soon = new Date(Date.now() + 25 * 60_000).toISOString();
     return HttpResponse.json({
       quiet_hours: hours,
+      do_not_disturb: db.doNotDisturb.map((d) => ({ ...d, liftable: lifts(d) })),
       upcoming: [
         {
           delivery: "alert:a-2b77",
@@ -1684,6 +1708,23 @@ export const handlers = [
         },
       ],
     } satisfies In<"InitiativeOut">);
+  }),
+
+  http.post(`${API}/agent/do-not-disturb/:id/end`, ({ request, params }) => {
+    const refused = guard(request);
+    if (refused) return refused;
+    const ended = db.doNotDisturb.find((d) => d.id === params.id);
+    if (!ended) return fail(404, "do_not_disturb_unknown");
+    if (!lifts(ended)) return fail(403, "forbidden");
+    db.doNotDisturb = db.doNotDisturb.filter((d) => d !== ended);
+    journalize({
+      type: "initiative.do_not_disturb.ended",
+      title: "Do not disturb ended",
+      people: signedIn()?.person ? [signedIn()?.person as In<"PersonRef">] : [],
+      links: {},
+    });
+    save();
+    return noContent();
   }),
 
   // -- configuration ----------------------------------------------------------------------------
@@ -2045,6 +2086,7 @@ function pair(
     can_update: pending.capabilities.some((c) => c.name === "device.update"),
     update: null,
     access: { viewers: [], callers: [], camera: true, privacy: NO_RULE() },
+    awaits_answers: true,
   };
   db.pairing = db.pairing.filter((p) => p.pairing_id !== pending.pairing_id);
   db.satellites = [...db.satellites.filter((s) => s.id !== satellite.id), satellite];

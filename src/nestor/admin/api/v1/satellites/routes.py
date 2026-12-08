@@ -22,6 +22,7 @@ from nestor.admin.api.v1.satellites.schemas import (
     AdditionIn,
     AdditionOut,
     AdditionsOut,
+    AnswersIn,
     ApprovalIn,
     MethodOut,
     MethodsOut,
@@ -204,6 +205,16 @@ async def approve_satellite(request: Request, caller: Pairer, body: ApprovalIn) 
     return SatelliteOut.of(
         satellite, nestor.pairing, people.ref(caller.person), nestor.heard_rooms(), caller.phrasebook, people
     )
+
+
+@router.put("/satellites/{device_id}/answers", status_code=204)
+async def set_answers(request: Request, caller: Pairer, device_id: str, body: AnswersIn) -> Response:
+    """Whether the assistant, after a question it says unprompted on the device, listens there for the answer."""
+    try:
+        await state(request).nestor.pairing.set_answers(device_id, body.awaits, by=caller.person)
+    except KeyError:
+        raise not_found("satellite_unknown") from None
+    return Response(status_code=204)
 
 
 @router.delete("/satellites/{device_id}", status_code=204)

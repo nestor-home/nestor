@@ -6,6 +6,7 @@ import type {
   Confirmation,
   Connection,
   Connector,
+  DoNotDisturb,
   Executors,
   Home,
   Invitation,
@@ -60,6 +61,7 @@ export interface Db {
   satellites: Satellite[];
   tasks: TaskThread[];
   alerts: Alert[];
+  doNotDisturb: Omit<DoNotDisturb, "liftable">[]; // soonest to end first; liftable depends on who asks
   inbound: string[]; // what the inbound sources of the file bring (feeds, pages, webhooks), beside the accounts'
   messages: Messages;
   confirmations: Confirmation[];
@@ -75,7 +77,7 @@ export interface Db {
 }
 
 /** Bumped when the shape changes; the stress fixture keeps its own copy. */
-const KEY = () => (stressed() ? "nestor.mock.db.v24.stress" : "nestor.mock.db.v24");
+const KEY = () => (stressed() ? "nestor.mock.db.v25.stress" : "nestor.mock.db.v25");
 
 export function fresh(): Db {
   const settings = config.fresh();
@@ -107,6 +109,7 @@ export function fresh(): Db {
     satellites,
     tasks,
     alerts: fixtures.alerts(),
+    doNotDisturb: fixtures.doNotDisturb(),
     inbound: brought(doc),
     messages: fixtures.messages(),
     confirmations: fixtures.confirmations(),

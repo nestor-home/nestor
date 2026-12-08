@@ -19,7 +19,7 @@ from nestor.modules.conversation import About, Agent, Attachments, ModelChoice, 
 from nestor.modules.household import Account, Household, Person
 from nestor.modules.initiative import QuietHours
 from nestor.modules.journal import Journal
-from nestor.modules.satellites import SatelliteDisconnected, SpeechActivityObserved
+from nestor.modules.satellites import SatelliteSlept, SatelliteWoke, Sleep, Wake
 from nestor.testing.cognition import ScriptedExecutor, ScriptedModel
 from nestor.testing.i18n import EchoLocalizer
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
@@ -99,17 +99,19 @@ async def test_an_unprompted_message_being_written_is_thought_not_spoken(world: 
     assert states == [Activity.THINKING, Activity.IDLE]
 
 
-async def test_someone_heard_by_a_satellite_comes_first_until_they_stop_or_it_leaves(world: World) -> None:
-    def heard(active: bool, device: str = "reachy") -> SpeechActivityObserved:
-        return SpeechActivityObserved(source="satellite", device_id=device, room="salon", active=active)
+async def test_an_awake_satellite_comes_first_until_it_sleeps_again(world: World) -> None:
+    def woke(device: str = "reachy") -> SatelliteWoke:
+        return SatelliteWoke(source="satellite", device_id=device, room="salon", by=Wake.MANUAL)
+
+    def slept(reason: Sleep, device: str = "reachy") -> SatelliteSlept:
+        return SatelliteSlept(source="satellite", device_id=device, room="salon", reason=reason, turn=False)
 
     publish = world.journal.publish
-    assert await world.changed(lambda: publish(heard(True))) is Activity.LISTENING
+    assert await world.changed(lambda: publish(woke())) is Activity.LISTENING
     assert world.monitor.current().listening_rooms == ("salon",)
-    assert await world.changed(lambda: publish(heard(False))) is Activity.IDLE
-    await world.changed(lambda: publish(heard(True)))
-    gone = SatelliteDisconnected(source="satellite", device_id="reachy", room="salon")
-    assert await world.changed(lambda: publish(gone)) is Activity.IDLE, "a device that leaves hears no one"
+    assert await world.changed(lambda: publish(slept(Sleep.ANSWERED))) is Activity.IDLE
+    await world.changed(lambda: publish(woke()))
+    assert await world.changed(lambda: publish(slept(Sleep.LOST))) is Activity.IDLE, "a device that leaves hears no one"
 
 
 async def test_a_delegated_task_keeps_it_working_until_it_ends() -> None:
@@ -153,6 +155,6 @@ async def test_without_quiet_hours_nothing_turns_and_closing_stops_following() -
         async with world.monitor:
             assert world.monitor.current().state is Activity.IDLE, "no quiet hours: never asleep"
         change = world.monitor.changes()
-        await world.journal.publish(SpeechActivityObserved(source="s", device_id="d", room="salon", active=True))
+        await world.journal.publish(SatelliteWoke(source="s", device_id="d", room="salon", by=Wake.MANUAL))
         await asyncio.sleep(0.01)
         assert not change.is_set(), "once closed, it follows nothing"

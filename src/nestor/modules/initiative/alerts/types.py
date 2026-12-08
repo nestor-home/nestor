@@ -63,7 +63,7 @@ class RingCause(StrEnum):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Alert:
     """A durable commitment: when its trigger fires (a moment `at`, `times` on `days`, or an item of `kinds`), and its
-    `condition` holds if it has one, Nestor follows `instruction` for `owner`. `urgent` is set once, at creation."""
+    `condition` holds if it has one, Nestor follows `instruction` for `owner`."""
 
     title: str  # the short name the household knows it by: "Colis de la poussette"
     instruction: str  # what Nestor does when it rings, in its words: "tell Mathis the parcel arrived"
@@ -74,7 +74,6 @@ class Alert:
     condition: str | None = None  # in plain language: "the price is under 135 $"
     frequency: Frequency = Frequency.ONCE
     until: datetime | None = None
-    urgent: bool = False
     owner: PersonId | None = None
     created_in: Address | None = None
     id: str = field(default_factory=lambda: new_id()[:8])

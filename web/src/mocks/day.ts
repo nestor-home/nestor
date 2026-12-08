@@ -138,6 +138,19 @@ export function day(now = Date.now()): JournalEvent[] {
       links: { session: "s-odile" },
     },
     {
+      type: "satellite.woke",
+      title: `pi-bedroom heard its wake word (room “${BEDROOM}”)`,
+      detail: fr("“hey jarvis”, confidence 71%", "« hey jarvis », confiance 71 %"),
+      room: BEDROOM,
+      links: { satellite: "pi-bedroom" },
+    },
+    {
+      type: "satellite.slept",
+      title: `pi-bedroom stopped listening (room “${BEDROOM}”): nobody spoke`,
+      room: BEDROOM,
+      links: { satellite: "pi-bedroom" },
+    },
+    {
       type: "observation.speech.activity",
       title: `Speech detected near reachy-office (room “${OFFICE}”)`,
       room: OFFICE,
@@ -1431,6 +1444,14 @@ export const LIVE: ItemDraft[] = [
   {
     type: "observation.speech.activity",
     title: `Speech detected near reachy-living-room (room “${LIVING_ROOM}”)`,
+    room: LIVING_ROOM,
+    links: { satellite: "reachy-living-room" },
+    brand: null,
+  },
+  {
+    type: "satellite.woke",
+    title: `reachy-living-room heard its wake word (room “${LIVING_ROOM}”)`,
+    detail: fr("“hey jarvis”, confidence 94%", "« hey jarvis », confiance 94 %"),
     room: LIVING_ROOM,
     links: { satellite: "reachy-living-room" },
     brand: null,

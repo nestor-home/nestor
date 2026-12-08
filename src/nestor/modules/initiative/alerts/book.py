@@ -67,7 +67,6 @@ class AlertBook(Component):
             condition=alert.condition,
             frequency=alert.frequency,
             until=alert.until,
-            urgent=alert.urgent,
             owner=alert.owner,
             created_in=alert.created_in,
             exchange=exchange,

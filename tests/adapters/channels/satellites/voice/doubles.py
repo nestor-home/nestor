@@ -23,11 +23,14 @@ from pipecat.services.tts_service import TTSService
 from pipecat.utils.time import time_now_iso8601
 
 from nestor.adapters.channels.satellites.voice.speech import Speech
+from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.adapters.models.pipecat.eager import EagerSentenceFlush
 from nestor.core import Capability, PersonId, utc_now
 from nestor.modules.channels import Address, Assistant, InboundMessage, MessageEnd, Reply, Sender
 from nestor.modules.identity import Heard
-from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Satellite, wire
+from nestor.modules.journal import Journal
+from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Satellite, Wake, wire
+from nestor.testing.journal import MemoryEventLog
 from nestor.testing.satellites import SOFTWARE
 
 from .replay import ReplayTransport, ScenarioClock
@@ -53,7 +56,7 @@ class ScriptedSTT(STTService):
         super().__init__(settings=STTSettings(model=None, language=None))
         self._clock = transport.clock
         self._words: list[tuple[float, str]] = []
-        spans = spans or [(u.at_s, u.end_s) for u in transport.script]
+        spans = spans if spans is not None else [(u.at_s, u.end_s) for u in transport.script]
         for (start, end), text in zip(spans, texts, strict=True):
             words = text.replace("...", " ").split()
             step = (end - start) / len(words)
@@ -61,8 +64,10 @@ class ScriptedSTT(STTService):
         self._latency_s = latency_s
         self._fail_at_s = fail_at_s
         self._pending: list[str] = []
+        self.received = 0  # bytes of audio it was given
 
     async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame | None, None]:
+        self.received += len(audio)
         if self._fail_at_s is not None:
             if self._clock.now() >= self._fail_at_s:
                 self._fail_at_s = float("inf")
@@ -208,9 +213,18 @@ class FakeAssistant(Assistant):
 
 
 class FakeLink:
-    """The link of a paired satellite in the living room: what the core sends it is kept."""
+    """The link of a paired satellite in the living room: what the core sends it is kept, its wake state is the real
+    one, journaled in `journal`; `awaits_answers` is the household's setting; `confirms`: the device takes
+    `intent.listen` and says so, as one that just played the core's voice does (W5). With a `clock`, `timed` says when
+    each message was sent."""
 
-    def __init__(self, *allowed: Capability, room: str = "salon", device_id: str = "enceinte-salon") -> None:
+    def __init__(
+        self,
+        *allowed: Capability,
+        room: str = "salon",
+        device_id: str = "enceinte-salon",
+        clock: ScenarioClock | None = None,
+    ) -> None:
         self.allowed = frozenset(allowed or (AUDIO_CAPTURE, AUDIO_PLAYBACK))
         self.satellite = Satellite(
             id=device_id,
@@ -223,9 +237,23 @@ class FakeLink:
             protocol=PROTOCOL,
         )
         self.sent: list[wire.Message] = []
+        self.timed: list[tuple[float, wire.Message]] = []
+        self._clock = clock
+        self.awaits_answers = True
+        self.confirms = True
+        self._confirming: set[asyncio.Task[None]] = set()
+        self.journal = Journal(MemoryEventLog())
+        self.wake = Wakefulness(self.satellite, self.journal, self.send, hears=AUDIO_CAPTURE in self.allowed,
+                                awaits_answers=lambda: self.awaits_answers)  # fmt: skip
 
     def send(self, message: wire.Message) -> None:
         self.sent.append(message)
+        if self._clock is not None:
+            self.timed.append((self._clock.now(), message))
+        if isinstance(message, wire.ListenIntent) and self.confirms:
+            confirming = asyncio.get_running_loop().create_task(self.wake.wake(Wake.LISTEN))
+            self._confirming.add(confirming)
+            confirming.add_done_callback(self._confirming.discard)
 
     def show(self, text: str) -> None:
         self.send(wire.TextIntent(text=text))

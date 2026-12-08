@@ -7,11 +7,12 @@ from datetime import timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from nestor.core import PersonId, utc_now
+from nestor.core import Event, PersonId, utc_now
 from nestor.modules.accounts import Role
 from nestor.modules.conversation import About, Notification, Source
+from nestor.modules.initiative import DoNotDisturbEnded
 from nestor.modules.memory import MemoryRecorded
-from nestor.modules.satellites import SpeechActivityObserved
+from nestor.modules.satellites import SatelliteSlept, SatelliteWoke, Sleep, Wake
 
 from ....harness import EventStream, Harness
 
@@ -22,8 +23,11 @@ def around_now(hours: int) -> str:
     return "-".join((local + timedelta(hours=h)).strftime("%H:%M") for h in (-hours, hours))
 
 
-def heard(active: bool) -> SpeechActivityObserved:
-    return SpeechActivityObserved(source="satellite", device_id="reachy-1", room="salon", active=active)
+def heard(awake: bool) -> Event:
+    """A satellite of the living room wakes, or sleeps again."""
+    if awake:
+        return SatelliteWoke(source="satellite", device_id="reachy-1", room="salon", by=Wake.WORD, word="hey", score=1)
+    return SatelliteSlept(source="satellite", device_id="reachy-1", room="salon", reason=Sleep.ANSWERED, turn=True)
 
 
 async def test_a_member_reads_what_the_agent_is_doing(tmp_path: Path) -> None:
@@ -56,7 +60,7 @@ async def test_the_journal_stream_says_what_the_agent_does_as_it_changes(tmp_pat
         back = await stream.activity()
         assert back["state"] == "sleeping"
         _, item = await stream.event()
-        assert item["type"] == "observation.speech.activity", "entries still come, with their position"
+        assert item["type"] in ("satellite.woke", "satellite.slept"), "entries still come, with their position"
 
 
 async def test_an_account_without_the_agents_scope_gets_entries_but_no_activity(tmp_path: Path) -> None:
@@ -109,5 +113,41 @@ async def test_without_quiet_hours_the_agent_may_speak_at_any_hour(tmp_path: Pat
     async with Harness(tmp_path) as admin:
         assert (await (await admin.api()).get("/api/v1/agent/initiative")).json() == {
             "quiet_hours": None,
+            "do_not_disturb": [],
             "upcoming": [],
         }
+
+
+async def test_a_do_not_disturb_is_lifted_here_by_whoever_asked_for_it_or_an_admin(tmp_path: Path) -> None:
+    """Anyone may still lift it aloud, through the agent; from the admin, only its author and whoever manages every
+    alert."""
+    async with Harness(tmp_path) as admin:
+        book, until = admin.nestor.do_not_disturb, utc_now() + timedelta(hours=3)
+        theirs = await book.begin({"salon"}, until, by=PersonId("mathilde"))
+        await admin.account("mathilde", Role.MEMBER, "mathilde")
+        await admin.account("lucie", Role.MEMBER, "lucie")
+        owner, mathilde, lucie = await admin.api(), await admin.api("mathilde"), await admin.api("lucie")
+        lift = f"/api/v1/agent/do-not-disturb/{theirs.id}/end"
+
+        [seen] = (await lucie.get("/api/v1/agent/initiative")).json()["do_not_disturb"]
+        assert (seen["id"], seen["rooms"], seen["by"]["id"], seen["liftable"]) == (
+            theirs.id,
+            ["salon"],
+            "mathilde",
+            False,
+        )
+        refused = await lucie.post(lift)
+        assert refused.status_code == 403 and refused.json()["error"]["code"] == "forbidden"
+        assert book.silenced("salon")
+
+        [own] = (await mathilde.get("/api/v1/agent/initiative")).json()["do_not_disturb"]
+        assert own["liftable"] is True
+        assert (await mathilde.post(lift)).status_code == 204
+        assert not book.silenced("salon")
+        [ended] = await admin.nestor.journal.history(DoNotDisturbEnded)
+        assert ended.by == PersonId("mathilde")
+        again = await mathilde.post(lift)
+        assert again.status_code == 404 and again.json()["error"]["code"] == "do_not_disturb_unknown"
+
+        hers = await book.begin({"salon"}, until, by=PersonId("mathilde"))
+        assert (await owner.post(f"/api/v1/agent/do-not-disturb/{hers.id}/end")).status_code == 204

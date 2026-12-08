@@ -354,6 +354,40 @@ class Satellite:
     brand: str | None = None
     name: str | None = None  # what the household calls it, given when it was added
     access: MediaAccess = field(default_factory=MediaAccess)
+    awaits_answers: bool = True  # after a question said unprompted, the core may listen for the answer here (C9)
+
+
+class Wake(StrEnum):
+    """What woke a device's microphone to the conversation, as it says (`observation.wake`)."""
+
+    WORD = "word"  # its wake word, heard on the device
+    MANUAL = "manual"  # a person's action on it: a button, a touch, its own program
+    LISTEN = "listen"  # `intent.listen`, right after it played the core's question (W5)
+
+
+class SleepReason(StrEnum):
+    """Why the core puts a device back to sleep (`intent.sleep`)."""
+
+    ANSWERED = "answered"  # its answer was played to the end and asks nothing
+    NO_SPEECH = "no_speech"  # nobody spoke in time after it woke, or after its question
+
+
+class Sleep(StrEnum):
+    """Why a device's microphone closed to the conversation, as the journal tells it."""
+
+    ANSWERED = "answered"
+    NO_SPEECH = "no_speech"
+    CANCELLED = "cancelled"  # the person cut it on the device (`observation.wake.cancelled`)
+    LOST = "lost"  # its link or its audio went down
+
+
+class LinkEnd(StrEnum):
+    """Why a device's link ended."""
+
+    LEFT = "left"  # the device closed it
+    LOST = "lost"  # it stopped answering, or the connection broke
+    REPLACED = "replaced"  # a newer link of the same device took over
+    STOPPED = "stopped"  # the core stopped
 
 
 class UpdateState(StrEnum):

@@ -62,10 +62,12 @@ class SatelliteVoice(AudioOffers):
             self._calling = calling
 
     async def hang_up(self, link: SatelliteLink) -> None:
-        """The device's link ended: its audio ends too (A3), and its answered offers are forgotten."""
+        """The device's `link` ended, or a call takes its audio: the voice session of that link ends (A3), and the
+        device's answered offers are forgotten unless a newer link of it took over (they are that link's)."""
         device = link.satellite.id
-        self._owners = {pc: owner for pc, owner in self._owners.items() if owner != device}
-        if session := self._sessions.get(device):
+        if self._links.get(device) in (None, link):
+            self._owners = {pc: owner for pc, owner in self._owners.items() if owner != device}
+        if (session := self._sessions.get(device)) and session.wake is link.wake:
             await session.stop()
 
     async def offer(self, device_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -92,14 +94,15 @@ class SatelliteVoice(AudioOffers):
     def reachable(self, to: Address) -> bool:
         return any(s.address == to for s in self._sessions.values())
 
-    async def say(self, to: Address, text: str, timeout_s: float) -> None:
-        """Speak an unprompted message in a room once nobody is speaking there."""
+    async def say(self, to: Address, text: str, timeout_s: float, *, listen: bool = False) -> None:
+        """Speak an unprompted message in a room once nobody is speaking there; `listen`: said to the person known to
+        be there, who may answer a question it ends with without waking the device."""
         sessions = [s for s in self._sessions.values() if s.address == to]
         if not sessions:
             raise ProviderError(PROVIDER, f"nobody is connected in {to}", transient=True)
         try:
             async with asyncio.timeout(timeout_s):
-                await sessions[-1].say(text)
+                await sessions[-1].say(text, listen=listen)
         except TimeoutError:
             raise ProviderError(PROVIDER, f"nobody stopped speaking in {to}", transient=True) from None
 
@@ -118,8 +121,9 @@ class SatelliteVoice(AudioOffers):
         if self._closed:
             return
         device = link.satellite
-        if previous := self._sessions.get(device.id):
+        if previous := self._sessions.pop(device.id, None):  # its own end leaves the device to this one
             await previous.stop()
+            await previous.wake.audio(False)  # its earlier connection is gone: the device sleeps (W4)
         body = RemoteBody(link)
         shown = link.show if TEXT_DISPLAY in link.allowed else None
         session = VoiceSession(
@@ -128,11 +132,13 @@ class SatelliteVoice(AudioOffers):
             assistant=self._assistant,
             address=Address(self._channel_id, device.room),
             settings=self._settings,
+            wake=link.wake,
             body=body,
             shown=shown,
         )
         self._sessions[device.id] = session
         self._by_transport[transport] = session
+        await link.wake.audio(True)
         try:
             await session.run()
         finally:
@@ -140,6 +146,7 @@ class SatelliteVoice(AudioOffers):
             del self._by_transport[transport]
             if self._sessions.get(device.id) is session:
                 del self._sessions[device.id]
+                await link.wake.audio(False)
 
     async def leave(self, transport: BaseTransport) -> None:
         """The client behind `transport` left: its session ends."""

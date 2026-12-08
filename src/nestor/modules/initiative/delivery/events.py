@@ -1,5 +1,8 @@
 """Events of unprompted messages: every decision with its reason, and how each ended: delivered, withheld (nothing to
-tell) or failed."""
+tell) or failed; and the do-not-disturb periods that keep them from rooms."""
+
+from datetime import datetime
+from enum import StrEnum
 
 from nestor.core import Event, PersonId
 from nestor.core.i18n import Message
@@ -40,3 +43,22 @@ class DeliveryConsidered(Event, event_type="initiative.considered"):
     spoken: Address | None = None
     written: Address | None = None
     person: PersonId | None = None
+    listen: bool = False  # said aloud to the person known to be there: the room may be heard for the answer
+
+
+class DoNotDisturbEnd(StrEnum):
+    ENDED = "ended"  # someone ended it
+    EXPIRED = "expired"  # its time came
+
+
+class DoNotDisturbStarted(Event, event_type="initiative.do_not_disturb.started"):
+    do_not_disturb_id: str
+    rooms: tuple[str, ...]  # empty: the whole home
+    until: datetime
+    by: PersonId | None = None
+
+
+class DoNotDisturbEnded(Event, event_type="initiative.do_not_disturb.ended"):
+    do_not_disturb_id: str
+    reason: DoNotDisturbEnd
+    by: PersonId | None = None

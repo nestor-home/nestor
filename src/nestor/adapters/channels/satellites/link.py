@@ -4,7 +4,9 @@ Everything the device says is checked against the wire contract and attributed t
 device and room, never to what the message claims. Observations become journal events, typed text
 becomes turns of the room's conversation, intents go out (through `RemoteBody` for the body) and are
 acknowledged by id. What the device reports about its software goes to `reported` (the pairing
-service keeps it). What the device was not allowed is ignored.
+service keeps it). Its wake state (`wake`) follows what it says (`observation.wake`, `observation.wake.cancelled`,
+`observation.speech.activity`) and sleeps when the link or the audio goes down. What the device was not allowed is
+ignored.
 """
 
 import asyncio
@@ -16,18 +18,21 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from fastapi import WebSocket
-
-from nestor.core import Capabilities, Capability, ContractError, ProviderError
+from nestor.adapters.channels.satellites.gateway import Close, Connection
+from nestor.adapters.channels.satellites.wake import SOURCE, Wakefulness
+from nestor.core import Capabilities, ContractError, ProviderError
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION, Behavior, Body, Expression
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
+    AUDIO_CAPTURE,
+    LinkEnd,
     Manifest,
     Online,
     PersonDetected,
     Satellite,
     SatelliteConnected,
     SatelliteDisconnected,
+    Sleep,
     SpeechActivityObserved,
     UpdateStatus,
     wire,
@@ -35,7 +40,8 @@ from nestor.modules.satellites import (
 
 logger = logging.getLogger(__name__)
 
-SOURCE = "satellites"
+CLOSED = {Close.REPLACED: LinkEnd.REPLACED, Close.STOPPING: LinkEnd.STOPPED}  # why the core closed a link
+LEFT = frozenset({1000, 1001})  # close codes of a device that closed its link itself
 
 
 type Typed = Callable[["SatelliteLink", str], Awaitable[None]]
@@ -52,22 +58,24 @@ class SatelliteLink(Online):
 
     def __init__(
         self,
-        socket: WebSocket,
+        connection: Connection,
         satellite: Satellite,
         manifest: Manifest,
         journal: Journal,
         *,
-        allowed: frozenset[Capability],
         reported: Reported,
         voice: bool = True,
+        awaits_answers: Callable[[], bool] = lambda: True,
         ack_timeout_s: float = 2.0,
     ) -> None:
+        """`awaits_answers` says, when asked, whether the household lets the core listen on the device for the answer
+        to a question it said there unprompted."""
         self.satellite = satellite
         self.manifest = manifest
-        self.allowed = allowed  # what `welcome` granted: the pairing's capabilities the core can serve
+        self.allowed = connection.allowed  # what `welcome` grants: the pairing's capabilities the core serves
         self.voice = voice  # the core talks with it (`welcome`): it offers its voice when allowed audio
         self._reported = reported
-        self._socket = socket
+        self._connection = connection
         self._journal = journal
         self._ack_timeout_s = ack_timeout_s
         self._unacknowledged: dict[str, tuple[float, str]] = {}
@@ -75,6 +83,9 @@ class SatelliteLink(Online):
         self._typed: asyncio.Queue[str | None] = asyncio.Queue()
         self._pictures: dict[str, asyncio.Future[bytes]] = {}  # by the id of the intent that asked for each
         self._closed = asyncio.Event()
+        self.ended = asyncio.Event()  # its end is journaled: asleep, disconnected
+        self.wake = Wakefulness(satellite, journal, self.send, hears=voice and AUDIO_CAPTURE in self.allowed,
+                                awaits_answers=awaits_answers)  # fmt: skip
 
     @property
     def unacknowledged(self) -> list[str]:
@@ -139,8 +150,9 @@ class SatelliteLink(Online):
                                                        software=software, protocol=protocol))  # fmt: skip
         writer = asyncio.create_task(self._write(), name=f"satellite {satellite.id} out")
         answering = asyncio.create_task(self._answer(typed), name=f"satellite {satellite.id} text")
+        ended = LinkEnd.LOST
         try:
-            await self._read()
+            ended = await self._read()
         finally:
             self._closed.set()
             for picture in self._pictures.values():  # asked, never to come
@@ -152,24 +164,29 @@ class SatelliteLink(Online):
             with contextlib.suppress(asyncio.CancelledError):
                 await answering
             await writer
+            await self.wake.sleep(Sleep.LOST)
             await self._journal.publish(
-                SatelliteDisconnected(source=SOURCE, device_id=satellite.id, room=satellite.room)
+                SatelliteDisconnected(source=SOURCE, device_id=satellite.id, room=satellite.room, reason=ended)
             )
+            self.ended.set()
 
-    async def _read(self) -> None:
+    async def _read(self) -> LinkEnd:
+        """Read the device until the link ends; why it ended."""
         while True:
             try:
-                received = await self._socket.receive()
-            except RuntimeError:  # closed from the core's side (replaced, stopping)
-                return
+                received = await self._connection.socket.receive()
+            except RuntimeError:  # closed under it from the core's side
+                return CLOSED[closer] if (closer := self._connection.closed_by) else LinkEnd.LOST
             if received["type"] == "websocket.disconnect":
-                return
+                if (closer := self._connection.closed_by) is not None:
+                    return CLOSED[closer]
+                return LinkEnd.LEFT if received.get("code", 1000) in LEFT else LinkEnd.LOST
             await self._received(received.get("text"))
 
     async def _write(self) -> None:
         while (data := await self._outbox.get()) is not None:
             try:
-                await self._socket.send_text(json.dumps(data))
+                await self._connection.socket.send_text(json.dumps(data))
             except Exception:  # gone: the reader notices and ends the link
                 logger.debug("satellite %s: could not send %s", self.satellite.id, data["type"])
                 return
@@ -206,7 +223,12 @@ class SatelliteLink(Online):
                     PersonDetected(source=SOURCE, device_id=satellite.id, room=satellite.room, count=count,
                                    confidence=confidence)
                 )  # fmt: skip
+            case wire.WakeObservation(by=by, word=word, score=score):
+                await self.wake.wake(by, word=word, score=score)
+            case wire.WakeCancelled():
+                await self.wake.sleep(Sleep.CANCELLED)
             case wire.SpeechActivityObservation(active=active):
+                self.wake.talking = active
                 await self._journal.publish(
                     SpeechActivityObserved(source=SOURCE, device_id=satellite.id, room=satellite.room, active=active)
                 )

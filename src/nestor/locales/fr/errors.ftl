@@ -59,6 +59,7 @@ error-executors-unreachable = Les exécutants ne peuvent pas joindre Nestor : 
 error-task-unknown = Cette tâche n'existe pas ou est déjà terminée.
 error-task-not-stopped = La tâche n'a pas pu être arrêtée pour cette consigne : réessayez dans un instant.
 error-executor-unavailable = L'exécutant de cette tâche n'est plus branché : elle ne peut plus recevoir de consigne.
+error-do-not-disturb-unknown = Ce « ne pas déranger » est déjà terminé.
 error-alert-unknown = Cette alerte n'existe pas ou est déjà terminée.
 error-confirmation-unknown = Cette demande n'attend plus votre accord : déjà répondue, ou expirée.
 error-memory-unknown = Souvenir introuvable.

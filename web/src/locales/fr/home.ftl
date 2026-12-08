@@ -51,7 +51,7 @@ home-talking = Conversation avec { $people }
 home-talking-someone = Conversation en cours
 home-nothing-now = Rien en cours.
 home-next = À venir
-home-quiet-now = Silence jusqu'à { $until }, sauf urgence.
+home-quiet-now = Silence jusqu'à { $until } : les messages partent par écrit.
 home-quiet-later = Heures calmes de { $from } à { $to }.
 home-upcoming-unless = Sauf réponse d'ici là.
 
@@ -103,3 +103,8 @@ today-rooms-more = { $count ->
     [one] Une autre pièce
    *[other] { $count } autres pièces
 }
+home-dnd = Ne pas déranger : { $where }
+home-dnd-home = toute la maison
+home-dnd-until = Jusqu'à { $until }. { $assistant } répond toujours à qui le réveille.
+home-dnd-lift = Lever
+home-dnd-lifted = { $assistant } peut de nouveau prendre la parole.

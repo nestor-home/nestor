@@ -142,6 +142,7 @@ export type IssuedKey = S["IssuedKeyOut"];
 
 export type AgentActivity = S["AgentActivityOut"];
 export type Initiative = S["InitiativeOut"];
+export type DoNotDisturb = S["DoNotDisturbOut"];
 
 // -- the admin's chat -----------------------------------------------------------------------------
 

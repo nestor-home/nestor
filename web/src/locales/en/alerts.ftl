@@ -27,7 +27,6 @@ alert-cancel-description = “{ $what }” will not ring again.
 alert-trigger = Rings
 alert-condition = Only if:
 alert-frequency-term = Frequency
-alert-urgent = Urgent: told at once, even in quiet hours
 alert-so-far = So far
 alert-rings = Why it rang
 alert-rings-empty = It has not rung yet.

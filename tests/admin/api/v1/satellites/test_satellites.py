@@ -347,3 +347,24 @@ async def test_a_connected_satellite_shows_its_software_and_installs_the_newer_v
             asked = await api.post("/api/v1/satellites/reachy-salon/update", {})
             assert (asked.status_code, asked.json()) == (202, {"version": "1.1.0"})
         assert device.updates == ["1.1.0"]
+
+
+async def test_whether_the_assistant_waits_for_an_answer_on_a_satellite_is_kept_across_restarts(
+    tmp_path: Path,
+) -> None:
+    async with Harness(tmp_path) as admin:
+        pairing = admin.nestor.pairing
+        await pair_by_code(pairing, REACHY)
+        api = await admin.api()
+        listed = (await api.get("/api/v1/satellites/reachy-salon")).json()
+        assert (listed["calls"], listed["awaits_answers"]) == (True, True), "on by default where it can hear"
+        changed = await api.put("/api/v1/satellites/reachy-salon/answers", {"awaits": False})
+        assert changed.status_code == 204
+        assert (await api.get("/api/v1/satellites/reachy-salon")).json()["awaits_answers"] is False
+        unknown = await api.put("/api/v1/satellites/nowhere/answers", {"awaits": False})
+        assert unknown.status_code == 404 and unknown.json()["error"]["code"] == "satellite_unknown"
+
+        restarted = Pairing(pairing.journal)
+        await restarted.start()
+        satellite = restarted.satellite("reachy-salon")
+        assert satellite is not None and satellite.awaits_answers is False

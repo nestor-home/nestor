@@ -27,7 +27,6 @@ alert-cancel-description = « { $what } » ne sonnera plus.
 alert-trigger = Sonne
 alert-condition = Seulement si :
 alert-frequency-term = Fréquence
-alert-urgent = Urgente : dite tout de suite, même aux heures calmes
 alert-so-far = Jusqu'ici
 alert-rings = Pourquoi elle a sonné
 alert-rings-empty = Elle n'a pas encore sonné.

@@ -184,7 +184,6 @@ export function stress(db: Db, now = Date.now()): void {
     kinds: ["mail"],
     frequency: "until_rung",
     until: null,
-    urgent: true,
     owner: MARIE,
     origin: { session: "s-stress", channel: "web" },
     created_at: at(300),

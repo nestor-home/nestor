@@ -136,7 +136,8 @@ Each one is a plugin: another provider is another adapter, with no change to the
 ## Satellites
 
 A satellite is any device in a room that types, listens or speaks, connected over the
-[`nestor.satellite/1`](https://nestorhome.dev/docs/satellites/protocol/) protocol.
+[`nestor.satellite/1`](https://nestorhome.dev/docs/satellites/protocol/) protocol. Its microphone sends
+nothing until it is woken (its wake word, a button), and the core puts it back to sleep once answered.
 `nestor satellites conformance` checks one written in any language.
 
 | | Package | Repository |

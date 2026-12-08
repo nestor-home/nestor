@@ -4,7 +4,7 @@ when a spoken announcement gets no reaction (a closed door, the shower)."""
 import asyncio
 import contextlib
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -62,9 +62,11 @@ class Courier(Component):
         *,
         policy: DeliveryPolicy | None = None,
         presence: PresenceSource | None = None,
+        silenced: Callable[[str], bool] = lambda _room: False,
         follow_up_after_s: float = 180.0,
     ) -> None:
         self.journal, self.agent = journal, agent
+        self.silenced = silenced  # whether a room is under do not disturb
         self.channels: Mapping[str, Channel] = {c.channel_id: c for c in channels}
         self.policy = policy or DeliveryPolicy()
         self.presence = presence
@@ -88,7 +90,6 @@ class Courier(Component):
         *,
         origin: Address | None = None,
         written: bool = False,
-        urgent: bool = False,
         private: bool = False,
         to: Address | None = None,
     ) -> Sent | None:
@@ -111,8 +112,8 @@ class Courier(Component):
                 origin=origin,
                 now=utc_now(),
                 written=written,
-                urgent=urgent,
                 origin_open=await self._open(origin),
+                silenced=self.silenced,
             )
         )
         await self.journal.publish(
@@ -123,6 +124,7 @@ class Courier(Component):
                 spoken=plan.spoken,
                 written=plan.written,
                 reason=plan.reason,
+                listen=plan.listen,
             )
         )
         unheard = plan.spoken is not None and bool(self._unsent(plan.spoken, notification.files))
@@ -138,10 +140,14 @@ class Courier(Component):
             if written_to.said:
                 said = NOTICE if private else FILES_NOTICE
                 notice = replace(notification, text=f"{notification.text}\n\n{said}", files=())
-                await self._send(person, plan.spoken, Medium.SPOKEN, notice)
+                await self._send(person, plan.spoken, Medium.SPOKEN, notice, listen=plan.listen)
             return written_to
         aloud = plan.spoken and not (private and written_first)
-        if aloud and plan.spoken and (spoken := await self._send(person, plan.spoken, Medium.SPOKEN, notification)):
+        if (
+            aloud
+            and plan.spoken
+            and (spoken := await self._send(person, plan.spoken, Medium.SPOKEN, notification, listen=plan.listen))
+        ):
             if plan.follow_up and spoken.said:
                 self._watch_reaction(person, plan, notification)
             return spoken
@@ -180,6 +186,7 @@ class Courier(Component):
         notification: Notification,
         *,
         follow_up: bool = False,
+        listen: bool = False,
     ) -> Sent | None:
         """Compose the answer to `notification` for this conversation once it is free, send it, then record both as
         its turn. `None`: this conversation could not take it, the model could not write it, or it wrote nothing
@@ -210,7 +217,7 @@ class Courier(Component):
         # recorded once it is sure to go, as an answer to a voice message is
         files = await self.agent.attachments.outgoing(draft.text, draft.files, channel.sends, voiced=draft.voiced)
         try:  # sent without holding the conversation: a voice says it once the person is answered
-            await channel.send(address, draft.text, medium, files.sent)
+            await channel.send(address, draft.text, medium, files.sent, listen=listen)
         except ProviderError:
             return None
         async with conversations.free(address):  # recorded after what was said meanwhile, as it was heard

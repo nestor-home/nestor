@@ -112,6 +112,7 @@ class InMemoryChannel(Channel):
         )
         self.sent: list[tuple[Address, str]] = []
         self.files: list[tuple[Attachment, ...]] = []  # what went with each of `sent`
+        self.listened: list[bool] = []  # whether the room could be heard for the answer to each of `sent`
 
     async def serve(self, assistant: Assistant) -> None:
         while (item := await self._inbox.get()) is not None:
@@ -134,10 +135,13 @@ class InMemoryChannel(Channel):
     def rooms(self) -> frozenset[str]:
         return frozenset({self.room}) if self.room else frozenset()
 
-    async def send(self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...]) -> None:
+    async def send(
+        self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...], *, listen: bool = False
+    ) -> None:
         self.check_serves(to, medium)
         self.sent.append((to, text))
         self.files.append(attachments)
+        self.listened.append(listen)
 
     async def close(self) -> None:
         self._inbox.put_nowait(None)
@@ -287,6 +291,15 @@ class MessagingChannelContract:
             await platform.channel.send(platform.address, "Le devis corrigé est prêt.", Medium.WRITTEN, (DEVIS,))
             await _sent(platform, 1)
             assert platform.files() == [("devis.pdf", DEVIS.data)]
+
+    async def test_a_question_said_to_someone_known_to_be_there_is_written_as_any_other(self) -> None:
+        """`listen` is for a spoken channel, which may hear the room for the answer: a written one ignores it."""
+        async with self.serving(ScriptedAssistant(lambda message: "")) as platform:
+            await platform.channel.send(
+                platform.address, "Tu as pris ton médicament ?", Medium.WRITTEN, (), listen=True
+            )
+            await platform.answered(1)
+            assert platform.texts() == ["Tu as pris ton médicament ?"]
 
     async def test_a_voice_message_is_answered_with_one_when_the_assistant_has_a_voice(self) -> None:
         note = Attachment(kind=AttachmentKind.VOICE, data=b"opus", media_type="audio/ogg")

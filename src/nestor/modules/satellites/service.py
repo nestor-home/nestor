@@ -38,6 +38,7 @@ from nestor.modules.satellites.events import (
     SatelliteAdditionCompleted,
     SatelliteAdditionExpired,
     SatelliteAdditionStarted,
+    SatelliteAnswersSet,
     SatelliteConnected,
     SatelliteDisconnected,
     SatelliteEnrollmentRefused,
@@ -210,6 +211,7 @@ class Pairing(Component):
             SatellitePaired,
             SatelliteRevoked,
             SatelliteMediaAccessSet,
+            SatelliteAnswersSet,
             SatelliteConnected,
             SatelliteDisconnected,
             SatelliteAdditionStarted,
@@ -228,6 +230,9 @@ class Pairing(Component):
                         frozenset(event.viewers), frozenset(event.callers), event.camera, event.privacy
                     )
                     self._satellites[event.device_id] = replace(self._satellites[event.device_id], access=access)
+                case SatelliteAnswersSet() if event.device_id in self._satellites:
+                    satellite = self._satellites[event.device_id]
+                    self._satellites[event.device_id] = replace(satellite, awaits_answers=event.awaits)
                 case SatelliteConnected():
                     self._declared(event.device_id, event.software, event.protocol)
                     self._seen[event.device_id] = event.at
@@ -265,6 +270,13 @@ class Pairing(Component):
         )
         self._satellites[device_id] = satellite
         return satellite
+
+    async def set_answers(self, device_id: str, awaits: bool, *, by: PersonId | None = None) -> None:
+        """Whether the core may listen on the device for the answer to a question it says there unprompted;
+        `KeyError` for an unknown device."""
+        satellite = replace(self._satellites[device_id], awaits_answers=awaits)
+        await self.journal.publish(SatelliteAnswersSet(source=self.name, device_id=device_id, awaits=awaits, by=by))
+        self._satellites[device_id] = satellite
 
     def pending(self) -> list[PendingPairing]:
         self._expire()

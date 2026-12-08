@@ -5,12 +5,18 @@ Spoken only when the home is sure, written otherwise:
 - they are in a room with a satellite → said there; when the home only knows that they are home, by the
   household's main satellite; then a message if nobody reacts;
 - they are in a room without a satellite → message;
-- quiet hours → nothing spoken unless urgent; the message still goes (the phone decides how to ring);
+- quiet hours → nothing spoken, ever; the message still goes in writing (the phone decides how to ring);
+- do not disturb in a room → as if it had no satellite: another satellite where the person is, else a message;
+  a spoken conversation going on there still hears what comes back to it;
 - no presence information → message; said only back into a spoken conversation still going on, or when
   there is nowhere to write (someone without a phone).
+
+A question said aloud may be answered there without the wake word (`listen`) only where the person is known to be:
+the room presence places them in, or the spoken conversation still going on. Elsewhere they answer by waking the
+device, or the written follow-up comes.
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
@@ -47,6 +53,7 @@ class Plan:
     spoken: Address | None
     written: Address | None
     reason: Message  # why, rendered in the reader's language by a Localizer
+    listen: bool = False  # said to the person known to be there: the room may be heard for their answer
 
     @property
     def follow_up(self) -> bool:
@@ -69,27 +76,34 @@ class DeliveryPolicy:
         origin: Address | None,
         now: datetime,
         written: bool = False,
-        urgent: bool = False,
         origin_open: bool = False,
+        silenced: Callable[[str], bool] = lambda _room: False,
     ) -> Plan:
-        """`origin_open`: the conversation it came from is spoken and still going on."""
+        """`origin_open`: the conversation it came from is spoken and still going on; `silenced`: whether a room is
+        under do not disturb."""
         channels = tuple(channels)
         spoken_ids = {c.channel_id for c in channels if c.spoken}
-        satellites = {
-            room: Address(c.channel_id, room) for c in channels if c.channel_id in spoken_ids for room in c.rooms
-        }
+        heard = {room: Address(c.channel_id, room) for c in channels if c.channel_id in spoken_ids for room in c.rooms}
+        talking = origin.conversation if origin_open and origin else None  # someone woke it: its answers are no news
+        quieted = {room for room in heard if silenced(room) and room != talking}
+        satellites = {room: address for room, address in heard.items() if room not in quieted}
         reach = person.reach if person else None
         fallback = reach or origin
         local = now.astimezone(ZoneInfo(self.timezone)).time()
 
         if written:
             return Plan(spoken=None, written=fallback, reason=Message.of("delivery-asked-in-writing"))
-        if self.quiet_hours and self.quiet_hours.contains(local) and not urgent:
+        if self.quiet_hours and self.quiet_hours.contains(local):
             return Plan(spoken=None, written=reach, reason=Message.of("delivery-quiet-hours"))
         if person is None or presence is None:
-            back = origin if origin and origin.channel in spoken_ids else None
+            back = origin if origin and origin.channel in spoken_ids and origin.conversation not in quieted else None
             if back is not None and (origin_open or reach is None):
-                return Plan(spoken=back, written=reach, reason=Message.of("delivery-back-in-conversation"))
+                return Plan(
+                    spoken=back,
+                    written=reach,
+                    reason=Message.of("delivery-back-in-conversation"),
+                    listen=origin_open,
+                )
             return Plan(spoken=None, written=reach or origin, reason=Message.of("delivery-no-presence"))
         if presence.of(person.id).home is False:
             return Plan(spoken=None, written=fallback, reason=Message.of("delivery-away", person=person.name))
@@ -101,7 +115,10 @@ class DeliveryPolicy:
                     spoken=satellites[here[0]],
                     written=reach,
                     reason=Message.of("delivery-in-room", person=person.name, room=here[0]),
+                    listen=True,
                 )
+            if hushed := sorted(r for r in rooms if r in quieted):
+                return self._hushed(fallback, person, hushed[0])
             return Plan(
                 spoken=None, written=fallback, reason=Message.of("delivery-room-without-satellite", person=person.name)
             )
@@ -112,4 +129,11 @@ class DeliveryPolicy:
                 written=reach,
                 reason=Message.of("delivery-home-main-satellite", person=person.name, room=room),
             )
+        if presence.of(person.id).home and self.main_room in quieted:
+            return self._hushed(fallback, person, self.main_room)
         return Plan(spoken=None, written=fallback, reason=Message.of("delivery-no-satellite", person=person.name))
+
+    @staticmethod
+    def _hushed(written: Address | None, person: Person, room: str) -> Plan:
+        reason = Message.of("delivery-do-not-disturb", person=person.name, room=room)
+        return Plan(spoken=None, written=written, reason=reason)

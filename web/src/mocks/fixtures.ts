@@ -11,6 +11,7 @@ import type {
   Confirmation,
   Connection,
   Connector,
+  DoNotDisturb,
   Executors,
   Home,
   HomeDevice,
@@ -790,6 +791,7 @@ export function satellites(): Satellite[] {
         notes: "https://github.com/nestor-home/nestor-reachy/releases/tag/v0.4.1",
       },
       access: { viewers: [ref("lea")], callers: [ref("jules"), ref("lea")], camera: true, privacy: NO_RULE() },
+      awaits_answers: true,
     },
     {
       id: "reachy-office",
@@ -810,6 +812,7 @@ export function satellites(): Satellite[] {
       can_update: false,
       update: null,
       access: { viewers: [], callers: [], camera: false, privacy: NO_RULE() },
+      awaits_answers: false,
     },
     {
       id: "pi-bedroom",
@@ -830,6 +833,7 @@ export function satellites(): Satellite[] {
       can_update: true,
       update: { state: "current", version: null, notes: null },
       access: { viewers: [], callers: [ref("lea")], camera: true, privacy: NO_RULE() },
+      awaits_answers: true,
     },
   ];
 }
@@ -1141,12 +1145,17 @@ const alert = (fields: AlertFields): Alert => ({
   kinds: [],
   frequency: "once",
   until: null,
-  urgent: false,
   next_due: null,
   rang: 0,
   rings: [],
   ...fields,
 });
+
+/** Jules asked for quiet in his room until later tonight. */
+export function doNotDisturb(): Omit<DoNotDisturb, "liftable">[] {
+  const until = new Date(Date.now() + 150 * 60_000).toISOString();
+  return [{ id: "dnd-1", rooms: [BEDROOM], until, by: ref("jules") }];
+}
 
 /** Alerts: on mail, a feed, a page and a webhook, a reminder for tomorrow, three that come back, and a price
  * checked every evening until it is told. */

@@ -22,6 +22,7 @@ import { deviceName } from "@/lib/labels";
 import { personName } from "@/lib/people";
 import { useCan, useMe } from "@/lib/session";
 import { IdentifyButton } from "./add-satellite";
+import { AnswersSection } from "./answers";
 import { DeviceTile } from "./device-mark";
 import { MediaAccessSection } from "./media-access";
 import { SatelliteUpdateButton } from "./satellite-update";
@@ -149,6 +150,7 @@ export function SatelliteOverview({ satellite: s }: { satellite: Satellite }) {
           </Fact>
         </Facts>
       </Panel>
+      <AnswersSection satellite={s} />
       <MediaAccessSection satellite={s} />
       {canRevoke ? (
         <Section title={t("sat-revoke")}>

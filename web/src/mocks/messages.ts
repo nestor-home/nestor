@@ -80,6 +80,24 @@ const TITLES: [RegExp, (m: RegExpMatchArray) => Message][] = [
     (m) => msg("journal-person-detected", { count: Number(m[1]), device: m[2] ?? "", room: m[3] ?? "" }),
   ],
   [
+    /^(\S+) heard its wake word \(room “(.+)”\)$/,
+    (m) => msg("journal-satellite-woke", { by: "word", device: m[1] ?? "", room: m[2] ?? "" }),
+  ],
+  [
+    /^(\S+) stopped listening \(room “(.+)”\): (answered|nobody spoke)$/,
+    (m) =>
+      msg("journal-satellite-slept", {
+        reason: m[3] === "answered" ? "answered" : "no_speech",
+        turn: m[3] === "answered" ? "yes" : "no",
+        device: m[1] ?? "",
+        room: m[2] ?? "",
+      }),
+  ],
+  [
+    /^(\S+): (.+) waits for answers: (yes|no)$/,
+    (m) => msg("journal-satellite-answers", { device: m[1] ?? "", assistant: m[2] ?? "", awaits: m[3] ?? "yes" }),
+  ],
+  [
     /^Speech detected near (\S+) \(room “(.+)”\)$/,
     (m) => msg("journal-speech-activity", { active: "yes", device: m[1] ?? "", room: m[2] ?? "" }),
   ],
@@ -138,6 +156,7 @@ const TITLES: [RegExp, (m: RegExpMatchArray) => Message][] = [
     /^Recurring alert set: (.+)$/,
     (m) => msg("journal-alert-created", { trigger: "times", kinds: "", title: m[1] ?? "" }),
   ],
+  [/^Do not disturb ended$/, () => msg("journal-do-not-disturb-ended", { reason: "ended" })],
   [
     /^Alert set for a moment: (.+)$/,
     (m) => msg("journal-alert-created", { trigger: "at", kinds: "", title: m[1] ?? "" }),

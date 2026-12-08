@@ -13,7 +13,7 @@ from nestor.core import PersonId
 from nestor.modules.accounts import Principal, Scope
 from nestor.modules.cognition.delegation.service import Task
 from nestor.modules.connectors import Connection, Connections
-from nestor.modules.initiative import Alert
+from nestor.modules.initiative import Alert, DoNotDisturb
 from nestor.modules.memory import Memory, Place
 from nestor.modules.usage import Dimension
 
@@ -162,3 +162,9 @@ def usage_reach(
     own: frozenset[str | None] = frozenset({caller.person}) if caller.person else frozenset()
     asked = only.get(Dimension.PERSON)
     return {**only, Dimension.PERSON: own & asked if asked is not None else own}
+
+
+def lifts(caller: Caller, quiet: DoNotDisturb) -> bool:
+    """From the admin, whoever asked for a do not disturb lifts it, and whoever manages every alert; aloud, anyone in
+    the room does, through the agent."""
+    return caller.principal.reaches(quiet.by, every=Scope.ALERTS_MANAGE_ALL, own=Scope.ALERTS_MANAGE_OWN)

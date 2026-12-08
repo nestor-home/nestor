@@ -6,7 +6,18 @@ from enum import StrEnum
 
 from nestor.core import Capability, Event, PersonId
 from nestor.modules.journal import FileRef
-from nestor.modules.satellites.types import Device, Off, PairingMethod, Privacy, Proof, Software, UpdateState
+from nestor.modules.satellites.types import (
+    Device,
+    LinkEnd,
+    Off,
+    PairingMethod,
+    Privacy,
+    Proof,
+    Sleep,
+    Software,
+    UpdateState,
+    Wake,
+)
 
 
 class SatellitePairingRequested(Event, event_type="satellite.pairing.requested"):
@@ -113,6 +124,49 @@ class SatelliteUpdateReported(Event, event_type="satellite.update.reported"):
 class SatelliteDisconnected(Event, event_type="satellite.disconnected"):
     device_id: str
     room: str
+    reason: LinkEnd
+
+
+class SatelliteAudioConnected(Event, event_type="satellite.audio.connected"):
+    """A linked device's audio is up: the core can hear it once it wakes, and speak through it."""
+
+    device_id: str
+    room: str
+
+
+class SatelliteAudioDisconnected(Event, event_type="satellite.audio.disconnected"):
+    """A device's audio went down (its link, its connection, or a newer connection of the same device)."""
+
+    device_id: str
+    room: str
+
+
+class SatelliteWoke(Event, event_type="satellite.woke"):
+    """A device's microphone opened to the conversation, until `SatelliteSlept`."""
+
+    device_id: str
+    room: str
+    by: Wake
+    word: str | None = None  # the wake word it heard, with `by: word`
+    score: float | None = None  # how sure it was of the word, 0 to 1
+
+
+class SatelliteSlept(Event, event_type="satellite.slept"):
+    """A device's microphone closed to the conversation; `turn`: someone spoke to the assistant while it was open (a
+    wake without one is a false wake)."""
+
+    device_id: str
+    room: str
+    reason: Sleep
+    turn: bool
+
+
+class SatelliteAnswersSet(Event, event_type="satellite.answers.set"):
+    """Whether the core may listen on the device for the answer to a question it says there unprompted."""
+
+    device_id: str
+    awaits: bool
+    by: PersonId | None = None
 
 
 class PersonDetected(Event, event_type="observation.person.detected"):

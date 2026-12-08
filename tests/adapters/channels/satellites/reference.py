@@ -2,7 +2,8 @@
 
 It pairs (with the enrollment code it was launched with, else by "showing" its device code in
 `code`, falling back to it when the enrollment code is refused), opens its link with its token in
-`hello`, acknowledges every intent, offers audio when allowed and plays what it receives, reports one
+`hello`, acknowledges every intent, offers audio when allowed and plays what it receives, sends its microphone only
+between `intent.listen` (right after it played the core's voice) and `intent.sleep`, reports one
 observation, types what it is asked to (`type`) when allowed, reports a newer version of its software when allowed to
 update (and installs only that one), opens a media session only when asked (its camera when it films, for a call
 its microphone while its voice steps aside) and ends it when told and at its time, sends a picture when asked,
@@ -14,16 +15,19 @@ import asyncio
 import base64
 import contextlib
 import json
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
+import numpy as np
 import websockets
 from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 from aiortc.mediastreams import AudioStreamTrack, MediaStreamError, MediaStreamTrack, VideoStreamTrack
+from av import AudioFrame
 
-from nestor.adapters.channels.satellites.conformance import Launch
+from nestor.adapters.channels.satellites.conformance import LOUD, Launch
 from nestor.modules.behavior import Behavior
 from nestor.modules.satellites import (
     AUDIO_CAPTURE,
@@ -35,6 +39,7 @@ from nestor.modules.satellites import (
     Manifest,
     PairingMethod,
     UpdateState,
+    Wake,
     parse_pairing_uri,
     wire,
 )
@@ -42,6 +47,7 @@ from nestor.modules.satellites import (
 TOKEN_REFUSED = 4401
 FOUND = "9.9.9"  # the newer version of its software it finds at its own source
 PICTURE = b"\xff\xd8\xff\xe0 a still picture \xff\xd9"
+LISTEN_AFTER_S = 3.0  # W5: `intent.listen` wakes it only this soon after the core's voice stopped
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +69,12 @@ class Faults:
     installs_unreported: bool = False  # installs whatever version intent.update names
     opens_unasked_media: bool = False  # connects for media as soon as it is welcomed (M1)
     ends_media: bool = True  # ends a session when told and at its time (M2)
+    streams_asleep: bool = False  # sends its microphone from its welcome (W1)
+    listens_unprompted: bool = False  # wakes on any intent.listen, even with nothing played (W5)
+    listens: bool = True  # wakes on intent.listen right after the core's voice (W5)
+    confirms_listen: bool = True  # says so with observation.wake {by: listen} (W5)
+    confirms_after_s: float = 0.0  # its microphone goes at once, its confirmation that much later (W3 allows it)
+    sleeps: bool = True  # stops its microphone when told to sleep (W4)
 
 
 class ReferenceSatellite:
@@ -87,6 +99,8 @@ class ReferenceSatellite:
         self.connections = 0
         self.identified = 0
         self.enrollment_code: str | None = None
+        self.awake = False
+        self._voice_ended: float | None = None  # when it last played the core's voice, monotonic
         self._send: Callable[[wire.Message], Awaitable[None]] | None = None  # on its current link
 
     async def type(self, text: str) -> None:
@@ -211,6 +225,15 @@ class ReferenceSatellite:
                     ending = isinstance(message, wire.MediaCloseIntent) and self.faults.ends_media
                     if ending and (session := media.pop(message.session, None)) is not None:
                         session.cancel()
+                    if isinstance(message, wire.ListenIntent) and self.faults.listens:
+                        heard = self._voice_ended is not None and time.monotonic() - self._voice_ended <= LISTEN_AFTER_S
+                        if not self.awake and (heard or self.faults.listens_unprompted):
+                            self.awake = True
+                            if self.faults.confirms_listen:
+                                await asyncio.sleep(self.faults.confirms_after_s)
+                                await send(wire.WakeObservation(by=Wake.LISTEN))
+                    if isinstance(message, wire.SleepIntent) and self.faults.sleeps:
+                        self.awake = False
                     if isinstance(message, wire.SnapshotIntent):
                         await send(wire.SnapshotReport(of=envelope.id, jpeg=base64.b64encode(PICTURE).decode()))
                     if self.observe and message == wire.BehaviorIntent(behavior=Behavior.IDLE):
@@ -219,6 +242,7 @@ class ReferenceSatellite:
                 pass
             finally:
                 self._send = None
+                self.awake = False  # W4: asleep without its link
                 for session in media.values():  # M2: a session ends with the link
                     session.cancel()
                 if audio is not None:
@@ -231,7 +255,7 @@ class ReferenceSatellite:
         """Offer WebRTC audio and play what comes, until cancelled with the link."""
         peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         players: set[asyncio.Task[None]] = set()
-        peer.addTrack(AudioStreamTrack())  # the microphone: silence is enough here
+        peer.addTrack(_Microphone(self))
 
         @peer.on("track")
         def track(incoming: MediaStreamTrack) -> None:
@@ -281,8 +305,31 @@ class ReferenceSatellite:
     async def _play(self, track: MediaStreamTrack) -> None:
         with contextlib.suppress(MediaStreamError):
             while True:
-                await track.recv()
+                frame = await track.recv()
                 self.audio_frames += 1
+                if isinstance(frame, AudioFrame) and np.abs(frame.to_ndarray()).max() > LOUD:
+                    self._voice_ended = time.monotonic()  # still playing: it ends after this frame
+
+    @property
+    def streams(self) -> bool:
+        return self.awake or self.faults.streams_asleep
+
+
+class _Microphone(AudioStreamTrack):
+    """Silence while its satellite sleeps; awake, a tone stands for the room."""
+
+    def __init__(self, satellite: ReferenceSatellite) -> None:
+        super().__init__()
+        self._satellite = satellite
+
+    async def recv(self) -> AudioFrame:
+        frame = await super().recv()
+        assert isinstance(frame, AudioFrame)
+        if self._satellite.streams:
+            t = ((frame.pts or 0) + np.arange(frame.samples)) / frame.sample_rate
+            tone = (6000 * np.sin(2 * np.pi * 330 * t)).astype(np.int16).tobytes()
+            frame.planes[0].update(tone)
+        return frame
 
 
 if __name__ == "__main__":  # a driver process: `python -m ….reference <core url> <state> <manifest json>`

@@ -14,9 +14,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
-from fastapi import WebSocket
-
-from nestor.adapters.channels.satellites.gateway import SatelliteGateway
+from nestor.adapters.channels.satellites.gateway import Connection, SatelliteGateway
 from nestor.adapters.channels.satellites.link import SatelliteLink
 from nestor.adapters.channels.satellites.server import DeviceServer
 from nestor.core import Capability, ContractError, ProviderError
@@ -123,12 +121,14 @@ class SatellitesChannel(Channel, SatelliteHost):
             return self._voice is not None and self._voice.reachable(to)
         return bool(self._showing(to.conversation))
 
-    async def send(self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...]) -> None:
+    async def send(
+        self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...], *, listen: bool = False
+    ) -> None:
         """Says or shows `text`; a satellite shows no file."""
         self.check_serves(to, medium)
         if medium is Medium.SPOKEN:
             assert self._voice is not None
-            await self._voice.say(to, text, self._send_timeout_s)
+            await self._voice.say(to, text, self._send_timeout_s, listen=listen)
             return
         showing = self._showing(to.conversation)
         if not showing:
@@ -154,13 +154,20 @@ class SatellitesChannel(Channel, SatelliteHost):
     def _showing(self, room: str) -> list[SatelliteLink]:
         return [link for link in self._links.values() if link.satellite.room == room and TEXT_DISPLAY in link.allowed]
 
-    async def _linked(
-        self, socket: WebSocket, satellite: Satellite, manifest: Manifest, allowed: frozenset[Capability]
-    ) -> None:
+    async def _linked(self, connection: Connection, satellite: Satellite, manifest: Manifest) -> None:
         assert self._hosting is not None
         pairing, journal = self._hosting
-        link = SatelliteLink(socket, satellite, manifest, journal, allowed=allowed, voice=self._voice is not None,
-                             reported=lambda status: pairing.reported(satellite.id, status))  # fmt: skip
+        if previous := self._links.get(satellite.id):  # replaced: the gateway closed it, its end is told first
+            await previous.ended.wait()
+        link = SatelliteLink(
+            connection,
+            satellite,
+            manifest,
+            journal,
+            voice=self._voice is not None,
+            reported=lambda status: pairing.reported(satellite.id, status),
+            awaits_answers=lambda: (pairing.satellite(satellite.id) or satellite).awaits_answers,
+        )
         self._links[satellite.id] = link
         try:
             with pairing.online(satellite.id, link, manifest):
@@ -170,8 +177,8 @@ class SatellitesChannel(Channel, SatelliteHost):
                 del self._links[satellite.id]
                 if self._media is not None:
                     await self._media.left(satellite.id)
-                if self._voice is not None:
-                    await self._voice.hang_up(link)
+            if self._voice is not None:  # replaced too: its session follows this link's wake, asleep for good
+                await self._voice.hang_up(link)
 
     async def _typed(self, link: SatelliteLink, text: str) -> None:
         """A typed turn: answered in writing where it shows text, otherwise aloud (T3)."""

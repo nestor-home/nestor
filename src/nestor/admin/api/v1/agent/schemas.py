@@ -1,4 +1,5 @@
-"""When the agent speaks up on its own: its quiet hours and the follow-ups it has scheduled."""
+"""When the agent speaks up on its own: its quiet hours, where it was asked not to disturb, and the follow-ups it has
+scheduled."""
 
 from datetime import datetime
 
@@ -7,7 +8,7 @@ from pydantic import BaseModel
 from nestor.admin.api.v1.shared import People, PersonRef
 from nestor.core import Health
 from nestor.modules.activity import Activity, AgentActivity
-from nestor.modules.initiative import DeliveryPolicy, FollowUp
+from nestor.modules.initiative import DeliveryPolicy, DoNotDisturb, FollowUp
 from nestor.runtime import Nestor
 
 
@@ -50,8 +51,24 @@ class ScheduledDeliveryOut(BaseModel):
         )
 
 
+class DoNotDisturbOut(BaseModel):
+    """Rooms, or the whole home, where the agent says nothing unprompted until `until` (`POST …/end` lifts it)."""
+
+    id: str
+    rooms: list[str]  # empty: the whole home
+    until: datetime
+    by: PersonRef | None  # who asked for it
+    liftable: bool  # the caller may lift it here: who asked for it, or who manages every alert
+
+    @classmethod
+    def of(cls, quiet: DoNotDisturb, people: People, *, liftable: bool) -> "DoNotDisturbOut":
+        by = people.ref(quiet.by)
+        return cls(id=quiet.id, rooms=sorted(quiet.rooms), until=quiet.until, by=by, liftable=liftable)
+
+
 class InitiativeOut(BaseModel):
     quiet_hours: QuietHoursOut | None  # None: the agent may speak up at any hour
+    do_not_disturb: list[DoNotDisturbOut]  # soonest to end first
     upcoming: list[ScheduledDeliveryOut]  # soonest first; with `journal.read.own` only, those for one's person
 
 
@@ -76,7 +93,7 @@ class AgentActivityOut(BaseModel):
     since: datetime  # when it entered this state (as this instance saw it: its start at the earliest)
     replies: int  # answers being produced now
     tasks: int  # delegated tasks running
-    listening_rooms: list[str]  # where a satellite hears someone speak
+    listening_rooms: list[str]  # where a satellite is awake, its microphone open to the conversation
     quiet: bool  # within the quiet hours now
 
     @classmethod

@@ -24,7 +24,9 @@ class PushChannel(Channel, ABC):
     async def serve(self, assistant: Assistant) -> None:
         await self._closed.wait()  # nothing comes in
 
-    async def send(self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...]) -> None:
+    async def send(
+        self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...], *, listen: bool = False
+    ) -> None:
         self.check_serves(to, medium)
         if self._closed.is_set():
             raise ProviderError(self.brand or self.name, "the channel is closed", transient=False)

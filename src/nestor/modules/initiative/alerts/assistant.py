@@ -5,7 +5,7 @@ from datetime import datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from nestor.core import ContractError, Day, PersonId
+from nestor.core import ContractError, Day, PersonId, local_moment
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import TITLE, Risk, Tool, ToolContext, ToolFailed, ToolProvider, titled
 from nestor.modules.conversation import ContextProvider, Layer, Sections, TurnContext
@@ -21,7 +21,7 @@ HOW_TO_ALERT = (
     "a feed or a page it is what to recognise (sender, tracking number, the feed or page by its name, the threshold…). "
     'The frequency says when it ends by itself: `once` ("tell me when the parcel arrives"), `every_time` '
     '("every morning, the news"), `until_rung` ("tell me once the stock is under 135": checked each time, ended '
-    "once you told them). Set `urgent` only if waiting until tomorrow could cause harm or miss a deadline. When it "
+    "once you told them). When it "
     "rings, you wake up with your tools and what you write reaches whoever set it, where they are; to tell someone "
     "else, use message_person. Times are in the household's clock. Confirm briefly.\n{kinds}"
 )
@@ -53,7 +53,6 @@ class AlertTools(ToolProvider, ContextProvider):
             "condition": {"type": "string", "description": "what must hold to tell, in the person's words"},
             "frequency": {"type": "string", "enum": list(Frequency)},
             "until": {"type": "string", "description": "the local date and time it ends at the latest"},
-            "urgent": {"type": "boolean", "description": "tell at once, even in quiet hours (default false)"},
         }
         if self.book.kinds:
             properties["kinds"] = {"type": "array", "items": {"type": "string", "enum": sorted(self.book.kinds)}}
@@ -126,7 +125,6 @@ class AlertTools(ToolProvider, ContextProvider):
                 condition=condition,
                 frequency=Frequency(str(arguments["frequency"])),
                 until=until,
-                urgent=arguments.get("urgent") is True,
                 owner=context.person,
                 created_in=context.address,
             )
@@ -157,8 +155,6 @@ class AlertTools(ToolProvider, ContextProvider):
         }
         if alert.condition:
             listed["condition"] = alert.condition
-        if alert.urgent:
-            listed["urgent"] = True
         if alert.until:
             listed["until"] = f"{alert.until.astimezone(ZoneInfo(self.book.timezone)):%Y-%m-%d %H:%M}"
         if rings := self.book.rings.get(alert.id):
@@ -186,10 +182,7 @@ class AlertTools(ToolProvider, ContextProvider):
                 return f"when an item of {', '.join(alert.kinds)} arrives"
 
     def _moment(self, value: object) -> datetime | None:
-        if not value:
-            return None
-        moment = datetime.fromisoformat(str(value))
-        return moment.replace(tzinfo=ZoneInfo(self.book.timezone)) if moment.tzinfo is None else moment
+        return local_moment(str(value), self.book.timezone) if value else None
 
 
 def _listed(value: object) -> list[object]:

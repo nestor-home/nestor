@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 
@@ -31,7 +32,7 @@ CHANNELS = [Satellite("voice", "salon"), Satellite("voice-bureau", "bureau"), In
 POLICY = DeliveryPolicy(quiet_hours=QuietHours.parse("22:30-07:30"), main_room="salon")
 
 
-def plan(presence: Presence | None, *, origin: Address | None = None, now: datetime = NOON, **kwargs: bool) -> Plan:
+def plan(presence: Presence | None, *, origin: Address | None = None, now: datetime = NOON, **kwargs: Any) -> Plan:
     return POLICY.plan(MATHIS, channels=CHANNELS, presence=presence, origin=origin, now=now, **kwargs)
 
 
@@ -49,12 +50,14 @@ def test_in_a_room_with_a_satellite_it_is_said_there_then_written_if_unanswered(
     result = plan(at(Granularity.PERSON_ROOM, home=True, room="bureau"))
     assert (result.spoken, result.written, result.follow_up) == (Address("voice-bureau", "bureau"), TELEGRAM, True)
     assert result.reason == Message.of("delivery-in-room", person="Mathis", room="bureau")
+    assert result.listen, "presence places them there: the room may be heard for their answer"
 
 
 def test_home_without_room_sensors_uses_the_main_satellite() -> None:
     result = plan(at(Granularity.HOME, home=True))
     assert result.spoken == Address("voice", "salon") and result.written == TELEGRAM
     assert result.reason == Message.of("delivery-home-main-satellite", person="Mathis", room="salon")
+    assert not result.listen, "maybe not in that room: they answer by waking it, or the message follows"
 
 
 def test_alone_at_home_with_occupancy_sensors_the_occupied_room_is_used() -> None:
@@ -83,11 +86,11 @@ def test_unknown_whereabouts_and_no_main_satellite_mean_a_message() -> None:
     assert (result.spoken, result.written) == (None, TELEGRAM)
 
 
-def test_quiet_hours_silence_the_voice_unless_urgent() -> None:
-    home = at(Granularity.HOME, home=True)
-    assert plan(home, now=NIGHT).spoken is None
-    assert plan(home, now=NIGHT).written == TELEGRAM
-    assert plan(home, now=NIGHT, urgent=True).spoken == Address("voice", "salon")
+def test_nothing_is_ever_spoken_in_the_quiet_hours() -> None:
+    for presence in (at(Granularity.HOME, home=True), at(Granularity.PERSON_ROOM, home=True, room="bureau")):
+        night = plan(presence, now=NIGHT, origin=Address("voice", "salon"), origin_open=True)
+        assert (night.spoken, night.written) == (None, TELEGRAM)
+        assert night.reason == Message.of("delivery-quiet-hours")
 
 
 def test_a_written_request_is_always_written() -> None:
@@ -100,7 +103,7 @@ def test_without_presence_it_is_written_unless_the_spoken_conversation_is_still_
     going_on = plan(None, origin=Address("voice", "salon"), origin_open=True)
     written = plan(None, origin=Address("web", "x"), origin_open=True)
     assert (later.spoken, later.written) == (None, TELEGRAM)
-    assert (going_on.spoken, going_on.written) == (Address("voice", "salon"), TELEGRAM)
+    assert (going_on.spoken, going_on.written, going_on.listen) == (Address("voice", "salon"), TELEGRAM, True)
     assert (written.spoken, written.written) == (None, TELEGRAM)
     stranger = POLICY.plan(None, channels=CHANNELS, presence=None, origin=Address("web", "x"), now=NOON)
     assert (stranger.spoken, stranger.written) == (None, Address("web", "x"))
@@ -109,7 +112,7 @@ def test_without_presence_it_is_written_unless_the_spoken_conversation_is_still_
 def test_without_presence_someone_with_nowhere_to_write_is_told_aloud() -> None:
     grandma = Person(id=PersonId("mamie"), name="Mamie")
     found = POLICY.plan(grandma, channels=CHANNELS, presence=None, origin=Address("voice", "salon"), now=NOON)
-    assert (found.spoken, found.written) == (Address("voice", "salon"), None)
+    assert (found.spoken, found.written, found.listen) == (Address("voice", "salon"), None, False)
 
 
 @pytest.mark.parametrize(
@@ -153,3 +156,31 @@ def test_a_main_satellite_nobody_is_connected_to_means_a_message() -> None:
         MATHIS, channels=[Offline("voice")], presence=at(Granularity.HOME, home=True), origin=None, now=NOON
     )
     assert (result.spoken, result.written) == (None, TELEGRAM)
+
+
+def test_a_room_under_do_not_disturb_is_a_room_without_a_satellite() -> None:
+    """Another satellite where the person is, else in writing; the main satellite is skipped too."""
+    hushed = lambda room: room == "salon"  # noqa: E731
+    elsewhere = Presence(
+        granularity=Granularity.OCCUPIED_ROOMS,
+        people={MATHIS.id: Whereabouts(home=True)},
+        occupied_rooms=frozenset({"salon", "bureau"}),
+    )
+    assert plan(elsewhere, silenced=hushed).spoken == Address("voice-bureau", "bureau")
+    in_salon = plan(at(Granularity.PERSON_ROOM, home=True, room="salon"), silenced=hushed)
+    only_home = plan(at(Granularity.HOME, home=True), silenced=hushed)
+    for written in (in_salon, only_home):
+        assert (written.spoken, written.written, written.listen) == (None, TELEGRAM, False)
+        assert written.reason == Message.of("delivery-do-not-disturb", person="Mathis", room="salon")
+    over = plan(None, origin=Address("voice", "salon"), silenced=hushed)
+    assert (over.spoken, over.written) == (None, TELEGRAM)
+
+
+def test_a_spoken_conversation_going_on_under_do_not_disturb_still_hears_its_answers() -> None:
+    """Someone woke the satellite and talks with Nestor there: what comes back to that conversation (a slow tool, a
+    task) answers them, it is not unprompted."""
+    hushed = lambda room: room == "salon"  # noqa: E731
+    salon = Address("voice", "salon")
+    for presence in (None, at(Granularity.PERSON_ROOM, home=True, room="salon")):
+        going_on = plan(presence, origin=salon, origin_open=True, silenced=hushed)
+        assert going_on.spoken == salon, presence

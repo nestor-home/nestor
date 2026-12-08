@@ -76,6 +76,8 @@ from nestor.modules.initiative import (
     DeliveryConsidered,
     DeliveryFailed,
     DeliveryWithheld,
+    DoNotDisturbEnded,
+    DoNotDisturbStarted,
     MessageDelivered,
     MessageRequested,
     MessageUndelivered,
@@ -102,6 +104,9 @@ from nestor.modules.satellites import (
     SatelliteAdditionCompleted,
     SatelliteAdditionExpired,
     SatelliteAdditionStarted,
+    SatelliteAnswersSet,
+    SatelliteAudioConnected,
+    SatelliteAudioDisconnected,
     SatelliteConnected,
     SatelliteDisconnected,
     SatelliteEnrollmentRefused,
@@ -110,8 +115,10 @@ from nestor.modules.satellites import (
     SatellitePaired,
     SatellitePairingRequested,
     SatelliteRevoked,
+    SatelliteSlept,
     SatelliteUpdateReported,
     SatelliteUpdateRequested,
+    SatelliteWoke,
     SnapshotTaken,
     SpeechActivityObserved,
     UpdateState,
@@ -165,6 +172,8 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         Delivered,
         DeliveryWithheld,
         DeliveryFailed,
+        DoNotDisturbStarted,
+        DoNotDisturbEnded,
         MessageRequested,
         MessageDelivered,
         MessageUndelivered,
@@ -216,6 +225,11 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         SatelliteRevoked,
         SatelliteConnected,
         SatelliteDisconnected,
+        SatelliteAudioConnected,
+        SatelliteAudioDisconnected,
+        SatelliteWoke,
+        SatelliteSlept,
+        SatelliteAnswersSet,
         SatelliteUpdateRequested,
         SatelliteUpdateReported,
         SatelliteAdditionStarted,
@@ -434,6 +448,16 @@ class EventDescriber:
             ),
             TaskReminded: lambda e: self._line(e, Message.of("journal-task-reminded", task=e.task_id)),
             DeliveryConsidered: self._considered,
+            DoNotDisturbStarted: lambda e: self._line(
+                e,
+                Message.of(
+                    "journal-do-not-disturb-started", where="rooms" if e.rooms else "home", rooms=", ".join(e.rooms)
+                ),
+                people=[e.by],
+            ),
+            DoNotDisturbEnded: lambda e: self._line(
+                e, Message.of("journal-do-not-disturb-ended", reason=e.reason.value), people=[e.by]
+            ),
             MessageRequested: lambda e: self._line(
                 e,
                 Message.of(
@@ -660,7 +684,33 @@ class EventDescriber:
                 tone=Tone.WARNING if e.state is UpdateState.FAILED else Tone.NORMAL,
             ),
             SatelliteDisconnected: lambda e: self._line(
-                e, Message.of("journal-satellite-disconnected", device=e.device_id, room=e.room)
+                e, Message.of("journal-satellite-disconnected", device=e.device_id, room=e.room, reason=e.reason.value)
+            ),
+            SatelliteAudioConnected: lambda e: self._line(
+                e, Message.of("journal-satellite-audio-connected", device=e.device_id, room=e.room)
+            ),
+            SatelliteAudioDisconnected: lambda e: self._line(
+                e, Message.of("journal-satellite-audio-disconnected", device=e.device_id, room=e.room)
+            ),
+            SatelliteWoke: lambda e: self._line(
+                e,
+                Message.of("journal-satellite-woke", device=e.device_id, room=e.room, by=e.by.value),
+                detail_message=Message.of("journal-detail-wake-word", word=e.word, score=e.score)
+                if e.word is not None and e.score is not None
+                else None,
+            ),
+            SatelliteSlept: lambda e: self._line(
+                e,
+                Message.of(
+                    "journal-satellite-slept", device=e.device_id, room=e.room, reason=e.reason.value, turn=_yes(e.turn)
+                ),
+            ),
+            SatelliteAnswersSet: lambda e: self._line(
+                e,
+                Message.of(
+                    "journal-satellite-answers", device=e.device_id, awaits=_yes(e.awaits), assistant=self.assistant
+                ),
+                people=[e.by],
             ),
             PersonDetected: lambda e: self._line(
                 e,

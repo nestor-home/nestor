@@ -21,6 +21,7 @@ import json
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any
 
@@ -70,13 +71,29 @@ class AudioOffers(ABC):
 
 
 type MediaOffer = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]  # `PermissionError` refuses with 403
-type Linked = Callable[[WebSocket, Satellite, Manifest, frozenset[Capability]], Awaitable[None]]
+
+
+@dataclass(eq=False, slots=True)
+class Connection:
+    """A device's accepted link, as the gateway holds it: its socket, what it may do, and why the core closed it, once
+    it did (`None` while it is up, or when the device closed it)."""
+
+    socket: WebSocket
+    allowed: frozenset[Capability]
+    closed_by: Close | None = None
+
+    async def close(self, code: Close) -> None:
+        self.closed_by = code
+        await _close(self.socket, code)
+
+
+type Linked = Callable[[Connection, Satellite, Manifest], Awaitable[None]]
 type Refused = Callable[[str, Close, str], None]
 
 
 class SatelliteGateway:
-    """`on_link` holds the link of a device whose `hello` was accepted (the socket, the paired device,
-    the manifest it said hello with, what it is granted) until it ends; `allowed` says what a paired
+    """`on_link` holds the link of a device whose `hello` was accepted (its connection, the paired device, the manifest
+    it said hello with) until it ends; `allowed` says what a paired
     device is granted (the voice may be missing); `refused` hears why a link was turned away."""
 
     def __init__(
@@ -94,7 +111,7 @@ class SatelliteGateway:
         self._on_link, self._allowed, self._audio, self._refused = on_link, allowed, audio, refused
         self._media = media
         self._hello_deadline_s = hello_deadline_s
-        self._links: dict[str, tuple[WebSocket, frozenset[Capability]]] = {}  # device id → its link, what it may do
+        self._links: dict[str, Connection] = {}  # device id → its link
 
     def install(self, app: FastAPI) -> None:
         app.add_api_route("/satellites/pairings", self._pair, methods=["POST"], status_code=201)
@@ -106,7 +123,7 @@ class SatelliteGateway:
 
     async def close(self) -> None:
         """Close every link (1001): its device reconnects once the core is back."""
-        await asyncio.gather(*(_close(socket, Close.STOPPING) for socket, _ in self._links.values()))
+        await asyncio.gather(*(link.close(Close.STOPPING) for link in self._links.values()))
 
     async def _pair(self, request: Request) -> Any:
         try:
@@ -143,12 +160,12 @@ class SatelliteGateway:
             logger.warning("satellites: %s links without TLS: it may not film", device_id)
             allowed -= {VIDEO_CAPTURE}
         if previous := self._links.get(device_id):
-            await _close(previous[0], Close.REPLACED)
-        self._links[device_id] = (socket, allowed)
+            await previous.close(Close.REPLACED)
+        connection = self._links[device_id] = Connection(socket, allowed)
         try:
-            await self._on_link(socket, satellite, manifest, allowed)
+            await self._on_link(connection, satellite, manifest)
         finally:
-            if self._links.get(device_id, (None,))[0] is socket:
+            if self._links.get(device_id) is connection:
                 del self._links[device_id]
 
     async def _greet(self, socket: WebSocket, device_id: str) -> tuple[Satellite, Manifest] | None:
@@ -182,7 +199,7 @@ class SatelliteGateway:
     async def _offer(self, device_id: str, request: Request) -> Any:
         self._authenticate(device_id, request)
         link = self._links.get(device_id)
-        if self._audio is None or link is None or not link[1] & AUDIO:
+        if self._audio is None or link is None or not link.allowed & AUDIO:
             raise HTTPException(403, "audio needs this device's link up and audio allowed")
         body = await request.json()
         try:

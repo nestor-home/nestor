@@ -28,6 +28,7 @@ from nestor.modules.satellites import (
     TEXT_INPUT,
     AttemptLimiter,
     Device,
+    LinkEnd,
     Manifest,
     Pairing,
     PairingMethod,
@@ -113,6 +114,20 @@ def link_url(url: str, device_id: str) -> str:
 
 def hello(manifest: Manifest, token: str) -> str:
     return json.dumps(wire.encode(wire.Hello(manifest=manifest, token=token)))
+
+
+async def ended(journal: Journal) -> list[LinkEnd]:
+    """Why each link ended, once one did."""
+    found: list[LinkEnd] = []
+
+    async def look() -> bool:
+        found[:] = [e.reason for e in await journal.history(SatelliteDisconnected)]
+        return bool(found)
+
+    async with asyncio.timeout(10):
+        while not await look():
+            await asyncio.sleep(0.05)
+    return found
 
 
 async def received(link: Any) -> wire.Message:
@@ -275,7 +290,7 @@ async def test_a_link_without_a_valid_hello_is_closed_with_its_reason(first: Cal
 
 
 async def test_a_new_link_of_a_satellite_replaces_the_previous_one() -> None:
-    async with home(voice=False) as (channel, pairing, _, url):
+    async with home(voice=False) as (channel, pairing, journal, url):
         token = await paired(pairing, SCREEN)
         async with websockets.connect(link_url(url, SCREEN.device.id)) as old:
             await old.send(hello(SCREEN, token))
@@ -288,10 +303,24 @@ async def test_a_new_link_of_a_satellite_replaces_the_previous_one() -> None:
                 assert closed.value.rcvd is not None and closed.value.rcvd.code == 4409
                 await channel.send(KITCHEN, "Toujours là.", Medium.WRITTEN, ())
                 assert await received(new) == wire.TextIntent(text="Toujours là.")
+                assert await ended(journal) == [LinkEnd.REPLACED]
+                kinds = [type(e) for e in await journal.history(SatelliteConnected, SatelliteDisconnected)]
+                assert kinds == [SatelliteConnected, SatelliteDisconnected, SatelliteConnected], (
+                    "the old one ends first"
+                )
+
+
+async def test_a_device_closing_its_link_is_journaled_as_gone_by_itself() -> None:
+    async with home(voice=False) as (_, pairing, journal, url):
+        token = await paired(pairing, SCREEN)
+        async with websockets.connect(link_url(url, SCREEN.device.id)) as link:
+            await link.send(hello(SCREEN, token))
+            await received(link)
+        assert await ended(journal) == [LinkEnd.LEFT]
 
 
 async def test_stopping_the_channel_closes_every_link_so_devices_come_back() -> None:
-    async with home(voice=False) as (channel, pairing, _, url):
+    async with home(voice=False) as (channel, pairing, journal, url):
         token = await paired(pairing, SCREEN)
         async with websockets.connect(link_url(url, SCREEN.device.id)) as link:
             await link.send(hello(SCREEN, token))
@@ -299,6 +328,7 @@ async def test_stopping_the_channel_closes_every_link_so_devices_come_back() -> 
             await channel.close()
             with pytest.raises(websockets.ConnectionClosed) as closed:
                 await asyncio.wait_for(link.recv(), 10)
+        assert await ended(journal) == [LinkEnd.STOPPED]
     assert closed.value.rcvd is not None and closed.value.rcvd.code == 1001
 
 

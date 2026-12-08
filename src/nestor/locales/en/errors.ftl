@@ -59,6 +59,7 @@ error-executors-unreachable = Executors cannot reach Nestor: the admin needs a p
 error-task-unknown = This task does not exist or has already ended.
 error-task-not-stopped = The task could not be stopped for this instruction: try again in a moment.
 error-executor-unavailable = This task's executor is no longer plugged in: it cannot take an instruction.
+error-do-not-disturb-unknown = This do not disturb has already ended.
 error-alert-unknown = This alert does not exist or has already ended.
 error-confirmation-unknown = This request no longer waits for your go-ahead: it was answered, or it expired.
 error-memory-unknown = Memory not found.

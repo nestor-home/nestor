@@ -33,6 +33,7 @@ from nestor.core import Capability, ContractError, new_id, utc_now
 from nestor.core.events import codec
 from nestor.modules.behavior import Behavior, Expression
 from nestor.modules.satellites.types import (
+    AUDIO_CAPTURE,
     PERSON_DETECTION,
     PROTOCOL,
     SPEECH_ACTIVITY,
@@ -45,7 +46,9 @@ from nestor.modules.satellites.types import (
     PairingStatus,
     PairingTicket,
     Proof,
+    SleepReason,
     UpdateState,
+    Wake,
 )
 
 SCHEMAS = Path(__file__).parent / "schemas"
@@ -82,6 +85,7 @@ type Session = Annotated[str, Size(1, 64)]  # a media session's id, given by the
 type Lasting = Annotated[int, Bounds(1, 3600)]  # the longest a media session may last, in seconds
 SNAPSHOT_MAX = 4_000_000  # characters of a still picture in base64: about 3 MB of JPEG
 type Jpeg = Annotated[str, Size(1, SNAPSHOT_MAX)]  # a JPEG picture, in base64
+type WakeWord = Annotated[str, Size(1, 64)]  # the wake word a device heard
 
 
 class Direction(StrEnum):
@@ -134,6 +138,29 @@ class SpeechActivityObservation(Message, message_type="observation.speech.activi
     """Voice activity detected on the device started (`active`) or stopped."""
 
     active: bool
+
+
+class WakeObservation(Message, message_type="observation.wake", direction=Direction.TO_CORE):
+    """The device woke: its microphone goes to the core from the end of its word, at once, until `intent.sleep`
+    (W2-W4). `word` and its `score` with `by: word` only; `by: listen` confirms it took `intent.listen` (W5)."""
+
+    by: Wake
+    word: WakeWord | None = None
+    score: Unit | None = None
+    payload_rules: ClassVar[dict[str, Any]] = {
+        "if": {"properties": {"by": {"const": Wake.WORD.value}}},
+        "then": {"required": ["word", "score"]},
+        "else": {"properties": {"word": False, "score": False}},
+    }
+
+    def __post_init__(self) -> None:
+        heard = self.by is Wake.WORD
+        if (self.word is not None, self.score is not None) != (heard, heard):
+            raise ContractError("observation.wake: a word and its score go with `by: word`, and only with it")
+
+
+class WakeCancelled(Message, message_type="observation.wake.cancelled", direction=Direction.TO_CORE):
+    """The person cut the device's listening on the device (a button, the microphone switched off): it sleeps (W4)."""
 
 
 class TextInput(Message, message_type="input.text", direction=Direction.TO_CORE):
@@ -204,6 +231,17 @@ class UpdateIntent(Message, message_type="intent.update", direction=Direction.TO
     version: Version
 
 
+class ListenIntent(Message, message_type="intent.listen", direction=Direction.TO_SATELLITE):
+    """Wake to hear the answer to what the core just said, and confirm it with `observation.wake {by: listen}`.
+    Only when the core's voice ended playing in the last 3 s; otherwise acknowledged and ignored (W5)."""
+
+
+class SleepIntent(Message, message_type="intent.sleep", direction=Direction.TO_SATELLITE):
+    """Sleep: send only silence again until the next wake (W1, W4)."""
+
+    reason: SleepReason
+
+
 class MediaOpenIntent(Message, message_type="intent.media.open", direction=Direction.TO_SATELLITE):
     """A person opened a session: offer it at once (`POST /satellites/{device_id}/media`), the camera's video when
     `video`, the microphone and the speaker both ways when `audio` (a call); show it while it lasts, end it at
@@ -232,8 +270,12 @@ class SnapshotReport(Message, message_type="media.snapshot", direction=Direction
     jpeg: Jpeg
 
 
-# What a satellite must have been allowed before it sends a message of that kind.
+# What a satellite must have been allowed before it sends a message of that kind, or the core sends it one.
 NEEDS: dict[type[Message], Capability] = {
+    WakeObservation: AUDIO_CAPTURE,
+    WakeCancelled: AUDIO_CAPTURE,
+    ListenIntent: AUDIO_CAPTURE,
+    SleepIntent: AUDIO_CAPTURE,
     PersonObservation: PERSON_DETECTION,
     SpeechActivityObservation: SPEECH_ACTIVITY,
     TextInput: TEXT_INPUT,

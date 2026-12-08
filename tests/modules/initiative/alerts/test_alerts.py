@@ -49,7 +49,6 @@ from nestor.modules.initiative import (
     DeliveryWithheld,
     Frequency,
     Incoming,
-    QuietHours,
     Returns,
     RingCause,
     Triage,
@@ -68,7 +67,6 @@ TELEGRAM, SALON = Address("telegram", "42"), Address("voice", "salon")
 MATHIS = Person(id=PersonId("mathis"), name="Mathis", accounts=(Account.parse("telegram:42"),), reach=TELEGRAM)
 MATHILDE = Person(id=PersonId("mathilde"), name="Mathilde")
 NO = '{"matches": []}'
-ALL_DAY = QuietHours(time(0), time(23, 59, 59, 999_999))
 
 
 async def wake(keeper: AlertKeeper) -> int:
@@ -187,7 +185,6 @@ class Home:
         triage: ScriptedModel | None = None,
         now: datetime | None = None,
         presence: bool = True,
-        quiet: QuietHours | None = None,
     ) -> None:
         self.journal = Journal(MemoryEventLog())
         self.household = Household([MATHIS, MATHILDE])
@@ -196,7 +193,7 @@ class Home:
         self.triage_model = triage or ScriptedModel(*[YES] * 5)
         self.inbox, self.hooks = Inbox(), Inbox()
         self.clock = Clock(now)
-        self.presence, self.quiet = presence, quiet
+        self.presence = presence
         self.build()
 
     def build(self) -> None:
@@ -218,7 +215,7 @@ class Home:
             self.journal,
             agent,
             [self.voice, self.telegram],
-            policy=DeliveryPolicy(main_room="salon", quiet_hours=self.quiet),
+            policy=DeliveryPolicy(main_room="salon"),
             presence=StaticPresence().set("mathis", home=True) if self.presence else None,
             follow_up_after_s=60,
         )
@@ -374,18 +371,6 @@ async def test_a_household_alert_never_reads_someones_own_mail() -> None:
         home.inbox.deliver(parcel(owner=MATHIS.id))
         await home.settle()
     assert home.triage_model.requests == []
-
-
-async def test_how_urgent_an_alert_is_was_set_when_it_was_created() -> None:
-    home = Home("Urgent.", "Pas urgent.", quiet=ALL_DAY)
-    async with home.running() as keeper:
-        await keeper.book.create(on_mail("la convocation", urgent=True, owner=MATHIS.id))
-        await keeper.book.create(on_mail("la facture", owner=MATHIS.id))
-        home.inbox.deliver(parcel("URGENT : convocation et facture", owner=MATHIS.id))
-        await home.settle()
-    reasons = [e.reason.id for e in await home.journal.history(DeliveryConsidered)]
-    assert sorted(reasons) == ["delivery-home-main-satellite", "delivery-quiet-hours"]
-    assert "urgent" not in home.triage_model.requests[0].messages[0].content, "the model is not asked"
 
 
 async def test_untrusted_mail_content_reaches_the_agent_as_framed_data() -> None:
@@ -771,7 +756,6 @@ async def test_the_alerts_set_are_in_the_instructions_and_their_list_says_why_ea
             condition="a full cycle",
             kinds=["dishwasher"],
             frequency="every_time",
-            urgent=True,
             until="2026-11-30T09:00",
         )
         alert = home.book.alerts[hook["alert_id"]]
@@ -790,7 +774,7 @@ async def test_the_alerts_set_are_in_the_instructions_and_their_list_says_why_ea
     assert weekend == {"alert_id": weekend["alert_id"], "title": "Plantes du week-end", "when": when}
     first, second = listed["alerts"]
     assert first["alert_id"] == weekend["alert_id"] and "rang" not in first
-    assert (second["urgent"], second["rang"], second["until"]) == (True, 1, "2026-11-30 09:00")
+    assert (second["rang"], second["until"]) == (1, "2026-11-30 09:00")
     assert second["condition"] == "a full cycle"
     assert second["last_rang"] == (
         "Monday 02 November 21:19, because an event of kind dishwasher arrived from webhook: cycle · done"

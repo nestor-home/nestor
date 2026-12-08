@@ -22,6 +22,27 @@ describe("today: the household as one picture, then what it asks, does and plans
     expect((await part(/^What I need from you/)).querySelectorAll("li").length).toBeGreaterThan(0);
   });
 
+  it("shows where the agent was asked to be quiet, and lifts it", async () => {
+    const user = userEvent.setup();
+    renderApp("/");
+    const next = await part("Coming up");
+    expect(await within(next).findByText("Do not disturb: bedroom")).toBeInTheDocument();
+    await user.click(within(next).getByRole("button", { name: "Lift" }));
+    await waitFor(() => expect(within(next).queryByText("Do not disturb: bedroom")).not.toBeInTheDocument());
+    expect(db.doNotDisturb).toEqual([]);
+  });
+
+  it("offers to lift a do not disturb only to whoever asked for it, among members", async () => {
+    const lea = db.accounts.find((a) => a.id === "acc-lea");
+    if (!lea) throw new Error("the mocks have Léa");
+    lea.role = "member";
+    db.signedIn = "acc-lea";
+    renderApp("/");
+    const next = await part("Coming up");
+    expect(await within(next).findByText("Do not disturb: bedroom")).toBeInTheDocument();
+    expect(within(next).queryByRole("button", { name: "Lift" })).not.toBeInTheDocument();
+  });
+
   it("opens a room in place: who is there, its devices and what one may do through them", async () => {
     const user = userEvent.setup();
     renderApp("/");
