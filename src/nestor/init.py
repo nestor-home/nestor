@@ -17,14 +17,14 @@ from nestor.core import ContractError, PersonId
 from nestor.modules.accounts import MIN_LENGTH, Role, normalise_login
 from nestor.modules.household import Person
 from nestor.runtime.app import database_path, open_accounts
-from nestor.runtime.config import ADMIN_PORT
+from nestor.runtime.config import ADMIN_PORT, ENV_FILE
 
 # The languages Nestor ships catalogues for, as the model's instructions name them.
 LANGUAGES = {"en": "English", "fr": "French"}
 OPENROUTER = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
 
-HEADER = """# Nestor configuration — every ${{NAME}} comes from the environment (.env next to this file).
+HEADER = """# Nestor configuration: every ${{NAME}} comes from the environment (.env next to this file).
 data_dir: {data_dir}
 
 persona:
@@ -203,7 +203,7 @@ def initialise(config: Path, setup: Setup, *, login: str, password: str) -> list
     normalise_login(login)
     written: list[Path] = []
     config.parent.mkdir(parents=True, exist_ok=True)
-    env = config.parent / ".env"
+    env = config.parent / ENV_FILE
     if not env.exists():
         env.write_text(environment_file(setup))
         env.chmod(0o600)
