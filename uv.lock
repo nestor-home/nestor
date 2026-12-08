@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 2
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -1278,6 +1278,7 @@ media = [
     { name = "aiortc" },
 ]
 voice = [
+    { name = "aiortc" },
     { name = "pipecat-ai", extra = ["webrtc"] },
 ]
 voice-id = [
@@ -1304,6 +1305,7 @@ dev = [
 requires-dist = [
     { name = "aioimaplib", specifier = ">=2.0.3" },
     { name = "aiortc", marker = "extra == 'media'", specifier = "==1.17.2" },
+    { name = "aiortc", marker = "extra == 'voice'", specifier = "==1.17.2" },
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "fastapi", specifier = ">=0.162.0" },
     { name = "fluent-runtime", specifier = ">=0.4.0" },
