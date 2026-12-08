@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/nestor-home/nestor/compare/v0.20.0...v0.20.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* the conformance waits for a receiver report as long as RTCP may take ([#315](https://github.com/nestor-home/nestor/issues/315)) ([df8a78a](https://github.com/nestor-home/nestor/commit/df8a78aa4a4539714248aa45d586e6cf0b890d7f))
+
 ## [0.20.0](https://github.com/nestor-home/nestor/compare/v0.19.1...v0.20.0) (2026-12-08)
 
 
