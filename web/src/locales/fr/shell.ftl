@@ -33,7 +33,6 @@ shell-palette-empty = Aucun résultat.
 shell-palette-theme-keywords = thème clair sombre
 
 attention-reauth = { $account } est à réautoriser
-attention-connection-error = { $account } ne répond plus
 attention-tools-hidden = Ses outils sont suspendus.
 attention-reconnect = Reconnecter
 attention-confirmation = { $tool } attend votre accord

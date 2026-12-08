@@ -199,8 +199,9 @@ async def test_a_stop_ends_even_a_process_that_ignores_it(tmp_path: Path) -> Non
     handles: list[Handle] = []
     async with claude(tmp_path, "stubborn", stop_timeout_s=0.3) as executor:
         job = asyncio.create_task(executor.run(Assignment("Corrige le test."), Progress(on_attach=handles.append)))
-        while not handles:  # started, deaf to SIGTERM
-            await asyncio.sleep(0.01)
+        async with asyncio.timeout(5):
+            while not handles:  # started, deaf to SIGTERM
+                await asyncio.sleep(0.01)
         job.cancel()
         outcome = await asyncio.wait_for(job, 10)
     assert outcome.status is TurnStatus.STOPPED and handles[-1].session, "stopped, its session kept to go on in"

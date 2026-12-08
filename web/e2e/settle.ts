@@ -2,8 +2,18 @@ import type { Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 
 /** Once `target` and what it holds have finished moving (an opening transition): measured then, never by a delay.
+ *  Base UI marks a popup with `data-starting-style` until its transition begins, before any animation exists.
  *  Endless animations (a pulse, a spinner) are left out: they never finish. */
 export async function settled(target: Locator) {
+  await expect(target).toBeVisible();
+  await expect
+    .poll(() =>
+      target.evaluate(
+        (element) =>
+          element.querySelector("[data-starting-style]") === null && !element.hasAttribute("data-starting-style"),
+      ),
+    )
+    .toBe(true);
   await target.evaluate((element) =>
     Promise.all(
       element

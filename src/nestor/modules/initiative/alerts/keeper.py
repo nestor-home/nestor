@@ -54,9 +54,8 @@ class AlertKeeper(Component):
             if alert.owner is not None and alert.owner not in members:  # what they set leaves with them
                 await self.book.end(alert.id, AlertEnd.LEFT)
         self._subscription = self.journal.subscribe(NotificationTurn)
-        waiting = [a.created_at for a in self.book.alerts.values() if a.frequency is Frequency.UNTIL_RUNG]
-        if waiting:  # told while it was stopped: only what came after the oldest alert still waiting
-            for turn in await self.journal.history(NotificationTurn, since=min(waiting)):
+        if any(a.frequency is Frequency.UNTIL_RUNG for a in self.book.alerts.values()):  # told while it was stopped
+            for turn in await self.journal.history(NotificationTurn):
                 if alert_id := _alert_of(turn.thread):
                     await self._told(alert_id)
         self._workers = [asyncio.create_task(self._consume(s), name=f"alerts {s.name}") for s in self.sources]
