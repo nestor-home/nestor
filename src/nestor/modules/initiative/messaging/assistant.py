@@ -1,29 +1,19 @@
-"""What the central agent sees of messaging: a tool to write or speak to someone of the household, and the
-questions still waiting for an answer, on both sides."""
+"""What the central agent sees of messaging: a tool to write or speak to someone of the household."""
 
 from collections.abc import Iterable, Mapping, Sequence
 
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
-from nestor.modules.conversation import (
-    ContextProvider,
-    Layer,
-    Mentioned,
-    MentionKind,
-    MentionSource,
-    Sections,
-    TurnContext,
-)
+from nestor.modules.conversation import ContextProvider, Mentioned, MentionKind, MentionSource, Sections, TurnContext
 from nestor.modules.household import Household, Person
 from nestor.modules.initiative.messaging.book import MessageBook
 
 HOW_TO_MESSAGE = (
     'To tell someone of the household something, now or for someone else ("ask her what she wants for '
     'dinner", "send me the news on Telegram"), call message_person: it reaches them where they are (aloud in '
-    "their room, or in writing), unless a channel or writing is asked for. Set expects_reply for a question: their "
-    "answer comes back to you, and you pass it on with message_person to whoever asked, with answers set to the "
-    "question's id, in their own words: quote what they said, tone included, rather than tidying it up. Confirm "
-    "briefly once it is sent; you will hear if it could not get through."
+    "their room, or in writing), unless a channel or writing is asked for. What they say back about it, you pass on to "
+    "whoever asked the same way, in their own words: quote what they said, tone included, rather than tidying it up. "
+    "Confirm briefly once it is sent; you will hear if it could not get through."
 )
 
 
@@ -43,13 +33,11 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
             "properties": {
                 "person": {"type": "string", "enum": people, "description": "who to tell"},
                 "text": {"type": "string", "description": "what to tell them, as you would tell it to them"},
-                "expects_reply": {"type": "boolean", "description": "a question whose answer you will pass on"},
                 "in_writing": {"type": "boolean", "description": "write it rather than say it"},
                 "channel": {
                     "type": "string",
                     "description": "the channel asked for, by its name or its kind (telegram)",
                 },
-                "answers": {"type": "string", "description": "the id of the question this message answers"},
             },
             "required": ["person", "text"],
         }
@@ -66,32 +54,17 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
         return f"{HOW_TO_MESSAGE}\nThe people you can reach: {names}."
 
     async def context(self, turn: TurnContext) -> Sections:
-        """The questions waiting on both sides: messages someone received are theirs, given only to them."""
-        if (person := turn.person) is None or not turn.speaker.private:
-            return {}
-        lines = []
-        for q in self.book.open_questions():
-            asker = self.household.person(q.requested_by).name if q.requested_by else "you"
-            if q.to == person.id:
-                lines.append(f"- [{q.message_id}] {asker} asked {person.name}: {q.text}")
-            elif q.requested_by == person.id:
-                lines.append(f"- [{q.message_id}] asked {self.household.person(q.to).name}: {q.text} (no answer yet)")
-        return {Layer.TURN: "Questions waiting for an answer:\n" + "\n".join(lines)} if lines else {}
+        """Nothing per turn: what was passed on is in the conversations it went through."""
+        return {}
 
     async def _send(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
         """Anyone at home may have a message passed on ("tell Léa dinner is ready"), signed by the room they spoke
-        in; a question needs to know whom its answer goes back to. A message to the person this answer already
-        reaches, the same way, is not sent twice."""
+        in. A message to the person this answer already reaches, the same way, is not sent twice."""
         sender = self.household.person(context.person) if context.person else None
         to = self._person(str(arguments["person"]))
         if sender is not None and not sender.may_write_to(to.id):
             raise ToolFailed(f"{sender.name} may not have you write to {to.name}")
-        if sender is None and arguments.get("expects_reply") is True:
-            raise ToolFailed("ask who is asking first: the answer must go back to someone")
         channel = self._channel(to, str(arguments["channel"])) if arguments.get("channel") else None
-        answers = str(arguments["answers"]) if arguments.get("answers") else None
-        if answers and not any(q.message_id == answers for q in self.book.open_questions()):
-            raise ToolFailed(f"no open question {answers}")
         if _answer_reaches(to, context, channel):
             return {"status": f"not sent: this answer already reaches {to.name} here, write it in your answer"}
         message = await self.book.request(
@@ -101,8 +74,6 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
             origin=context.address,
             in_writing=arguments.get("in_writing") is True,
             channel=channel,
-            expects_reply=arguments.get("expects_reply") is True,
-            answers=answers,
             exchange=context.exchange,
         )
         return {"message_id": message.message_id, "status": "sending"}

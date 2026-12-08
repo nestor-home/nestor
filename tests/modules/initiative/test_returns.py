@@ -11,7 +11,7 @@ import pytest
 
 from nestor.core import Capabilities, Event, PersonId, ProviderError
 from nestor.modules.channels import Address, Attachment, AttachmentKind, InboundMessage, Medium, Sender
-from nestor.modules.cognition import Executor, Notify, Outcome, Progress, TaskState
+from nestor.modules.cognition import Executor, Outcome, Progress, TaskState
 from nestor.modules.cognition.delegation import Assignment, TaskReminded, TurnDelivered, TurnEnded
 from nestor.modules.cognition.delegation.service import TaskManager
 from nestor.modules.cognition.model import Role, ToolCall, ToolSpec
@@ -127,7 +127,6 @@ class Home:
     async def task(
         self,
         *,
-        notify: Notify = Notify.AUTO,
         executor: str = "reports",
         still_talking: bool = True,
         by_mathis: bool = False,
@@ -148,7 +147,6 @@ class Home:
                 origin=VOICE,
                 owner=owner,
                 executor=executor,
-                notify=notify,
                 asked=by_mathis,
             )
             await tasks.wait(task.id)
@@ -209,13 +207,20 @@ async def test_the_person_answering_a_result_is_answered_with_it_in_mind() -> No
     assert said.text == "Ton analyse est finie : tout est vert.", "the message and what caused it share their turn"
 
 
-async def test_a_result_asked_in_writing_goes_where_the_person_reads() -> None:
+async def test_a_turn_given_from_the_admin_is_written_to_whoever_gave_it() -> None:
+    """Mathis directed Mathilde's task from the admin and heard nothing back: a turn comes back to whoever gave it,
+    in writing when they gave it outside any conversation."""
     home = Home()
-    await home.task(notify=Notify.MESSAGE)
+    task_id = await home.task(owner=None, still_talking=False)
+    async with home.returns():
+        pass
+    home.telegram.sent.clear()
+    async with TaskManager(home.journal, home.executors, blobs=home.blobs) as tasks:
+        await tasks.direct(task_id, "Et les tests ?", by=MATHIS.id)  # from the admin: no conversation
+        await tasks.wait(task_id)
     async with home.returns():
         pass
     assert home.telegram.sent == [(TELEGRAM, "Ton analyse est finie : tout est vert.")]
-    assert "as a message" in home.model.requests[0].messages[-1].content
 
 
 async def test_nobody_listening_on_voice_means_a_message() -> None:
@@ -274,7 +279,7 @@ async def test_each_turn_of_a_task_is_delivered_once() -> None:
         task_id = await home.task()
         await delivered(home.journal)
         assert home.tasks is not None
-        await home.tasks.direct(task_id, "Et les tests ?", by=MATHIS.id)
+        await home.tasks.direct(task_id, "Et les tests ?", by=MATHIS.id, origin=VOICE)
         await home.tasks.wait(task_id)
         await delivered(home.journal, 2)
     async with home.returns():  # a restart
@@ -333,7 +338,7 @@ async def test_an_undeliverable_result_is_logged_and_retried_later() -> None:
 async def test_a_result_with_nothing_to_tell_is_withheld_once_and_never_brought_back() -> None:
     """A search that found nothing: nothing sent, the reason kept, and a restart does not ask again."""
     home = Home(model=ScriptedModel(f"{SILENT} aucune offre sous 500 €", "Rien à signaler."))
-    await home.task(notify=Notify.MESSAGE, still_talking=False)
+    await home.task(still_talking=False)
     async with home.returns():
         pass
     (withheld,) = await home.journal.history(DeliveryWithheld)
@@ -348,7 +353,7 @@ async def test_a_result_with_nothing_to_tell_is_withheld_once_and_never_brought_
 
 async def test_nothing_to_tell_about_one_turn_says_nothing_of_the_next() -> None:
     home = Home(model=ScriptedModel(f"{SILENT} rien de neuf", "Ton analyse est finie : tout est vert."))
-    task_id = await home.task(notify=Notify.MESSAGE, still_talking=False)
+    task_id = await home.task(still_talking=False)
     async with home.returns():
         pass
     async with TaskManager(home.journal, home.executors, blobs=home.blobs) as tasks:  # it ends while nobody listens
@@ -372,7 +377,7 @@ async def test_a_failed_task_may_not_be_left_untold() -> None:
 async def test_what_a_person_asked_for_is_told_even_when_it_found_nothing() -> None:
     """They wait for it: the model is told it must answer, and silence is a failed delivery, not "nothing to tell"."""
     home = Home(model=ScriptedModel(f"{SILENT} rien d'autre à signaler"))
-    await home.task(notify=Notify.MESSAGE, still_talking=False, by_mathis=True)
+    await home.task(still_talking=False, by_mathis=True)
     async with home.returns():
         pass
     assert MUST_TELL in str(home.model.requests[0].messages[0].content)

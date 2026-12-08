@@ -2,13 +2,15 @@
 
 from nestor.core import Event, PersonId
 from nestor.modules.channels import Address, Exchange
-from nestor.modules.cognition.delegation.types import Notify, TurnStatus
+from nestor.modules.cognition.delegation.types import TurnStatus
 from nestor.modules.journal import FileRef
 
 
 class TaskCreated(Event, event_type="task.created"):
     """A task, handed to `executor` for `owner` (`None`: for nobody in particular, an alert's), from `origin`, where
     what it comes back with is told; `thread`, what that continues (an alert that rings again: `Notification.thread`).
+    The household sees it, unless `private`: it starts from something of the owner's own (their mail, their accounts),
+    and only those who gave it an instruction see it.
     It starts its first turn, given in `origin`: the fields after `thread` are that turn's, as `TurnStarted` gives a
     later one."""
 
@@ -17,12 +19,12 @@ class TaskCreated(Event, event_type="task.created"):
     executor: str
     owner: PersonId | None = None
     origin: Address  # the channel conversation it was asked in
+    private: bool = False
     thread: str | None = None
     turn_id: str
     instruction: str
     by: PersonId | None = None
     given: tuple[FileRef, ...] = ()
-    notify: Notify = Notify.AUTO
     exchange: Exchange | None = None
     capability: str | None = None
     asked: bool = False
@@ -45,7 +47,7 @@ class TaskArchived(Event, event_type="task.archived"):
 class TurnStarted(Event, event_type="task.turn.started"):
     """An instruction that opens a later turn, from `by`, with the files sent with it (`given`). `origin` is the
     channel conversation it was given in, where what the turn comes back with is told (`None`: given outside any, from
-    the admin; the task's own origin then), and `exchange` the conversation and turn of it that gave it, when one did;
+    the admin; it is then written to `by`), and `exchange` the conversation and turn of it that gave it, when one did;
     `capability`, the digest of the value its executor calls Nestor's MCP server with for it (never the value);
     `asked`, whether a person asked for it in their own turn, rather than Nestor (an alert)."""
 
@@ -55,7 +57,6 @@ class TurnStarted(Event, event_type="task.turn.started"):
     origin: Address | None = None
     by: PersonId | None = None
     given: tuple[FileRef, ...] = ()
-    notify: Notify = Notify.AUTO
     exchange: Exchange | None = None
     capability: str | None = None
     asked: bool = False  # by a person, in their own turn: what it comes back with is always told

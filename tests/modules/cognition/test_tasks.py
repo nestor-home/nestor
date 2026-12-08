@@ -8,7 +8,7 @@ import pytest
 
 from nestor.core import Capabilities, ContractError, PersonId
 from nestor.modules.channels import Address, Attachment, AttachmentKind, Medium
-from nestor.modules.cognition import Executor, Notify, Outcome, Progress, TaskState, TurnStatus
+from nestor.modules.cognition import Executor, Outcome, Progress, TaskState, TurnStatus
 from nestor.modules.cognition.delegation import (
     CONTINUE,
     RESUME,
@@ -97,7 +97,7 @@ async def started(tasks: TaskManager, instruction: str = "Analyse le dépôt", *
 
 async def test_a_task_runs_in_the_background_and_is_logged_turn_by_turn(journal: Journal) -> None:
     async with TaskManager(journal, [ScriptedExecutor("Trois soucis trouvés.")]) as tasks:
-        task = await started(tasks, owner=MATHIS, notify=Notify.MESSAGE)
+        task = await started(tasks, owner=MATHIS)
         assert task.state is TaskState.WORKING
         outcome = await tasks.wait(task.id)
 
@@ -112,7 +112,7 @@ async def test_a_task_runs_in_the_background_and_is_logged_turn_by_turn(journal:
     ], "its first turn opened with it, its steps before its end"
     created = logged[0]
     assert isinstance(created, TaskCreated)
-    assert (created.origin, created.owner, created.notify, created.by) == (VOICE, MATHIS, Notify.MESSAGE, MATHIS)
+    assert (created.origin, created.owner, created.by) == (VOICE, MATHIS, MATHIS)
 
 
 async def test_a_task_goes_on_in_the_same_session_turn_after_turn(journal: Journal) -> None:
@@ -416,7 +416,6 @@ async def test_the_agent_starts_directs_and_stops_its_tasks_through_its_tools(jo
                     "executor": "scripted-remote",
                     "title": " Resto de samedi ",
                     "instruction": "Cherche un resto",
-                    "notify": "message",
                 },
                 mine,
             )
@@ -431,7 +430,7 @@ async def test_the_agent_starts_directs_and_stops_its_tasks_through_its_tools(jo
         archived = data(await tools["archive_task"].run({"task": task_id}, mine))
 
     task = tasks.tasks[task_id]
-    assert task.turns[0].notify is Notify.MESSAGE and task.owner == MATHIS
+    assert task.owner == MATHIS
     assert [(t["task_id"], t["title"], t["state"]) for t in listed["tasks"]] == [
         (task_id, "Resto de samedi", "working")
     ]
@@ -440,32 +439,40 @@ async def test_the_agent_starts_directs_and_stops_its_tasks_through_its_tools(jo
     assert archived["state"] == "archived"
 
 
-async def test_nobody_reaches_another_person_s_task(journal: Journal) -> None:
+async def test_the_household_reaches_its_tasks_and_a_private_one_stays_with_whoever_directed_it(
+    journal: Journal,
+) -> None:
+    """Mathilde asked for a website; Mathis, in his own conversation, saw nothing of it and started a second one on
+    the same folder. A task belongs to the household: anyone in it directs it. Only a private one (from someone's own
+    mail) stays with whoever gave it an instruction; someone nobody knows reaches none."""
     mine = ToolContext(address=VOICE, speaker=Speaker.account(MATHIS))
     hers = ToolContext(address=VOICE, speaker=Speaker.account(LEA))
     nobody = ToolContext(address=VOICE)
     async with TaskManager(journal, [ScriptedExecutor(duration_s=30)]) as tasks:
         tools = tools_of(tasks)
-        task_id = str(
-            data(
-                await tools["start_task"].run(
-                    {"executor": "scripted-executor", "title": "Site", "instruction": "x"}, mine
-                )
-            )["task_id"]
-        )
+
+        async def start(title: str, **more: object) -> str:
+            arguments = {"executor": "scripted-executor", "title": title, "instruction": "x", **more}
+            return str(data(await tools["start_task"].run(arguments, mine))["task_id"])
+
+        shared, private = await start("Site"), await start("Mes mails", private=True)
+        steered = data(await tools["continue_task"].run({"task": shared, "instruction": "un code perso"}, hers))
+        listed = {t["task_id"] for t in data(await tools["list_tasks"].run({}, hers))["tasks"]}
         for name, arguments in [
-            ("continue_task", {"task": task_id, "instruction": "y"}),
-            ("stop_task", {"task": task_id}),
-            ("read_task", {"task": task_id}),
-            ("rename_task", {"task": task_id, "title": "Autre"}),
-            ("archive_task", {"task": task_id}),
+            ("continue_task", {"task": private, "instruction": "y"}),
+            ("stop_task", {"task": private}),
+            ("read_task", {"task": private}),
+            ("rename_task", {"task": private, "title": "Autre"}),
+            ("archive_task", {"task": private}),
         ]:
-            for context in (hers, nobody):
-                with pytest.raises(ToolFailed, match="of theirs"):
-                    await tools[name].run(arguments, context)
-        assert data(await tools["list_tasks"].run({}, hers)) == {"tasks": []}
-        assert tasks.tasks[task_id].state is TaskState.WORKING, "untouched"
-        await tasks.stop(task_id)
+            with pytest.raises(ToolFailed, match="no task"):
+                await tools[name].run(arguments, hers)
+        with pytest.raises(ToolFailed, match="no task"):
+            await tools["read_task"].run({"task": shared}, nobody)
+        for task_id in (shared, private):
+            await tasks.stop(task_id)
+
+    assert steered["directed"] in ("steered", "started") and listed == {shared}
 
 
 async def test_the_model_names_the_executor_even_when_there_is_only_one(journal: Journal) -> None:
@@ -547,8 +554,6 @@ async def test_the_delegation_tools_refuse_bad_arguments(journal: Journal) -> No
     async with TaskManager(journal, [ScriptedExecutor(), ScriptedRemoteExecutor()]) as tasks:
         tools = tools_of(tasks)
         assert "executor" in data(tools["start_task"].spec.parameters["properties"])
-        with pytest.raises(ToolFailed, match="notify must be one of"):
-            await tools["start_task"].run({"title": "X", "instruction": "x", "notify": "pigeon"}, context)
         with pytest.raises(ToolFailed, match="no executor named"):
             await tools["start_task"].run({"title": "X", "instruction": "x", "executor": "codex"}, context)
         for unnamed in ({"instruction": "x"}, {"title": " ", "instruction": "x"}):
@@ -571,11 +576,12 @@ async def test_the_instructions_say_what_executors_can_do_and_what_their_tasks_w
         delegation = Delegation(tasks)
         guidance = delegation.guidance()
         theirs = str(await delegation.context(turn(Person(id=MATHIS, name="Mathis"))))
-        hers = await delegation.context(turn(Person(id=LEA, name="Léa")))
+        hers = str(await delegation.context(turn(Person(id=LEA, name="Léa"))))
         mentioned = list(delegation.mentionable(Person(id=MATHIS, name="Mathis")))
     assert "scripted-executor: carry out scripted test tasks" in guidance and "Réserver" not in guidance
     assert "Réserver un resto" in theirs and "Quel jour ?" in theirs
-    assert hers == {}, "another person's tasks are not hers"
+    assert "Réserver un resto" in hers and "asked by mathis" in hers, "the household's, whoever asked"
+    assert "asked by" not in theirs
     assert [(m.kind.value, m.id) for m in mentioned][-1] == ("task", task.id)
 
 

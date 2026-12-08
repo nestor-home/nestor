@@ -2,7 +2,6 @@
 
 from nestor.modules.cognition.delegation import (
     Executor,
-    Notify,
     Outcome,
     Progress,
     RemoteExecutor,
@@ -39,7 +38,6 @@ __all__ = [
     "ModelFellBack",
     "ModelOutput",
     "ModelRequest",
-    "Notify",
     "Outcome",
     "Progress",
     "RemoteExecutor",

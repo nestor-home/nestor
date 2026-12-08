@@ -12,7 +12,8 @@ Its dataset (`cases.jsonl`) starts with a header, then requests with the routes 
 A route is `tool:<name>`, `delegate:<executor>`, `continue:<task>` or `none` (no tool: it answers, or says it cannot).
 `target`, when given, is what the first call must name (its `name` argument, ignoring case): the TV as the home names
 it, not a word of the request it may not know.
-`tasks` are the person's tasks already there, ready or (with a `question`) waiting on them, each with its executor.
+`tasks` are the household's tasks already there, ready or (with a `question`) waiting on their owner, each with its
+executor; `owner` names another person of the household than the one who speaks (the speaker by default).
 `expected` is a list of tiers; the right routes are those of the first tier the variant can take (its tool is offered,
 its executor plugged), `none` when it can take none. So a weather question is right with the weather tool where there
 is one, with an executor that searches the web otherwise, and answered without a task where neither exists. Executors
@@ -152,7 +153,10 @@ class Routing(Suite[None, RoutingKnobs]):
     async def run(self, case: Case, shared: None, trial: Trial[RoutingKnobs]) -> Mapping[str, Any]:
         agent, tasks = _agent(trial)
         person = agent.household.people[0]
-        seeded = [await _seed(agent.journal, task, person.id) for task in case.data.get("tasks", [])]
+        seeded = [
+            await _seed(agent.journal, task, PersonId(str(task.get("owner", person.id))))
+            for task in case.data.get("tasks", [])
+        ]
         tools = {s.name for s in agent.toolbox.specs()}
         offered = {
             NONE,
@@ -286,8 +290,8 @@ async def _dry(arguments: Mapping[str, object], context: ToolContext) -> ToolOut
 
 
 async def _seed(journal: Journal, task: Mapping[str, Any], owner: PersonId) -> str:
-    """One of the person's tasks already there, as the journal tells it: ready, or waiting on their answer to its
-    `question`."""
+    """One of the household's tasks already there, as the journal tells it: ready, or waiting on its owner's answer to
+    its `question`."""
     task_id, title = str(task["id"]), str(task["title"])
     question = task.get("question")
     status = TurnStatus.ASKED if question else TurnStatus.COMPLETED

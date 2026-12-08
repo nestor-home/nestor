@@ -1274,7 +1274,7 @@ export interface paths {
         };
         /**
          * List Messages
-         * @description Each list oldest first, as the book keeps them.
+         * @description Oldest first, as the book keeps them.
          */
         get: operations["listMessages"];
         put?: never;
@@ -3269,8 +3269,6 @@ export interface components {
         MessagesOut: {
             /** Pending */
             pending: components["schemas"]["PassedMessageOut"][];
-            /** Questions */
-            questions: components["schemas"]["PassedMessageOut"][];
         };
         /**
          * MethodOut
@@ -3364,8 +3362,6 @@ export interface components {
             /** Text */
             text: string;
             requested_by: components["schemas"]["PersonRef"] | null;
-            /** Expects Reply */
-            expects_reply: boolean;
             /** Channel */
             channel: string | null;
             /**

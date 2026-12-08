@@ -6,7 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
-import { Archive, ArrowUpRight, BellRing, Check, CircleHelp, Plus, Send, ShieldQuestion, X } from "lucide-react";
+import { Archive, ArrowUpRight, BellRing, Check, Plus, Send, ShieldQuestion, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   type Alert,
@@ -69,7 +69,6 @@ export function ActivityView() {
   const archived = useQuery({ ...archivedTasksQuery, enabled: can.running && showArchived });
 
   const asks = confirmations.data ?? [];
-  const questions = messages.data?.questions ?? [];
   const pending = messages.data?.pending ?? [];
   const listed = tasks.data?.tasks ?? [];
   const asking = listed.filter((x) => x.state === "waiting");
@@ -78,8 +77,8 @@ export function ActivityView() {
   const put = archived.data?.tasks ?? [];
   const kept = alerts.data?.alerts ?? []; // soonest due first, then those that wait for items
   const noSource = alerts.data?.kinds.length === 0;
-  const others = lane === "running" ? 0 : asks.length + questions.length + pending.length;
-  const waiting = asks.length + questions.length + pending.length + asking.length;
+  const others = lane === "running" ? 0 : asks.length + pending.length;
+  const waiting = asks.length + pending.length + asking.length;
   const lanes = (
     [
       { id: "all", label: t("act-all"), count: 0 },
@@ -113,15 +112,6 @@ export function ActivityView() {
               ))}
               {(lane === "running" ? [] : asks).map((c) => (
                 <ConfirmationCard key={c.id} confirmation={c} />
-              ))}
-              {(lane === "running" ? [] : questions).map((m) => (
-                <MessageCard
-                  key={m.id}
-                  message={m}
-                  icon={CircleHelp}
-                  tone="amber"
-                  state={<Status tone="pending">{t("act-awaits-reply")}</Status>}
-                />
               ))}
               {(lane === "running" ? [] : pending).map((m) => (
                 <MessageCard

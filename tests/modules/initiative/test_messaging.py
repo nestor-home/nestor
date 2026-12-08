@@ -2,13 +2,12 @@
 have the agent write to whom."""
 
 import asyncio
-import re
 
 import pytest
 
 from nestor.core import PersonId
 from nestor.modules.channels import Address, Exchange, InboundMessage, Medium, Sender
-from nestor.modules.cognition.model import ModelRequest, ToolCall
+from nestor.modules.cognition.model import ToolCall
 from nestor.modules.cognition.tools import Toolbox, ToolContext, ToolFailed
 from nestor.modules.conversation import SILENT, Agent, Attachments, ModelChoice, Persona
 from nestor.modules.household import Account, Household, Person
@@ -44,12 +43,6 @@ ODILE = Person(id=PersonId("odile"), name="Odile")  # no account anywhere: unrea
 class Satellite(InMemoryChannel):
     media = frozenset({Medium.SPOKEN})
     room = "salon"
-
-
-def question_id(request: ModelRequest) -> str:
-    found = re.search(r"^- \[([^\]]+)\] Mathis asked Mathilde", request.messages[0].text, re.MULTILINE)
-    assert found, "the open question is in the context of the person asked"
-    return found[1]
 
 
 class Home:
@@ -119,51 +112,34 @@ class Home:
         return await tool.run(arguments, ToolContext(address=at, speaker=speaker, exchange=exchange))
 
 
-async def test_a_question_is_passed_on_and_its_answer_comes_back_to_whoever_asked() -> None:
+async def test_a_message_passed_on_is_only_told_and_what_comes_back_goes_to_whoever_asked() -> None:
+    """Passing Mathis's decision on to Mathilde, Nestor acted on her task in her name and asked her to confirm what she
+    never asked for. Delivering a message only tells it; what she says back goes to Mathis, without ids to match."""
     home = Home(
-        ToolCall(
-            "c1",
-            "message_person",
-            {"person": "mathilde", "text": "Tu veux manger quoi ce soir ?", "expects_reply": True},
-        ),
+        ToolCall("c1", "message_person", {"person": "mathilde", "text": "Tu veux manger quoi ce soir ?"}),
         "Je lui demande.",
         "Mathis demande ce que tu veux manger ce soir, je lui transmets ta réponse.",  # composed for Mathilde
-        lambda r: ToolCall(
-            "c2", "message_person", {"person": "mathis", "text": "Des pâtes.", "answers": question_id(r)}
-        ),
+        ToolCall("c2", "message_person", {"person": "mathis", "text": "Des pâtes !"}),
         "Je lui dis.",
-        "Mathilde a répondu : des pâtes.",  # composed for Mathis
-        "Rien en attente.",
+        "Mathilde répond : des pâtes !",  # composed for Mathis
     )
     async with home:
         assert await home.say(MATHIS, "Demande à Mathilde ce qu'elle veut manger ce soir") == ("Je lui demande.",)
         await home.settled(1)
         assert await home.say(MATHILDE, "Des pâtes !") == ("Je lui dis.",)
         await home.settled(2)
-        await home.say(MATHILDE, "Autre chose ?")
 
     assert home.telegram.sent == [
         (MATHILDE_CHAT, "Mathis demande ce que tu veux manger ce soir, je lui transmets ta réponse."),
-        (MATHIS_CHAT, "Mathilde a répondu : des pâtes."),
+        (MATHIS_CHAT, "Mathilde répond : des pâtes !"),
     ]
-    composed = home.model.requests[2].messages[-1].content
-    assert "Mathis asked you to pass this on to Mathilde: Tu veux manger quoi ce soir ?" in composed
-    assert "It is a question" in composed
-    answered = home.model.requests[5].messages[-1].content
+    delivering = home.model.requests[2]
     assert (
-        "Mathilde answered the question you passed on for Mathis (Tu veux manger quoi ce soir ?): Des pâtes."
-        in answered
+        "Mathis asked you to pass this on to Mathilde: Tu veux manger quoi ce soir ?" in delivering.messages[-1].content
     )
-    assert "Questions waiting" not in home.model.requests[6].messages[0].text, "an answered question is closed"
-
-
-async def test_whoever_asked_sees_the_question_until_it_is_answered() -> None:
-    home = Home("C'est envoyé.", "Pas encore de réponse.")
-    async with home:
-        await home.send(MATHIS, person="mathilde", text="Tu rentres à quelle heure ?", expects_reply=True)
-        await home.settled(1)
-        await home.say(MATHIS, "Elle a répondu ?")
-    assert "asked Mathilde: Tu rentres à quelle heure ? (no answer yet)" in home.model.requests[1].messages[0].text
+    assert "What Mathilde says back about it, you pass on to Mathis" in delivering.messages[-1].content
+    assert delivering.tools == (), "only told: whoever decided acts in their own conversation"
+    assert home.model.requests[3].tools, "her own message: she may have things done"
 
 
 async def test_a_message_asked_for_before_a_restart_is_delivered_once_after_it() -> None:
@@ -228,7 +204,6 @@ async def test_a_message_that_cannot_get_through_is_told_to_whoever_asked() -> N
 @pytest.mark.parametrize(
     ("person", "arguments", "error"),
     [
-        (None, {"person": "mathis", "text": "Tu viens ?", "expects_reply": True}, "ask who is asking first"),
         (LUCIE, {"person": "mathilde", "text": "Coucou"}, "Lucie may not have you write to Mathilde"),
         (JULES, {"person": "mathis", "text": "Coucou"}, "Jules may not have you write to Mathis"),
         (MATHIS, {"person": "Gaston", "text": "Coucou"}, "no one called Gaston"),
@@ -238,7 +213,6 @@ async def test_a_message_that_cannot_get_through_is_told_to_whoever_asked() -> N
             {"person": "mathilde", "text": "Coucou", "channel": "signal"},
             r"no account on signal; their channels: Bot \(telegram\)",
         ),
-        (MATHIS, {"person": "mathis", "text": "Oui", "answers": "nope"}, "no open question nope"),
     ],
 )
 async def test_a_message_that_may_not_be_sent_is_refused_and_nothing_is_asked(

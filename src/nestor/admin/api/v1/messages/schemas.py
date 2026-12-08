@@ -1,4 +1,4 @@
-"""Messages the agent passes on between people, and the questions still waiting for their answer."""
+"""Messages the agent passes on between people, not delivered yet."""
 
 from datetime import datetime
 
@@ -13,7 +13,6 @@ class PassedMessageOut(BaseModel):
     to: PersonRef
     text: str
     requested_by: PersonRef | None  # None: the agent's own initiative
-    expects_reply: bool
     channel: str | None  # a channel asked for
     at: datetime
 
@@ -26,7 +25,6 @@ class PassedMessageOut(BaseModel):
             to=to,
             text=message.text,
             requested_by=people.ref(message.requested_by),
-            expects_reply=message.expects_reply,
             channel=message.channel,
             at=message.at,
         )
@@ -34,4 +32,3 @@ class PassedMessageOut(BaseModel):
 
 class MessagesOut(BaseModel):
     pending: list[PassedMessageOut]  # not delivered yet: waiting for a channel that takes them
-    questions: list[PassedMessageOut]  # delivered, waiting for their answer

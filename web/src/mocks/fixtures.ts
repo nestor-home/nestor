@@ -1332,24 +1332,12 @@ export function alerts(): Alert[] {
 /** A question to Léa waiting for her answer, and a message that has not found its way yet. */
 export function messages(): Messages {
   return {
-    questions: [
-      {
-        id: "msg-car",
-        to: ref("lea"),
-        text: fr("Do you need the car tomorrow?", "Tu as besoin de la voiture demain ?"),
-        requested_by: ref("mathis"),
-        expects_reply: true,
-        channel: null,
-        at: minutes(40),
-      },
-    ],
     pending: [
       {
         id: "msg-odile",
         to: ref("odile"),
         text: fr("Lunch is at noon on Sunday.", "Le déjeuner est à midi dimanche."),
         requested_by: ref("lea"),
-        expects_reply: false,
         channel: "telegram",
         at: minutes(3),
       },

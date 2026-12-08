@@ -14,7 +14,6 @@ from datetime import datetime, timedelta
 from nestor.core import Component, Event, PersonId, utc_now
 from nestor.modules.channels import Address
 from nestor.modules.cognition.delegation import (
-    Notify,
     Task,
     TaskManager,
     TaskReminded,
@@ -114,10 +113,10 @@ class Returns(Component):
             self._worker = None
 
     async def turn_ended(self, ended: TurnEnded) -> None:
-        """Tell the task's owner what its turn came back with (its report, its question, its failure) in the
-        conversation the turn's instruction was given in. Once: never a turn already told or with nothing to tell (the
-        same end may be read from the journal on start and heard live). A stopped turn is not told: whoever stopped it
-        was told so."""
+        """Tell whoever gave the turn its instruction what it came back with (its report, its question, its failure),
+        in the conversation it was given in; given from the admin, wherever they are reached. Once: never a turn
+        already told or with nothing to tell (the same end may be read from the journal on start and heard live). A
+        stopped turn is not told: whoever stopped it was told so."""
         task = self.tasks.tasks.get(ended.task_id)
         turn = task.turn_of(ended.turn_id) if task else None
         if ended.status is TurnStatus.STOPPED or task is None or turn is None or turn.delivered is not None:
@@ -125,24 +124,22 @@ class Returns(Component):
         about = _about(ended)
         if _withheld(await self.journal.history(DeliveryWithheld), about):
             return
-        written = turn.notify is Notify.MESSAGE
         sent = await self.courier.deliver(
-            self._person(task.owner),
+            self._person(turn.by or task.owner),
             Notification(
-                turn_instruction(task, turn.instruction, ended, written=written),
+                turn_instruction(task, turn.instruction, ended),
                 about,
                 must_tell=_must_tell(ok=ended.status is TurnStatus.COMPLETED, asked=turn.asked),
                 files=ended.files,
                 thread=task.thread,
             ),
-            origin=turn.origin,
-            written=written,
+            origin=turn.given_in,
         )
         if sent is not None and sent.said:
             await self.tasks.delivered(task, turn, sent.address)
 
     async def remind(self, now: datetime | None = None) -> None:
-        """Recall to their owners the questions tasks wait on, at each reminder due and not given yet."""
+        """Recall the questions tasks wait on to whoever gave the turn, at each reminder due and not given yet."""
         now = now or utc_now()
         for task in list(self.tasks.tasks.values()):
             if task.question is None:
@@ -153,14 +150,14 @@ class Returns(Component):
             if due <= self._reminded.get(turn.id, 0):
                 continue
             sent = await self.courier.deliver(
-                self._person(task.owner),
+                self._person(turn.by or task.owner),
                 Notification(
                     reminder_instruction(task),
                     About(Source.TASK, task.id, "waiting", turn.id),
                     must_tell=True,
                     thread=task.thread,
                 ),
-                origin=turn.origin,  # where the question was given
+                origin=turn.given_in,
             )
             if sent is not None:
                 await self.journal.publish(
@@ -232,7 +229,7 @@ def _must_tell(*, ok: bool, asked: bool) -> bool:
     return not ok or asked
 
 
-def turn_instruction(task: Task, instruction: str, ended: TurnEnded, *, written: bool) -> str:
+def turn_instruction(task: Task, instruction: str, ended: TurnEnded) -> str:
     """What the agent reads when a turn of a task it handed over ends."""
     head = f'Task {task.id} ("{task.title}", {task.executor})'
     match ended.status:
@@ -246,8 +243,7 @@ def turn_instruction(task: Task, instruction: str, ended: TurnEnded, *, written:
             said = f"{head} came back.\nAsked: {instruction}\nReport: {ended.result}"
         case _:
             said = f"{head} failed.\nAsked: {instruction}\nFailure: {ended.error}"
-    asked = "\nWrite it to them: they asked to get it as a message." if written else ""
-    return f"{said}{asked}"
+    return said
 
 
 def reminder_instruction(task: Task) -> str:
