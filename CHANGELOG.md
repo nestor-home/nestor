@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.20.0](https://github.com/nestor-home/nestor/compare/v0.19.1...v0.20.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* no test-only task wait, no unused capability helpers ([#314](https://github.com/nestor-home/nestor/issues/314))
+* wake the satellites before they listen ([#303](https://github.com/nestor-home/nestor/issues/303))
+* the household shares its tasks, a message passed on is only told ([#296](https://github.com/nestor-home/nestor/issues/296))
+
+### Features
+
+* the household shares its tasks, a message passed on is only told ([#296](https://github.com/nestor-home/nestor/issues/296)) ([9f47f0f](https://github.com/nestor-home/nestor/commit/9f47f0f86f5827579288063d4cfad3b29540bbfa))
+* wake the satellites before they listen ([#303](https://github.com/nestor-home/nestor/issues/303)) ([f139d14](https://github.com/nestor-home/nestor/commit/f139d1459c9db7ccc80f5170a5bab774cbbe588d))
+
+
+### Bug Fixes
+
+* a remote MCP server's tools come back without waiting for a request ([#311](https://github.com/nestor-home/nestor/issues/311)) ([d15f814](https://github.com/nestor-home/nestor/commit/d15f814570cd978a3a80534bff483c02c131f7aa))
+* an answer goes back where the conversation goes on, as it was asked ([#312](https://github.com/nestor-home/nestor/issues/312)) ([200595b](https://github.com/nestor-home/nestor/commit/200595b30a2a030e74654947967d0c086432c007))
+* **deps:** update tiptap monorepo to v3.35.2 ([#308](https://github.com/nestor-home/nestor/issues/308)) ([2f175e8](https://github.com/nestor-home/nestor/commit/2f175e8c6ba90caf8bb83675e5149bdb2b4ccf3b))
+* what a confirmed action did reaches its person ([#310](https://github.com/nestor-home/nestor/issues/310)) ([bfb25c0](https://github.com/nestor-home/nestor/commit/bfb25c0c2b719e391d55485b0ccb0a505a76d483))
+
+
+### Code Refactoring
+
+* no test-only task wait, no unused capability helpers ([#314](https://github.com/nestor-home/nestor/issues/314)) ([b754173](https://github.com/nestor-home/nestor/commit/b75417353c6812dda120f45c97cdb2a7be450a79))
+
 ## [0.19.1](https://github.com/nestor-home/nestor/compare/v0.19.0...v0.19.1) (2026-12-08)
 
 
