@@ -365,6 +365,89 @@ class Wake(StrEnum):
     LISTEN = "listen"  # `intent.listen`, right after it played the core's question (W5)
 
 
+MAX_WAKE_WORD = 64  # characters of the household's wake word, and of each of its variants
+MAX_VARIANTS = 10  # other spellings of the word that wake a device too
+DEFAULT_SENSITIVITY = 0.5
+FORMAT_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,63}$"  # a wake word model's format, as its uploader names it
+_FORMAT = re.compile(FORMAT_PATTERN)
+
+
+def same_word(a: str, b: str) -> bool:
+    """Whether two spellings name the same word: case and spacing do not count."""
+    return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
+
+
+def _tidy(word: str) -> str:
+    tidy = " ".join(word.split())
+    if not 0 < len(tidy) <= MAX_WAKE_WORD:
+        raise ContractError(f"a wake word is 1 to {MAX_WAKE_WORD} characters")
+    return tidy
+
+
+def check_model_format(name: str) -> str:
+    """A model's format as its uploader names it (`livekit-v2`, `openwakeword`…): lowercase letters, digits, `.`, `_`
+    and `-`, at most 64 characters. Devices pick their engine by it."""
+    if not _FORMAT.match(name):
+        raise ContractError(f"model format {name!r}: 1 to 64 of a-z, 0-9, '.', '_' and '-', not starting with a sign")
+    return name
+
+
+class WakeEngine(StrEnum):
+    """How a device listens for the household's wake word, as it says (`observation.wake_word`)."""
+
+    KEYWORDS = "keywords"  # keyword spotting: the word and its variants spelt out, no model of their own
+    MODEL = "model"  # a model trained for that exact word
+    NONE = "none"  # no wake word engine: it wakes by a person's action only
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WakeModel:
+    """A model trained elsewhere for the household's word, uploaded with its format and kept as a blob by its digest."""
+
+    format: str  # what devices pick their engine by
+    sha256: str
+    size: int  # bytes
+    word: str  # the word it was trained for: it serves no other
+    added_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WakeWord:
+    """The household's wake word, one for every device: its variants (other spellings that wake a device too), its
+    sensitivity (0 to 1, higher wakes more easily and by mistake more often), and the model trained for it if any."""
+
+    word: str
+    variants: tuple[str, ...] = ()
+    sensitivity: float = DEFAULT_SENSITIVITY
+    model: WakeModel | None = None
+
+    @classmethod
+    def checked(cls, word: str, variants: Iterable[str] = (), sensitivity: float = DEFAULT_SENSITIVITY) -> "WakeWord":
+        """The word and variants with their spaces tidied; a variant that repeats the word or another variant, whatever
+        its case, is dropped. `ContractError` when a word is empty or longer than 64 characters, when there are more
+        than 10 variants, or when the sensitivity is outside 0 to 1."""
+        word = _tidy(word)
+        kept: list[str] = []
+        for variant in map(_tidy, variants):
+            if not any(same_word(variant, known) for known in (word, *kept)):
+                kept.append(variant)
+        if len(kept) > MAX_VARIANTS:
+            raise ContractError(f"a wake word has at most {MAX_VARIANTS} variants")
+        if not 0.0 <= sensitivity <= 1.0:
+            raise ContractError("a wake word's sensitivity is between 0 and 1")
+        return cls(word=word, variants=tuple(kept), sensitivity=sensitivity)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WakeWordReport:
+    """How a device last said it listens for the household's word (`observation.wake_word`)."""
+
+    word: str
+    engine: WakeEngine
+    error: str | None = None  # why it could not use the model, as the device said
+    at: datetime
+
+
 class SleepReason(StrEnum):
     """Why the core puts a device back to sleep (`intent.sleep`)."""
 

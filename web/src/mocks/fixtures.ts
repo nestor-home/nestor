@@ -36,6 +36,7 @@ import type {
   Tool,
   Updates,
   Voice,
+  WakeWord,
 } from "@/api";
 import { scopeValues, shelfValues } from "@/api/schema.gen";
 import { nameKey } from "@/features/chat/mentions";
@@ -765,6 +766,35 @@ export function arriving(pairingId: string, room: string | null): MockPending {
 
 /** No privacy rule: a camera films whenever someone allowed asks, until the household sets one. */
 export const NO_RULE = (): Satellite["access"]["privacy"] => ({ quiet: [], off_when_home: false, home_people: [] });
+
+/**
+ * The household's wake word: the assistant's name, with no model yet, so the admin warns about false wakes. Every
+ * paired device allowed its microphone, with how it said it listens: the first two spot the word as keywords, the last
+ * has not said yet.
+ */
+export function wakeWord(paired: readonly Satellite[], assistant: string): WakeWord {
+  const hearing = paired.filter((s) => s.capabilities.some((c) => c.name === "audio.capture"));
+  return {
+    word: assistant,
+    variants: [],
+    sensitivity: 0.5,
+    default_word: assistant,
+    model: null,
+    devices: hearing.map((s, i) => {
+      const said = i < hearing.length - 1;
+      return {
+        device_id: s.id,
+        name: s.name,
+        room: s.room,
+        engine: said ? "keywords" : null,
+        word: said ? assistant : null,
+        current: said,
+        error: null,
+        reported_at: said ? minutes(60 * 3 + i) : null,
+      };
+    }),
+  };
+}
 
 export function satellites(): Satellite[] {
   return [

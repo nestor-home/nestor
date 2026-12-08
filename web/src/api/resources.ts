@@ -20,6 +20,8 @@ import type {
   ToolSettings,
   UsageDimension,
   UsageQuery,
+  WakeModelUpload,
+  WakeWordChange,
 } from "./types";
 
 /** A WAV file as the body of a request: sent as it is, not as JSON. */
@@ -181,6 +183,11 @@ export const api = {
   revoke: (device: string) =>
     done(client.DELETE("/api/v1/satellites/{device_id}", { params: { path: { device_id: device } } })),
 
+  // the household's wake word
+  wakeWord: () => unwrap(client.GET("/api/v1/wake-word")),
+  setWakeWord: (body: WakeWordChange) => unwrap(client.PUT("/api/v1/wake-word", { body })),
+  uploadWakeModel: (body: WakeModelUpload) => unwrap(client.PUT("/api/v1/wake-word/model", { body })),
+  removeWakeModel: () => unwrap(client.DELETE("/api/v1/wake-word/model")),
   // watching and calling through satellites
   mediaDevices: () => unwrap(client.GET("/api/v1/media/devices")),
   /** Watches or calls through a device from the browser's WebRTC offer; answers the session and its answer. */

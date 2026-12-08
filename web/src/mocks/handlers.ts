@@ -344,6 +344,16 @@ function lifts(quiet: { by: In<"PersonRef"> | null }): boolean {
   return scopes().includes("alerts.manage.own") && !!person && person.id === quiet.by?.id;
 }
 
+/** A wake word or variant as the server keeps it: its spaces tidied. */
+function tidyWord(word: string): string {
+  return word.trim().split(/\s+/).join(" ");
+}
+
+/** Whether two spellings name the same wake word, as the server compares them: case and spacing do not count. */
+function sameWord(a: string, b: string): boolean {
+  return tidyWord(a).toLocaleLowerCase() === tidyWord(b).toLocaleLowerCase();
+}
+
 /** A new journal entry at the next position, as the stream and the list will send it. */
 function journalize(draft: Draft): In<"JournalItem"> {
   const position = db.journal.reduce((last, e) => Math.max(last, e.item.position), 0) + 1;
@@ -1335,6 +1345,74 @@ export const handlers = [
     return new HttpResponse(picture(), {
       headers: { "Content-Type": "image/png", "Content-Disposition": disposition(name) },
     });
+  }),
+
+  // -- the household's wake word --------------------------------------------------------------
+  http.get(`${API}/wake-word`, ({ request }) => {
+    const refused = guard(request);
+    if (refused) return refused;
+    if (!scopes().includes("satellites.manage")) return fail(403, "forbidden");
+    return json(db.wakeWord);
+  }),
+  http.put(`${API}/wake-word`, async ({ request }) => {
+    const refused = guard(request);
+    if (refused) return refused;
+    if (!scopes().includes("satellites.manage")) return fail(403, "forbidden");
+    const body = (await request.json()) as In<"WakeWordIn">;
+    const word = tidyWord(body.word);
+    const variants: string[] = [];
+    for (const v of (body.variants ?? []).map(tidyWord))
+      if (![word, ...variants].some((known) => sameWord(known, v))) variants.push(v);
+    const { model, ...current } = db.wakeWord;
+    if (
+      word === current.word &&
+      variants.join("\n") === current.variants.join("\n") &&
+      body.sensitivity === current.sensitivity
+    )
+      return json(db.wakeWord);
+    db.wakeWord = {
+      ...current,
+      word,
+      variants,
+      sensitivity: body.sensitivity,
+      model: model && sameWord(model.word, word) ? model : null,
+      devices: current.devices.map((d) => ({ ...d, current: d.word !== null && sameWord(d.word, word) })),
+    };
+    journalize({ type: "wake_word.set", title: `Wake word set to “${word}”` });
+    save();
+    return json(db.wakeWord);
+  }),
+  http.put(`${API}/wake-word/model`, async ({ request }) => {
+    const refused = guard(request);
+    if (refused) return refused;
+    if (!scopes().includes("satellites.manage")) return fail(403, "forbidden");
+    const body = (await request.json()) as In<"WakeModelIn">;
+    if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(body.format)) return fail(422, "invalid_request");
+    const bytes = Uint8Array.from(atob(body.model), (c) => c.charCodeAt(0));
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    db.wakeWord.model = {
+      format: body.format,
+      sha256: Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join(""),
+      size: bytes.length,
+      word: db.wakeWord.word,
+      added_at: new Date().toISOString(),
+    };
+    journalize({
+      type: "wake_word.model.added",
+      title: `Wake word model added for “${db.wakeWord.word}” (${body.format})`,
+    });
+    save();
+    return json(db.wakeWord);
+  }),
+  http.delete(`${API}/wake-word/model`, ({ request }) => {
+    const refused = guard(request);
+    if (refused) return refused;
+    if (!scopes().includes("satellites.manage")) return fail(403, "forbidden");
+    if (!db.wakeWord.model) return fail(404, "wake_model_unknown");
+    db.wakeWord.model = null;
+    journalize({ type: "wake_word.model.removed", title: "Wake word model removed" });
+    save();
+    return json(db.wakeWord);
   }),
 
   http.put(`${API}/satellites/:id/answers`, async ({ request, params }) => {

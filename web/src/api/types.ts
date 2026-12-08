@@ -83,6 +83,11 @@ export type NewAddition = S["AdditionIn"];
 export type StartedAddition = S["StartedOut"];
 export type SatelliteUpdate = S["UpdateOut"];
 export type Satellite = S["SatelliteOut"];
+export type WakeWord = S["WakeWordOut"];
+export type DeviceWake = S["DeviceWakeOut"];
+export type WakeEngine = S["WakeEngine"];
+export type WakeModelUpload = S["WakeModelIn"];
+export type WakeWordChange = S["WakeWordIn"];
 export type Satellites = S["SatellitesOut"];
 export type Approval = Omit<S["ApprovalIn"], "pairing_id">;
 

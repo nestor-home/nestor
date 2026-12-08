@@ -266,6 +266,14 @@ journal-satellite-slept = { $device } stopped listening ({ $room }): { $reason -
     [cancelled] cut on the device
    *[lost] connection lost
 }
+journal-satellite-wake-word = { $engine ->
+    [model] { $device } listens for “{ $word }” with its model ({ $room })
+    [keywords] { $device } listens for “{ $word }” as keywords ({ $room })
+   *[none] { $device } has no wake word engine: it wakes by hand ({ $room })
+}
+journal-wake-word-set = Wake word set to “{ $word }”
+journal-wake-model-added = Wake word model added for “{ $word }” ({ $format })
+journal-wake-model-removed = Wake word model removed
 journal-satellite-answers = { $device }: { $awaits ->
     [yes] { $assistant } may wait for an answer here
    *[no] { $assistant } no longer waits for an answer here

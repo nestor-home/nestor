@@ -2,6 +2,7 @@
 their audio, and everyone else refused."""
 
 import asyncio
+import hashlib
 import json
 import socket
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
@@ -35,10 +36,13 @@ from nestor.modules.satellites import (
     PersonDetected,
     SatelliteConnected,
     SatelliteDisconnected,
+    SatelliteWakeWord,
+    WakeEngine,
+    WakeWords,
     wire,
 )
 from nestor.modules.satellites.types import DeclaredCapability
-from nestor.testing.journal import MemoryEventLog
+from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 from nestor.testing.satellites import SOFTWARE
 
 from .reference import Faults, ReferenceSatellite
@@ -79,20 +83,21 @@ async def _until(condition: Callable[[], bool], timeout_s: float = 10) -> None:
 @asynccontextmanager
 async def home(
     *, voice: bool = True, assistant: Assistant | None = None
-) -> AsyncGenerator[tuple[SatellitesChannel, Pairing, Journal, str]]:
+) -> AsyncGenerator[tuple[SatellitesChannel, Pairing, Journal, str, WakeWords]]:
     journal = Journal(MemoryEventLog())
     pairing = Pairing(journal)
+    words = WakeWords(journal, MemoryBlobStore(), default="Richie")
     port = _free_port()
     replay = ReplayTransport([])
     speech = FakeSpeech(lambda: ScriptedSTT(replay, []), lambda: ToneTTS(replay.clock, secs_per_char=0.02))
     said = SatelliteVoice("satellites", speech=speech, settings=SessionSettings(stt_phrase="Je t'entends mal."))
     channel = SatellitesChannel("satellites", host="127.0.0.1", port=port, voice=said if voice else None)
-    channel.host_satellites(pairing, journal)
-    async with pairing, channel:
+    channel.host_satellites(pairing, journal, words)
+    async with pairing, words, channel:
         serving = asyncio.create_task(channel.serve(assistant or FakeAssistant([])))
         await _until(lambda: _answers(port))
         try:
-            yield channel, pairing, journal, f"http://127.0.0.1:{port}"
+            yield channel, pairing, journal, f"http://127.0.0.1:{port}", words
         finally:
             await channel.close()
             await serving
@@ -135,7 +140,7 @@ async def received(link: Any) -> wire.Message:
 
 
 async def test_a_paired_satellite_speaks_in_its_room_and_its_body_follows_the_played_laugh() -> None:
-    async with home() as (channel, pairing, journal, url):
+    async with home() as (channel, pairing, journal, url, _words):
         satellite = ReferenceSatellite(url, MANIFEST)
         running = asyncio.create_task(satellite.run())
         await satellite.code_shown.wait()
@@ -169,7 +174,7 @@ async def test_a_paired_satellite_speaks_in_its_room_and_its_body_follows_the_pl
 
 async def test_typed_text_is_answered_in_writing_on_a_screen() -> None:
     assistant = FakeAssistant(["Il fait 21 degrés."], ttft_s=0.01)
-    async with home(voice=False, assistant=assistant) as (_, pairing, _, url):
+    async with home(voice=False, assistant=assistant) as (_, pairing, _, url, _words):
         token = await paired(pairing, SCREEN)
         async with websockets.connect(link_url(url, SCREEN.device.id)) as link:
             await link.send(hello(SCREEN, token))
@@ -184,7 +189,7 @@ async def test_typed_text_is_answered_in_writing_on_a_screen() -> None:
 
 async def test_typed_text_on_a_device_without_a_screen_is_answered_aloud() -> None:
     assistant = FakeAssistant(["Il fait 21 degrés."], ttft_s=0.01)
-    async with home(assistant=assistant) as (channel, pairing, _, url):
+    async with home(assistant=assistant) as (channel, pairing, _, url, _words):
         satellite = ReferenceSatellite(url, SPEAKER)
         running = asyncio.create_task(satellite.run())
         await satellite.code_shown.wait()
@@ -223,7 +228,7 @@ class LookingUp(Assistant):
 
 
 async def test_each_message_of_an_answer_is_shown_as_it_ends_final_on_the_last() -> None:
-    async with home(voice=False, assistant=LookingUp()) as (_, pairing, _, url):
+    async with home(voice=False, assistant=LookingUp()) as (_, pairing, _, url, _words):
         token = await paired(pairing, SCREEN)
         async with websockets.connect(link_url(url, SCREEN.device.id)) as link:
             await link.send(hello(SCREEN, token))
@@ -235,7 +240,7 @@ async def test_each_message_of_an_answer_is_shown_as_it_ends_final_on_the_last()
 
 
 async def test_an_unprompted_message_in_writing_goes_to_the_screens_of_the_room() -> None:
-    async with home(voice=False) as (channel, pairing, _, url):
+    async with home(voice=False) as (channel, pairing, _, url, _words):
         assert channel.media == {Medium.WRITTEN}, "without a voice, satellites only write"
         assert not channel.reachable(KITCHEN, Medium.WRITTEN)
         with pytest.raises(ProviderError):
@@ -252,7 +257,7 @@ async def test_an_unprompted_message_in_writing_goes_to_the_screens_of_the_room(
 
 
 async def test_without_a_voice_the_core_does_not_talk_and_audio_only_serves_calls() -> None:
-    async with home(voice=False) as (_, pairing, _, url):
+    async with home(voice=False) as (_, pairing, _, url, _words):
         token = await paired(pairing, MANIFEST)
         async with websockets.connect(link_url(url, MANIFEST.device.id)) as link:
             await link.send(hello(MANIFEST, token))
@@ -280,7 +285,7 @@ async def test_without_a_voice_the_core_does_not_talk_and_audio_only_serves_call
     ids=["someone else's hello", "a guessed token", "no hello first", "not JSON"],
 )
 async def test_a_link_without_a_valid_hello_is_closed_with_its_reason(first: Callable[[str], str], code: int) -> None:
-    async with home(voice=False) as (_, pairing, _, url):
+    async with home(voice=False) as (_, pairing, _, url, _words):
         token = await paired(pairing, SCREEN)
         async with websockets.connect(link_url(url, SCREEN.device.id)) as link:
             await link.send(first(token))
@@ -290,7 +295,7 @@ async def test_a_link_without_a_valid_hello_is_closed_with_its_reason(first: Cal
 
 
 async def test_a_new_link_of_a_satellite_replaces_the_previous_one() -> None:
-    async with home(voice=False) as (channel, pairing, journal, url):
+    async with home(voice=False) as (channel, pairing, journal, url, _words):
         token = await paired(pairing, SCREEN)
         async with websockets.connect(link_url(url, SCREEN.device.id)) as old:
             await old.send(hello(SCREEN, token))
@@ -311,7 +316,7 @@ async def test_a_new_link_of_a_satellite_replaces_the_previous_one() -> None:
 
 
 async def test_a_device_closing_its_link_is_journaled_as_gone_by_itself() -> None:
-    async with home(voice=False) as (_, pairing, journal, url):
+    async with home(voice=False) as (_, pairing, journal, url, _words):
         token = await paired(pairing, SCREEN)
         async with websockets.connect(link_url(url, SCREEN.device.id)) as link:
             await link.send(hello(SCREEN, token))
@@ -320,7 +325,7 @@ async def test_a_device_closing_its_link_is_journaled_as_gone_by_itself() -> Non
 
 
 async def test_stopping_the_channel_closes_every_link_so_devices_come_back() -> None:
-    async with home(voice=False) as (channel, pairing, journal, url):
+    async with home(voice=False) as (channel, pairing, journal, url, _words):
         token = await paired(pairing, SCREEN)
         async with websockets.connect(link_url(url, SCREEN.device.id)) as link:
             await link.send(hello(SCREEN, token))
@@ -333,7 +338,7 @@ async def test_stopping_the_channel_closes_every_link_so_devices_come_back() -> 
 
 
 async def test_a_satellite_renegotiates_its_own_audio_only() -> None:
-    async with home() as (channel, pairing, _, url):
+    async with home() as (channel, pairing, _, url, _words):
         satellite = ReferenceSatellite(url, MANIFEST, faults=Faults(reconnects=False))
         running = asyncio.create_task(satellite.run())
         await satellite.code_shown.wait()
@@ -369,7 +374,7 @@ async def _offer(client: httpx.AsyncClient, device_id: str, token: str | None, *
 
 
 async def test_audio_is_refused_without_a_valid_token_or_a_link() -> None:
-    async with home() as (channel, pairing, _, url), httpx.AsyncClient(base_url=url) as client:
+    async with home() as (channel, pairing, _, url, _words), httpx.AsyncClient(base_url=url) as client:
         token = await paired(pairing, MANIFEST)
         assert (await _offer(client, MANIFEST.device.id, None)).status_code == 401
         assert (await _offer(client, MANIFEST.device.id, "nst1_guessed")).status_code == 401
@@ -379,6 +384,49 @@ async def test_audio_is_refused_without_a_valid_token_or_a_link() -> None:
         refused = await _offer(client, MANIFEST.device.id, token)
         assert refused.status_code == 401 and refused.headers["www-authenticate"].startswith("Bearer")
         assert not channel.rooms
+
+
+async def test_a_device_allowed_audio_is_given_the_household_word_told_its_changes_and_sent_its_model() -> None:
+    model = b"a model trained for Richie"
+    async with home(voice=False) as (_, pairing, journal, url, words), httpx.AsyncClient(base_url=url) as client:
+        speaker, screen = await paired(pairing, MANIFEST), await paired(pairing, SCREEN)
+        async with (
+            websockets.connect(link_url(url, MANIFEST.device.id)) as link,
+            websockets.connect(link_url(url, SCREEN.device.id)) as shown,
+        ):
+            await link.send(hello(MANIFEST, speaker))
+            await shown.send(hello(SCREEN, screen))
+            welcome, screen_welcome = await received(link), await received(shown)
+            assert isinstance(welcome, wire.Welcome) and isinstance(screen_welcome, wire.Welcome)
+            assert welcome.wake == wire.WakeSettings(word="Richie", variants=(), sensitivity=0.5, model=None)
+            assert screen_welcome.wake is None, "a device that hears nothing has no word to listen for"
+
+            await words.set_word("Richie", ["Ritchie"], 0.7)
+            told = await received(link)
+            assert told == wire.WakeWordIntent(word="Richie", variants=("Ritchie",), sensitivity=0.7, model=None)
+
+            await words.add_model(model, "livekit-v2")
+
+            told = await received(link)
+            assert isinstance(told, wire.WakeWordIntent) and told.model is not None
+            assert (told.word, told.variants, told.model.format) == ("Richie", ("Ritchie",), "livekit-v2")
+            fetched = f"/satellites/{MANIFEST.device.id}/wake-model/{told.model.sha256}"
+            answer = await client.get(fetched, headers={"Authorization": f"Bearer {speaker}"})
+            assert answer.status_code == 200 and answer.content == model
+            assert hashlib.sha256(answer.content).hexdigest() == told.model.sha256 and told.model.size == len(model)
+            assert (await client.get(fetched)).status_code == 401
+            other = f"/satellites/{MANIFEST.device.id}/wake-model/{'0' * 64}"
+            assert (await client.get(other, headers={"Authorization": f"Bearer {speaker}"})).status_code == 404
+            unheard = f"/satellites/{SCREEN.device.id}/wake-model/{told.model.sha256}"
+            assert (await client.get(unheard, headers={"Authorization": f"Bearer {screen}"})).status_code == 403
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(shown.recv(), 0.3)
+
+            observed = wire.WakeWordObservation(word="Richie", engine=WakeEngine.MODEL, error=None)
+            await link.send(json.dumps(wire.encode(observed)))
+            await _until(lambda: MANIFEST.device.id in words.reports())
+            (journaled,) = await journal.history(SatelliteWakeWord)
+            assert (journaled.device_id, journaled.room, journaled.engine) == (MANIFEST.device.id, "cuisine", "model")
 
 
 def _gateway_client(pairing: Pairing) -> httpx.AsyncClient:
@@ -474,7 +522,10 @@ def test_the_channel_says_where_satellites_reach_it() -> None:
     def channel(host: str, port: int, public_url: str | None = None, *, hosting: bool = True) -> SatellitesChannel:
         satellites = SatellitesChannel("satellites", host=host, port=port, public_url=public_url)
         if hosting:
-            satellites.host_satellites(Pairing(Journal(MemoryEventLog())), Journal(MemoryEventLog()))
+            journal = Journal(MemoryEventLog())
+            satellites.host_satellites(
+                Pairing(journal), journal, WakeWords(journal, MemoryBlobStore(), default="Richie")
+            )
         return satellites
 
     assert channel("0.0.0.0", 8471).satellite_url("nestor.local") == "http://nestor.local:8471"

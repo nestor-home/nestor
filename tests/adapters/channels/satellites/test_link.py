@@ -39,10 +39,11 @@ from nestor.modules.satellites import (
     UpdateState,
     UpdateStatus,
     Wake,
+    WakeWords,
     wire,
 )
 from nestor.testing.behavior import BodyContract
-from nestor.testing.journal import MemoryEventLog
+from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 from nestor.testing.satellites import SOFTWARE
 
 from .voice.doubles import FakeLink
@@ -59,6 +60,10 @@ CUISINE = Satellite(
     protocol=PROTOCOL,
 )
 MANIFEST = Manifest(Device(CUISINE.id, CUISINE.model, "cuisine"), software=Software("nestor-satellite", "0.5.0"))
+
+
+def _words(journal: Journal) -> WakeWords:
+    return WakeWords(journal, MemoryBlobStore(), default="Richie")
 
 
 class Socket:
@@ -109,7 +114,13 @@ async def linked(
         heard.append(status)
 
     link = SatelliteLink(
-        Connection(cast(WebSocket, socket), allowed), CUISINE, MANIFEST, journal, reported=report, **options
+        Connection(cast(WebSocket, socket), allowed),
+        CUISINE,
+        MANIFEST,
+        journal,
+        wake_words=_words(journal),
+        reported=report,
+        **options,
     )
 
     async def answer(_link: SatelliteLink, text: str) -> None:
@@ -217,7 +228,13 @@ async def test_acknowledged_intents_are_settled_and_overdue_ones_forgotten(journ
         pass
 
     impatient = SatelliteLink(
-        Connection(cast(WebSocket, Socket()), ALLOWED), CUISINE, MANIFEST, journal, reported=ignore, ack_timeout_s=0
+        Connection(cast(WebSocket, Socket()), ALLOWED),
+        CUISINE,
+        MANIFEST,
+        journal,
+        wake_words=_words(journal),
+        reported=ignore,
+        ack_timeout_s=0,
     )
     impatient.send(wire.BeatIntent())
     impatient.send(wire.BeatIntent())
@@ -351,7 +368,14 @@ async def test_a_link_that_breaks_is_told_apart_from_a_device_leaving(journal: J
 
     async def report(_status: UpdateStatus) -> None: ...
 
-    link = SatelliteLink(Connection(cast(WebSocket, socket), ALLOWED), CUISINE, MANIFEST, journal, reported=report)
+    link = SatelliteLink(
+        Connection(cast(WebSocket, socket), ALLOWED),
+        CUISINE,
+        MANIFEST,
+        journal,
+        wake_words=_words(journal),
+        reported=report,
+    )
     running = asyncio.create_task(link.run(lambda _link, _text: asyncio.sleep(0)))
     await settle()
     socket.leave(1006)

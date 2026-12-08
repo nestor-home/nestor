@@ -36,6 +36,9 @@ conformance-sends-audio = confirms intent.listen right after the core's voice an
 conformance-silent-asleep = sends only silence before it is woken (W1)
 conformance-ignores-unprompted-listen = ignores intent.listen when it has not just played the core's voice (W5)
 conformance-silent-after-sleep = sends only silence again once told to sleep (W4)
+conformance-reports-wake-word = says how it listens for the household's wake word once welcomed (W7)
+conformance-follows-wake-word = acknowledges intent.wake_word and listens for the new word (W7)
+conformance-ignores-unreadable-model = names the format in its error and never fetches a model in a format no device reads (W7)
 conformance-pairs-again = forgets a refused token and pairs again (L2, P8)
 conformance-no-unallowed-audio = offers no audio when audio is not allowed (A1)
 conformance-enrolls = pairs with the enrollment code of { $variable }, no code typed (P3, P4)
@@ -75,6 +78,13 @@ conformance-sound = sound came through after { NUMBER($seconds) } s
 conformance-only-silence = only silence came through
 conformance-no-confirmation = it never confirmed with observation.wake, by: listen
 conformance-confirmed-unasked = it confirmed a listening it should have ignored
+conformance-no-wake-word-report = no observation.wake_word in { NUMBER($seconds) } s
+conformance-wake-word-report = it reported { $word } with { $engine }{ $error ->
+    [none] {""}
+   *[other] {" "}({ $error })
+}
+conformance-fetched-unreadable-model = it fetched a model in a format no device reads
+conformance-no-wake-word-ack = it did not acknowledge intent.wake_word
 conformance-no-token = no token claimed
 conformance-no-code-sent = paired without presenting its enrollment code
 conformance-tries = { $count ->

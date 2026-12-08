@@ -9,7 +9,7 @@ device. Each check names the rule of the standard (https://nestorhome.dev/docs/s
 proves; checks and what was seen instead are `Message`s of the `conformance.ftl` catalogue.
 `nestor satellites conformance` runs the suite on a command and prints them.
 
-1. device code (P1, P2, P8, I1, I2, L1-L5, T2, U1, U2, A1, A2, W1, W4, W5): it declares `enrollment.provisioning`,
+1. device code (P1, P2, P8, I1, I2, L1-L5, T2, U1, U2, A1, A2, W1, W4, W5, W7): it declares `enrollment.provisioning`,
    asks to pair, keeps polling after a pending identify, claims its token once a person types its code,
    opens its link with a `hello`, acknowledges each intent (`intent.identify` when it declared
    `device.identify`, `intent.text` when it declared `text.display`, `intent.update` when it declared
@@ -17,7 +17,10 @@ proves; checks and what was seen instead are `Message`s of the `conformance.ftl`
    declared `device.update`, exchanges audio when it declared some, reconnects with the same token
    after the core closes its link, and pairs again once its token is refused. Its microphone goes through the wake
    cycle: only silence from its welcome (W1), `intent.listen` ignored while it played nothing (W5), its microphone
-   once told to listen right after the core's voice ended, and silence again once told to sleep (W4, W5);
+   once told to listen right after the core's voice ended, and silence again once told to sleep (W4, W5). Allowed
+   `audio.capture`, it says how it listens for the household's wake word once welcomed, acknowledges a new word with
+   its variants and listens for it, and given a model in a format no device reads, never fetches it and names the
+   format in its error (W7);
 2. enrollment code (P3, P4, A1): configured with a pairing URI that grants no audio, it pairs at once,
    with no code typed, and offers no audio;
 3. refused codes, wrong, expired and already used (P5): it presents a refused code once, never
@@ -37,6 +40,7 @@ Checking audio needs the `voice` extra (WebRTC), media the `media` extra (aiortc
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import os
 import secrets
@@ -83,12 +87,13 @@ from nestor.modules.satellites import (
     SleepReason,
     Software,
     Wake,
+    WakeEngine,
     pairing_uri,
     wire,
 )
 from nestor.modules.satellites.codes import ALPHABET
 from nestor.testing.journal import MemoryEventLog
-from nestor.testing.satellites import Findings, ProtocolProbe, SatelliteSession
+from nestor.testing.satellites import WAKE_WORD, Findings, ProtocolProbe, SatelliteSession
 
 # What the enrolled device may do: anything it declares but audio (A1: it must not offer any).
 SILENT = (TEXT_INPUT, TEXT_DISPLAY, SPEECH_ACTIVITY, PERSON_DETECTION, EXPRESSION, HEAD_MOTION, IDENTIFY, UPDATE)
@@ -103,6 +108,10 @@ TONE_S = 1.0  # the core's voice the device plays before it is asked to listen
 REPORT_WAIT_S = 8.0  # a receiver report: RTCP's interval for audio is 5 s, drawn between 2.5 and 7.5 s (RFC 3550)
 MEDIA_MAX_S = 3  # the longest the checked media session lasts: the device must end it by itself (M2)
 MEDIA_OFFER_WAIT_S = 30.0  # a device's media offer: ICE gathering alone takes seconds on some hosts
+NEW_WAKE_WORD = "Hey Nestor"  # the word the check changes to (W7)
+NEW_VARIANTS = ("Hey Nester", "Hay Nestor")  # their variants (W7)
+UNSUPPORTED_FORMAT = "nestor-conformance-unknown"  # a model format no device has an engine for (W7)
+FORGED_MODEL = b"not the model the digest names"  # what the core serves for the model it announces (W7)
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,6 +337,8 @@ class _Core:
     missing: str | None = None  # the module audio checks need, when missing
     media: _Media | None = None
     media_missing: str | None = None  # the module media checks need, when missing
+    wake_models: dict[str, bytes] = field(default_factory=dict)  # what the model route serves, by the digest asked
+    wake_model_fetches: list[str] = field(default_factory=list)  # the digests devices asked for
 
     @contextlib.asynccontextmanager
     async def serving(self) -> Any:
@@ -339,6 +350,7 @@ class _Core:
             on_link=self._linked,
             audio=self.audio,
             media=self.media.offer if self.media else None,
+            wake_model=self._wake_model,
             refused=lambda _device, code, why: self.refusals.append((code, why)),
         )
         server = DeviceServer(host="127.0.0.1", port=port, gateway=gateway)
@@ -360,6 +372,10 @@ class _Core:
             await serving
             if self.audio is not None:
                 await self.audio.close()
+
+    async def _wake_model(self, sha256: str) -> bytes | None:
+        self.wake_model_fetches.append(sha256)
+        return self.wake_models.get(sha256)
 
     async def _linked(self, connection: Connection, satellite: Satellite, manifest: Manifest) -> None:
         link = _Link(connection.socket, satellite, connection.allowed)
@@ -411,6 +427,7 @@ class FakeCore:
             if first is None:
                 return
             self.probe.welcome(first, first.satellite, first.allowed)
+            await self._check_wake_word(core, first, findings)
             await self._check_audio(core, first, findings)
             await self._check_media(core, first, findings)
             await self.probe.run(first, first.satellite, findings)
@@ -493,6 +510,37 @@ class FakeCore:
             return None
         findings.add(check, True)
         return link
+
+    async def _check_wake_word(self, core: _Core, link: _Link, findings: Findings) -> None:
+        """W7: how it listens for the word it was welcomed with; then a new word with its variants and a model in a
+        format no device has an engine for: acknowledged, the new word reported, the model never fetched, and the
+        format named in its error, with keywords or no engine. Which engines and formats a device has is its own: the
+        suite never asks for a model it can read."""
+        if AUDIO_CAPTURE not in link.allowed:
+            return
+        first = await _wake_word_report(link, set(), self.deadline_s)
+        if not findings.add(Message.of("conformance-reports-wake-word"),
+                            *_held(_wake_word_seen(first, WAKE_WORD, deadline_s=self.deadline_s))):  # fmt: skip
+            return
+        forged = hashlib.sha256(b"a model in a format no device reads").hexdigest()
+        core.wake_models[forged] = FORGED_MODEL
+        model = wire.WakeModelFile(format=UNSUPPORTED_FORMAT, sha256=forged, size=len(FORGED_MODEL))
+        sent = wire.encode(wire.WakeWordIntent(word=NEW_WAKE_WORD, variants=NEW_VARIANTS, sensitivity=0.7, model=model))
+        acks: set[str] = set()
+        link.send(sent)
+        after = await _wake_word_report(link, acks, self.deadline_s)
+        seen = _wake_word_seen(after, NEW_WAKE_WORD, deadline_s=self.deadline_s)
+        if seen is None and not await _within(_acknowledged(link, acks, sent["id"]), self.probe.ack_deadline_s):
+            seen = Message.of("conformance-no-wake-word-ack")
+        if not findings.add(Message.of("conformance-follows-wake-word"), *_held(seen)) or after is None:
+            return
+        if core.wake_model_fetches:
+            seen = Message.of("conformance-fetched-unreadable-model")
+        elif after.engine is WakeEngine.MODEL or UNSUPPORTED_FORMAT not in (after.error or ""):
+            seen = _reported(after)
+        else:
+            seen = None
+        findings.add(Message.of("conformance-ignores-unreadable-model"), *_held(seen))
 
     async def _check_audio(self, core: _Core, link: _Link, findings: Findings) -> None:
         wanted = link.allowed & AUDIO
@@ -679,6 +727,50 @@ class _Confirmations:
                 if isinstance(message, wire.WakeObservation) and message.by is Wake.LISTEN:
                     self.at.append(time.monotonic())
                     self._came.set()
+
+
+async def _wake_word_report(link: _Link, acks: set[str], deadline_s: float) -> "wire.WakeWordObservation | None":
+    """The device's next `observation.wake_word`, noting the acks read on the way; what it read is left for the
+    probe to judge."""
+
+    async def report() -> wire.WakeWordObservation:
+        while True:
+            data = await link.read()
+            link.unread.append(data)
+            with contextlib.suppress(ContractError):
+                message = wire.decode(data).message
+                if isinstance(message, wire.Ack):
+                    acks.add(message.of)
+                elif isinstance(message, wire.WakeWordObservation):
+                    return message
+
+    try:
+        return await asyncio.wait_for(report(), deadline_s)
+    except TimeoutError:
+        return None
+
+
+async def _acknowledged(link: _Link, acks: set[str], intent: str) -> None:
+    """Until the device acknowledged `intent`, reading on where `_wake_word_report` stopped."""
+    while intent not in acks:
+        data = await link.read()
+        link.unread.append(data)
+        with contextlib.suppress(ContractError):
+            message = wire.decode(data).message
+            if isinstance(message, wire.Ack):
+                acks.add(message.of)
+
+
+def _wake_word_seen(report: "wire.WakeWordObservation | None", word: str, *, deadline_s: float) -> Message | None:
+    """What was seen instead of a report of `word`."""
+    if report is None:
+        return Message.of("conformance-no-wake-word-report", seconds=deadline_s)
+    return None if report.word == word else _reported(report)
+
+
+def _reported(report: wire.WakeWordObservation) -> Message:
+    return Message.of("conformance-wake-word-report", word=report.word, engine=report.engine.value,
+                      error=report.error or "none")  # fmt: skip
 
 
 def _held(seen: Message | None) -> tuple[bool, Message | None]:

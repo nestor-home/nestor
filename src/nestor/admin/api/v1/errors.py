@@ -117,6 +117,8 @@ ErrorCode = Literal[
     "use_me_password",
     "voice_not_yours",
     "voices_off",
+    "wake_model_too_large",
+    "wake_model_unknown",
     "alert_unknown",
     "service_refused",
     "confirmation_unknown",

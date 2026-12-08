@@ -22,6 +22,7 @@ import type {
   Tool,
   Updates,
   Voice,
+  WakeWord,
 } from "@/api";
 import { chats, type MockChat } from "./chats";
 import type { ConfigDb } from "./config";
@@ -59,6 +60,7 @@ export interface Db {
   pairing: MockPending[];
   additions: MockAddition[];
   satellites: Satellite[];
+  wakeWord: WakeWord;
   tasks: TaskThread[];
   alerts: Alert[];
   doNotDisturb: Omit<DoNotDisturb, "liftable">[]; // soonest to end first; liftable depends on who asks
@@ -77,7 +79,7 @@ export interface Db {
 }
 
 /** Bumped when the shape changes; the stress fixture keeps its own copy. */
-const KEY = () => (stressed() ? "nestor.mock.db.v25.stress" : "nestor.mock.db.v25");
+const KEY = () => (stressed() ? "nestor.mock.db.v26.stress" : "nestor.mock.db.v26");
 
 export function fresh(): Db {
   const settings = config.fresh();
@@ -107,6 +109,7 @@ export function fresh(): Db {
     pairing: fixtures.pairing(),
     additions: [],
     satellites,
+    wakeWord: fixtures.wakeWord(satellites, system.agent.name),
     tasks,
     alerts: fixtures.alerts(),
     doNotDisturb: fixtures.doNotDisturb(),

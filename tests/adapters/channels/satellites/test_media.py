@@ -170,7 +170,7 @@ class Browser:
 async def watched(
     *, viewers: frozenset[PersonId] = frozenset(), voice: bool = False, view_max_s: int = 60
 ) -> AsyncGenerator[tuple[MediaSessions, Camera, Journal, str, Pairing]]:
-    async with home(voice=voice) as (channel, pairing, journal, url):
+    async with home(voice=voice) as (channel, pairing, journal, url, _words):
         relay = channel.media_relay()
         assert relay is not None, "aiortc is installed for the tests"
         media = MediaSessions(journal, pairing, relay, MemoryBlobStore(), view_max_s=view_max_s)

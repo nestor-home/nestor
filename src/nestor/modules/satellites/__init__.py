@@ -25,9 +25,13 @@ from nestor.modules.satellites.events import (
     SatelliteSlept,
     SatelliteUpdateReported,
     SatelliteUpdateRequested,
+    SatelliteWakeWord,
     SatelliteWoke,
     SnapshotTaken,
     SpeechActivityObserved,
+    WakeModelAdded,
+    WakeModelRemoved,
+    WakeWordSet,
 )
 from nestor.modules.satellites.look import LookTools
 from nestor.modules.satellites.media import (
@@ -95,8 +99,15 @@ from nestor.modules.satellites.types import (
     UpdateState,
     UpdateStatus,
     Wake,
+    WakeEngine,
+    WakeModel,
+    WakeWord,
+    WakeWordReport,
+    check_model_format,
     recommended,
+    same_word,
 )
+from nestor.modules.satellites.wake_words import WakeModelTooLarge, WakeWords
 
 __all__ = [
     "AUDIO",
@@ -171,6 +182,7 @@ __all__ = [
     "SatelliteSlept",
     "SatelliteUpdateReported",
     "SatelliteUpdateRequested",
+    "SatelliteWakeWord",
     "SatelliteWoke",
     "Sleep",
     "SleepReason",
@@ -184,10 +196,21 @@ __all__ = [
     "UpdateStatus",
     "Viewer",
     "Wake",
+    "WakeEngine",
+    "WakeModel",
+    "WakeModelAdded",
+    "WakeModelRemoved",
+    "WakeModelTooLarge",
+    "WakeWord",
+    "WakeWordReport",
+    "WakeWordSet",
+    "WakeWords",
+    "check_model_format",
     "group",
     "hash_token",
     "normalize_enrollment_code",
     "pairing_uri",
     "parse_pairing_uri",
     "recommended",
+    "same_word",
 ]

@@ -268,6 +268,14 @@ journal-satellite-slept = { $device } n'écoute plus ({ $room }) : { $reason ->
     [cancelled] coupé sur l'appareil
    *[lost] connexion perdue
 }
+journal-satellite-wake-word = { $engine ->
+    [model] { $device } guette « { $word } » avec son modèle ({ $room })
+    [keywords] { $device } guette « { $word } » par mots-clés ({ $room })
+   *[none] { $device } n'a pas de détecteur de mot de réveil : il se réveille à la main ({ $room })
+}
+journal-wake-word-set = Mot de réveil changé en « { $word } »
+journal-wake-model-added = Modèle de mot de réveil ajouté pour « { $word } » ({ $format })
+journal-wake-model-removed = Modèle de mot de réveil retiré
 journal-satellite-answers = { $device } : { $awaits ->
     [yes] { $assistant } peut attendre une réponse ici
    *[no] { $assistant } n'attend plus de réponse ici

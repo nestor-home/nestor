@@ -23,6 +23,7 @@ from nestor.core import Capability, ContractError, PersonId
 from nestor.core.i18n import Message
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION, Behavior, Expression
 from nestor.modules.satellites import (
+    AUDIO_CAPTURE,
     IDENTIFY,
     TEXT_DISPLAY,
     UPDATE,
@@ -34,11 +35,13 @@ from nestor.modules.satellites import (
     Satellite,
     Software,
     UpdateState,
+    WakeWord,
     wire,
 )
 from nestor.modules.satellites.media import Ended
 
 SOFTWARE = Software("nestor-test-satellite", "1.0.0")  # what test devices declare they run
+WAKE_WORD = "Nestor"  # the household's word the probe gives a device allowed `audio.capture`
 
 
 class RecordingDevice(Online):
@@ -102,10 +105,12 @@ class ProtocolProbe:
         self._allowed: dict[int, frozenset[Capability]] = {}
 
     def welcome(self, session: SatelliteSession, satellite: Satellite, allowed: frozenset[Capability]) -> None:
-        """Answer the link's accepted `hello`: where the device is and what it may do."""
+        """Answer the link's accepted `hello`: where the device is, what it may do, and the household's wake word
+        when it was allowed `audio.capture`, with no model."""
         self._allowed[id(session)] = allowed
+        wake = wire.WakeSettings.of(WakeWord(word=WAKE_WORD)) if AUDIO_CAPTURE in allowed else None
         session.send(wire.encode(wire.Welcome(device_id=satellite.id, room=satellite.room,
-                                              capabilities=tuple(sorted(allowed)))))  # fmt: skip
+                                              capabilities=tuple(sorted(allowed)), wake=wake)))  # fmt: skip
 
     async def run(
         self, session: SatelliteSession, satellite: Satellite, findings: Findings, *, connection: str = "paired"

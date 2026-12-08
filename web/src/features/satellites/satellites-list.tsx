@@ -19,6 +19,7 @@ import { useCan, useMe } from "@/lib/session";
 import { AddSatelliteButton, IdentifyButton } from "./add-satellite";
 import { ApproveForm } from "./approve-form";
 import { CapabilityMarks, DeviceTile } from "./device-mark";
+import { WakeWordSection } from "./wake-word";
 
 /**
  * "Satellites": the devices the agent hears, speaks and sees through. Those asking to pair come first, with
@@ -73,6 +74,7 @@ function Devices({ approving, onApprove }: { approving?: string; onApprove: (id:
           </ul>
         )}
       </Section>
+      <WakeWordSection />
       <ApproveDialog request={request} onClose={() => onApprove(undefined)} />
     </div>
   );
