@@ -304,10 +304,13 @@ class MemoryTools(ToolProvider, ContextProvider):
         else:
             vector = asyncio.create_task(self.memories.query(query))
             try:
-                memories = await self.memories.recall(query, vector=vector, about=about, place=place)
-                if person is not None:
-                    conversations = await self.episodes.recall(
-                        query, vector=vector, person=person, limit=8, since=since, until=until
+                recalled = self.memories.recall(query, vector=vector, about=about, place=place)
+                if person is None:
+                    memories = await recalled
+                else:  # both searches at once, on the one embedding
+                    memories, conversations = await asyncio.gather(
+                        recalled,
+                        self.episodes.recall(query, vector=vector, person=person, limit=8, since=since, until=until),
                     )
             finally:
                 vector.cancel()
