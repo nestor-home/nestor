@@ -107,7 +107,6 @@ class ConnectorInfo:
 class Status(StrEnum):
     CONNECTED = "connected"
     NEEDS_REAUTH = "needs_reauth"  # refresh refused: the person must connect again
-    ERROR = "error"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

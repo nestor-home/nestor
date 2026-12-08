@@ -60,7 +60,6 @@ turn-status = { $status ->
 connection-status = { $status ->
     [connected] connected
     [needs_reauth] needs reauthorising
-    [error] error
    *[other] { $status }
 }
 tool-risk = { $risk ->

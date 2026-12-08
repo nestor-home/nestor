@@ -13,7 +13,7 @@ from nestor.modules.accounts import Role
 from nestor.modules.channels import Address
 from nestor.modules.cognition.model import ToolCall
 from nestor.modules.cognition.tools import ToolContext
-from nestor.modules.connectors import ConnectorTools, Discovery, Status
+from nestor.modules.connectors import ConnectorTools, Discovery
 from nestor.modules.connectors import service as connections_service
 from nestor.modules.identity import Speaker
 from nestor.testing.connectors import DISCOVERED_OAUTH
@@ -219,11 +219,7 @@ async def test_a_secret_based_service_connects_with_its_fields_typed_once(tmp_pa
         assert stored == {"server": "imap.free.fr", "password": "app-pass-777"}
         assert not any("app-pass-777" in seen for seen in admin.seen)
 
-        await admin.nestor.connections._mark(
-            admin.nestor.connections.connections[detail["id"]],
-            Status.ERROR,
-            Message.of("connection-reason-other", detail="x"),
-        )
+        await admin.nestor.connections.revoked(admin.nestor.connections.connections[detail["id"]])
         replaced = await api.post(
             "/api/v1/connectors/imap/connections",
             {"replaces": detail["id"], "values": {"server": "imap.free.fr", "password": "new"}},

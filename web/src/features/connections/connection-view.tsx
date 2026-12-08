@@ -95,9 +95,9 @@ export function ConnectionOverview({ connection: c }: { connection: ConnectionDe
       {needsSomeone(c) ? (
         <div className="surface p-4">
           <CardHead
-            mark={<IconTile icon={RefreshCw} tone={c.status === "error" ? "brick" : "amber"} />}
+            mark={<IconTile icon={RefreshCw} tone="amber" />}
             title={t("conn-broken", { assistant: me.assistant })}
-            line={t(c.status === "needs_reauth" ? "conn-fix-reauth" : "conn-fix-error", { assistant: me.assistant })}
+            line={t("conn-fix-reauth", { assistant: me.assistant })}
           >
             {c.status_reason ? (
               <span className="font-mono text-meta text-ink-muted">{rendered(c.status_reason)}</span>

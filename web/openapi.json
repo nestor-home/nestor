@@ -20516,8 +20516,7 @@
         "type": "string",
         "enum": [
           "connected",
-          "needs_reauth",
-          "error"
+          "needs_reauth"
         ],
         "title": "Status"
       },

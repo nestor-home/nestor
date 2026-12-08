@@ -134,7 +134,7 @@ function BrokenCard({ connection: c }: { connection: Connection }) {
       >
         <span className="grid gap-1">
           <span className="text-body text-ink">
-            {t(c.status === "needs_reauth" ? "conn-fix-reauth" : "conn-fix-error", { assistant: me.assistant })}
+            {t("conn-fix-reauth", { assistant: me.assistant })}
           </span>
           {c.status_reason ? (
             <span className="font-mono text-meta text-ink-muted">{rendered(c.status_reason)}</span>
