@@ -76,6 +76,8 @@ def report(text: str, files: list[str] | None = None, question: str = "") -> Non
     )
 
 
+if known.behave == "stubborn":  # deaf to a request to stop from its first line on
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
 say({"type": "system", "subtype": "init", "cwd": os.getcwd(), "permissionMode": "dontAsk"})
 print("not json\n[]", flush=True)
 match known.behave:
@@ -111,10 +113,7 @@ match known.behave:
     case "crash":
         print("Invalid API key · Please run /login", file=sys.stderr, flush=True)
         sys.exit(1)
-    case "stubborn":
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        time.sleep(60)
-    case _:  # slow: takes instructions, never ends on its own
+    case _:  # slow or stubborn: takes instructions, never ends on its own
         time.sleep(60)
 while heard() is not None:  # like Claude Code, it waits for more until its input is closed
     pass
