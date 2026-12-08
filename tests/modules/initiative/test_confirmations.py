@@ -17,7 +17,15 @@ from nestor.modules.cognition.tools import Risk, SensitiveWhen, Tool, Toolbox, T
 from nestor.modules.conversation import SILENT, Agent, Attachments, ModelChoice, Persona, Source
 from nestor.modules.household import Account, Household, Person
 from nestor.modules.identity import Identified, Speaker
-from nestor.modules.initiative import Courier, DeliveryFailed, DeliveryWithheld, MessageBook, MessageRequested
+from nestor.modules.initiative import (
+    Courier,
+    DeliveryFailed,
+    DeliveryPolicy,
+    DeliveryWithheld,
+    MessageBook,
+    MessageRequested,
+    QuietHours,
+)
 from nestor.modules.initiative.confirmations import ConfirmationAnswered, ConfirmationRequested, Confirmations
 from nestor.modules.journal import Journal
 from nestor.testing.channels import InMemoryChannel
@@ -46,8 +54,8 @@ class Clock:
 
 
 class Home:
-    def __init__(self, *replies: Reply, journal: Journal | None = None) -> None:
-        """`journal`: another home's, to start again on what it wrote (a restart)."""
+    def __init__(self, *replies: Reply, journal: Journal | None = None, policy: DeliveryPolicy | None = None) -> None:
+        """`journal`: another home's, to start again on what it wrote (a restart); `policy`: the courier's."""
         self.journal = journal or Journal(MemoryEventLog())
         self.household = Household([MATHIS, MAMIE])
         self.opened: list[Mapping[str, object]] = []
@@ -90,7 +98,7 @@ class Home:
             context=[self.confirmations],
         )
         self.voice, self.telegram = Satellite("voice"), InMemoryChannel("telegram")
-        self.courier = Courier(self.journal, self.agent, [self.voice, self.telegram])
+        self.courier = Courier(self.journal, self.agent, [self.voice, self.telegram], policy=policy)
 
         async def confirmed(call: ToolCall, context: ToolContext) -> str:
             return (await self.toolbox.call(call, context, confirmed=True)).output
@@ -133,7 +141,7 @@ GARAGE = {"name": "Porte", "device_class": "garage"}
 VOICE_OF_MATHIS = Speaker(MATHIS.id, Identified.VOICE, 0.9)
 
 
-async def test_a_sensitive_action_asked_aloud_is_confirmed_in_writing_then_runs_where_it_was_asked() -> None:
+async def test_a_sensitive_action_asked_aloud_is_confirmed_in_writing_then_runs_where_it_was_asked_as_theirs() -> None:
     def confirm(request: ModelRequest) -> ToolCall:
         found = request.messages[0].text.split("- [", 1)[1].split("]", 1)[0]  # the confirmation waiting
         return ToolCall("a1", "answer_confirmation", {"confirmation_id": found, "approve": True})
@@ -145,13 +153,27 @@ async def test_a_sensitive_action_asked_aloud_is_confirmed_in_writing_then_runs_
         assert await home.written(1) == ["Mathis, tu confirmes l'ouverture du garage ?"]
         answer = InboundMessage(address=CHAT, sender=Sender("42"), text="Oui vas-y")
         assert await home.agent.respond(answer).collect() == ("C'est ouvert.",)
-        for _ in range(100):
-            if home.voice.sent:
-                break
-            await asyncio.sleep(0.01)
+        assert (await home.written(2))[1] == "Le garage s'ouvre.", "nobody talks in the room any more: written"
     assert home.opened == [{**GARAGE, "by": MATHIS.id, "at": str(SALON)}], "as theirs, in the room it was asked"
-    assert home.voice.sent == [(SALON, "Le garage s'ouvre.")]
+    assert home.voice.sent == []
     assert [e.approved for e in await home.journal.history(ConfirmationAnswered)] == [True]
+
+
+async def test_in_the_quiet_hours_what_a_confirmed_action_did_is_written_to_its_person() -> None:
+    """Nothing is said aloud at night: what it did reaches the person in writing, never nowhere."""
+
+    def confirm(request: ModelRequest) -> ToolCall:
+        found = request.messages[0].text.split("- [", 1)[1].split("]", 1)[0]
+        return ToolCall("a1", "answer_confirmation", {"confirmation_id": found, "approve": True})
+
+    night = DeliveryPolicy(quiet_hours=QuietHours.parse("00:00-23:59"))
+    home = Home("Tu confirmes le garage ?", confirm, "C'est ouvert.", "Le garage s'ouvre.", policy=night)
+    async with home:
+        await home.call("turn_on", GARAGE, VOICE_OF_MATHIS)
+        await home.written(1)
+        await home.agent.respond(InboundMessage(address=CHAT, sender=Sender("42"), text="Oui")).collect()
+        assert await home.written(2) == ["Tu confirmes le garage ?", "Le garage s'ouvre."]
+    assert home.voice.sent == [], "nothing said in the room at night"
 
 
 async def test_a_confirmation_to_ask_for_is_never_withheld() -> None:
