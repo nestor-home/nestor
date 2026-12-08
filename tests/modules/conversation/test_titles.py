@@ -1,8 +1,6 @@
 """Each conversation of a channel whose conversations are listed is titled once, from its first exchange; a model
 that fails leaves it untitled, and lists fall back to its first words."""
 
-import asyncio
-
 from nestor.core import ProviderError
 from nestor.modules.channels import Address, Exchange, Medium
 from nestor.modules.conversation import AssistantTurn, ConversationTitled, ConversationTitles, UserTurn
@@ -31,12 +29,18 @@ async def exchange(journal: Journal, conversation: str, said: str, answered: str
     await journal.publish(AssistantTurn(source="test", session=session, address=address, text=answered, exchange=turn))
 
 
-async def titles_of(journal: Journal, count: int) -> list[ConversationTitled]:
-    for _ in range(100):
-        if len(found := await journal.history(ConversationTitled)) >= count:
-            return found
-        await asyncio.sleep(0.01)
-    return await journal.history(ConversationTitled)
+async def titled(journal: Journal, address: Address) -> ConversationTitled:
+    """The title of a new exchange at `address`, a listed channel's, once written: titles are written one after the
+    other, so every answer before it was looked at first."""
+    written = journal.subscribe(ConversationTitled)
+    await exchange(journal, "last", "Une dernière question", "Voilà.", address)
+    try:
+        while True:
+            title = await written.next(timeout_s=2)
+            if isinstance(title, ConversationTitled) and title.session == address.session:
+                return title
+    finally:
+        written.close()
 
 
 async def test_a_session_is_titled_once_from_its_first_exchange() -> None:
@@ -47,12 +51,12 @@ async def test_a_session_is_titled_once_from_its_first_exchange() -> None:
         await exchange(journal, "c1", "Allume le salon", "C'est fait.")
         await exchange(journal, "c1", "Et la cuisine ?", "Aussi.")
         await exchange(journal, "c2", "Le lendemain", "Bonjour.")  # a later conversation of the same chat
-        (titled,) = await titles_of(journal, 1)
-        await asyncio.sleep(0.05)
-    assert (titled.conversation_id, titled.title, titled.session) == ("c1", "Allumer le salon", TELEGRAM.session)
-    assert len(model.requests) == 1, "the next answers and conversations of the session are not titled again"
+        other = await titled(journal, Address("telegram", "43"))
+    first, last = await journal.history(ConversationTitled)
+    assert (first.conversation_id, first.title, first.session) == ("c1", "Allumer le salon", TELEGRAM.session)
+    assert (last, last.title) == (other, "Autre chose")
+    assert len(model.requests) == 2, "the next answers and conversations of the session are not titled again"
     assert "Allume le salon" in str(model.requests[0].messages[1].content)
-    assert await journal.history(ConversationTitled) == [titled]
 
 
 async def test_a_model_that_fails_leaves_the_conversation_untitled_and_the_next_ones_go_on() -> None:
@@ -62,11 +66,8 @@ async def test_a_model_that_fails_leaves_the_conversation_untitled_and_the_next_
     journal = Journal(MemoryEventLog())
     async with ConversationTitles(journal, ScriptedModel(down, "Météo de demain"), ["telegram"], assistant="Richie"):
         await exchange(journal, "c1", "Bonjour", "Bonjour !")
-        await asyncio.sleep(0.05)
-        assert await journal.history(ConversationTitled) == []
-        await exchange(journal, "c2", "Il fera beau ?", "Oui.", Address("telegram", "43"))
-        (titled,) = await titles_of(journal, 1)
-    assert titled.conversation_id == "c2"
+        next_one = await titled(journal, Address("telegram", "43"))
+    assert (next_one.title, await journal.history(ConversationTitled)) == ("Météo de demain", [next_one])
 
 
 async def test_the_conversations_of_a_channel_nobody_lists_cost_no_title() -> None:
@@ -74,5 +75,5 @@ async def test_the_conversations_of_a_channel_nobody_lists_cost_no_title() -> No
     model = ScriptedModel("Allumer le salon")
     async with ConversationTitles(journal, model, ["web"], assistant="Richie"):
         await exchange(journal, "c1", "Allume le salon", "C'est fait.")
-        await asyncio.sleep(0.05)
-    assert model.requests == [] and await journal.history(ConversationTitled) == []
+        listed = await titled(journal, Address("web", "chat-1"))
+    assert len(model.requests) == 1 and await journal.history(ConversationTitled) == [listed]
