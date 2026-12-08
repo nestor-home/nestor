@@ -228,14 +228,28 @@ describe("watching and calling through a device", () => {
   });
 
   it("keeps no picture that arrives after its dialog closed", async () => {
-    const requests = sent();
+    // the picture is held until the dialog has closed
+    let send = () => {};
+    const held = new Promise<void>((resolve) => {
+      send = resolve;
+    });
+    let asked = false;
+    server.use(
+      http.post("/api/v1/satellites/:id/media/snapshot", async () => {
+        asked = true;
+        await held;
+        return new HttpResponse(new Uint8Array([137, 80, 78, 71]), { headers: { "Content-Type": "image/png" } });
+      }),
+    );
     const user = userEvent.setup();
-    renderApp("/house");
+    const { queryClient } = renderApp("/house");
     await user.click(within(await deviceRow("Living room Reachy")).getByRole("button", { name: /picture/i }));
     const dialog = await screen.findByRole("dialog", { name: "Picture from Living room Reachy" });
-    await waitFor(() => expect(requests).toContain("POST /api/v1/satellites/reachy-living-room/media/snapshot"));
+    await waitFor(() => expect(asked).toBe(true));
     await user.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1) as HTMLElement);
-    await new Promise((resolve) => setTimeout(resolve, 900)); // the mock takes 600 ms to answer
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    send();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
     expect(revoked).toEqual(created);
   });
 });
