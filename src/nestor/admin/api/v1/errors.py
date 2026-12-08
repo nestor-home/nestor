@@ -1,4 +1,4 @@
-"""Errors of the API: always `{"error": {"code", "message_id", "args", "message"}}` — the code for
+"""Errors of the API: always `{"error": {"code", "message_id", "args", "message"}}`: the code for
 programs, the message id and arguments for a front with its own catalogue, the message rendered in
 the reader's language. A message never holds a secret.
 """

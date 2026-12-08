@@ -1,7 +1,7 @@
 """Conversation: turns, replies and fallbacks, shared by every channel.
 
-Every channel — realtime voice included — reaches the same assistant through
-`nestor.modules.channels`, so voice and messaging share one assistant and one memory.
+Every channel, realtime voice included, reaches the same assistant through `nestor.modules.channels`: voice and
+messaging share one assistant and one memory.
 """
 
 from nestor.modules.conversation.attachments import Attachments

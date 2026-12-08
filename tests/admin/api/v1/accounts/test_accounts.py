@@ -1,4 +1,4 @@
-"""Accounts through the API: invitations end to end, roles, the last owner, resets — and no secret leaks."""
+"""Accounts through the API: invitations end to end, roles, the last owner, resets, and no secret leaks."""
 
 import urllib.parse
 from datetime import timedelta

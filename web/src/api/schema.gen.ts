@@ -1510,7 +1510,7 @@ export interface paths {
         /**
          * Restart System
          * @description Stop everything cleanly (channels close, remote tasks are followed again after), then start
-         *     again with the same command line — applying the configuration written since. Never automatic.
+         *     again with the same command line, applying the configuration written since. Never automatic.
          */
         post: operations["restartSystem"];
         delete?: never;
@@ -1627,7 +1627,7 @@ export interface paths {
         put?: never;
         /**
          * Restore Config
-         * @description Write an earlier file again — validated like any write, and kept in the history itself.
+         * @description Write an earlier file again, validated like any write, and kept in the history itself.
          */
         post: operations["restoreConfig"];
         delete?: never;
@@ -4024,7 +4024,7 @@ export interface components {
          * Status
          * @enum {string}
          */
-        Status: "connected" | "needs_reauth" | "error";
+        Status: "connected" | "needs_reauth";
         /**
          * SteeredOut
          * @description An instruction the turn took while it worked.
@@ -15067,7 +15067,7 @@ export const scopeValues: ReadonlyArray<FlattenedDeepRequired<components>["schem
 export const shapeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Shape"]> = ["one", "list", "named"];
 export const shelfValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Shelf"]> = ["people", "home", "household", "projects", "topics"];
 export const stageValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Stage"]> = ["waiting", "device_seen", "paired", "cancelled", "expired"];
-export const statusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Status"]> = ["connected", "needs_reauth", "error"];
+export const statusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Status"]> = ["connected", "needs_reauth"];
 export const suggestValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Suggest"]> = ["people", "residents"];
 export const taskStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["TaskState"]> = ["working", "waiting", "ready", "archived"];
 export const toneValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Tone"]> = ["normal", "decision", "warning"];

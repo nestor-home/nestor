@@ -3,8 +3,8 @@
 Like Home Assistant's Application Credentials, the household registers its own OAuth client with each
 provider. The provider sends the browser back to the admin's `/connections/callback` when the admin
 is served over HTTPS or on this machine; otherwise to a public relay page (`relay_url`) that only
-forwards the browser here. The relay learns where to forward from the `state` it receives —
-`<state>.<base64url(callback)>` — and never sees a token: the code it forwards is worthless without
+forwards the browser here. The relay learns where to forward from the `state` it receives
+(`<state>.<base64url(callback)>`) and never sees a token: the code it forwards is worthless without
 the PKCE verifier kept by Nestor.
 
 A service authorised by discovery (a remote MCP server) registers a client sending people back to the

@@ -273,8 +273,10 @@ async def test_an_addition_is_checked(tmp_path: Path) -> None:
             assert (await api.post("/api/v1/satellites/additions", body)).status_code == 422
         room = await api.post("/api/v1/satellites/additions", {"method": "enrollment.qr", "room": "Le Salon"})
         assert room.status_code == 400
-        admin.nestor.pairing._max_additions = 0
-        full = await api.post("/api/v1/satellites/additions", {"method": "enrollment.qr"})
+        for _ in range(100):  # until the pairing holds as many additions as it keeps
+            full = await api.post("/api/v1/satellites/additions", {"method": "enrollment.qr"})
+            if full.status_code != 201:
+                break
         assert (full.status_code, full.json()["error"]["code"]) == (409, "too_many_additions")
 
 

@@ -341,7 +341,7 @@ async def test_refused_credentials_pause_the_feed_until_they_are_fixed(caplog: p
     async with inbound(mailbox, access) as source:
         feed = source.items()
         pending = asyncio.ensure_future(anext(feed))
-        await asyncio.sleep(0.1)
+        await until(lambda: "paused until the account is reconnected" in caplog.text)
         access.typed["password"] = "new app password"  # the person typed the new one in the admin
         mailbox.deliver(mail("reconnecté"))
         assert (await asyncio.wait_for(pending, 5.0)).title == "reconnecté"

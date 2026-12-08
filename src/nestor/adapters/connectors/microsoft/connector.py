@@ -37,7 +37,6 @@ INFO = ConnectorInfo(
         authorize_url=f"{LOGIN}/authorize",
         token_url=f"{LOGIN}/token",
         scopes=SCOPES,
-        client_credentials=True,
     ),
     setup=Message.of("connector-microsoft-setup"),
     inbound=("mail",),

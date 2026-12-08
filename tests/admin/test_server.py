@@ -91,7 +91,6 @@ async def test_a_mail_arriving_in_a_connected_mailbox_rings_an_alert(tmp_path: P
             Alert(id="a1", title="Le colis", instruction="Préviens", condition="le colis", kinds=("mail",))
         )
         rang = admin.nestor.journal.subscribe(AlertRang)
-        await asyncio.sleep(0.05)
         admin.imap.inbox.deliver(Incoming(source="imap", kind="mail", title="Votre colis Colissimo"))
         event = await rang.next(timeout_s=2)
         assert isinstance(event, AlertRang) and event.summary == "Colis livré."

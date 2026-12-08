@@ -28,6 +28,7 @@ from nestor.core import Component, ContractError, Model, ModelType
 from nestor.core.i18n import Locale, Localizer
 from nestor.modules.connectors import Connector
 from nestor.modules.system.selfmap import Capability, Card
+from nestor.runtime.config import problems
 
 ENTRY_POINTS = "nestor.adapters"
 
@@ -125,7 +126,7 @@ class Plugin[S: AdapterSettings]:
         try:
             settings = self.settings.model_validate(raw)
         except ValidationError as error:
-            raise ContractError(f"{self.family} {name!r} ({self.id}): {_explain(error)}") from None
+            raise ContractError(f"{self.family} {name!r} ({self.id}): {problems(error)}") from None
         try:
             return self.build(settings, name, services)
         except ModuleNotFoundError as missing:
@@ -211,7 +212,3 @@ class Registry:
         except KeyError:
             known = ", ".join(self.ids(family)) or "none installed"
             raise ContractError(f"no {family} plugin {id!r} is installed (available: {known})") from None
-
-
-def _explain(error: ValidationError) -> str:
-    return "; ".join(f"{'.'.join(map(str, e['loc'])) or 'value'}: {e['msg']}" for e in error.errors())

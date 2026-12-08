@@ -10100,7 +10100,7 @@
           "system"
         ],
         "summary": "Restart System",
-        "description": "Stop everything cleanly (channels close, remote tasks are followed again after), then start\nagain with the same command line — applying the configuration written since. Never automatic.",
+        "description": "Stop everything cleanly (channels close, remote tasks are followed again after), then start\nagain with the same command line, applying the configuration written since. Never automatic.",
         "operationId": "restartSystem",
         "requestBody": {
           "content": {
@@ -10854,7 +10854,7 @@
           "config"
         ],
         "summary": "Restore Config",
-        "description": "Write an earlier file again — validated like any write, and kept in the history itself.",
+        "description": "Write an earlier file again, validated like any write, and kept in the history itself.",
         "operationId": "restoreConfig",
         "parameters": [
           {
@@ -20516,8 +20516,7 @@
         "type": "string",
         "enum": [
           "connected",
-          "needs_reauth",
-          "error"
+          "needs_reauth"
         ],
         "title": "Status"
       },

@@ -13,6 +13,7 @@ from datetime import timedelta
 
 import httpx
 
+from nestor.adapters.common.http import open_client
 from nestor.core import ProviderError, utc_now
 from nestor.modules.connectors import OAuthSpec, Secrets, TokenEndpoint, Tokens
 
@@ -42,7 +43,7 @@ class HttpxTokenEndpoint(TokenEndpoint):
 
     async def start(self) -> None:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=self._timeout_s)
+            self._client = open_client(timeout=self._timeout_s)
 
     async def close(self) -> None:
         if self._owns_client and self._client is not None:

@@ -1,4 +1,4 @@
-"""Nestor assembled from a configuration, served, stopped and restarted — with doubles only."""
+"""Nestor assembled from a configuration, served, stopped and restarted, with doubles only."""
 
 import asyncio
 import json
@@ -394,10 +394,11 @@ async def test_a_crashing_channel_does_not_stop_the_others(tmp_path: Path, caplo
     async with nestor:
         serving = asyncio.create_task(nestor.serve())
         assert await fakes.channels[0].ask("Salut") == ("Toujours là.",)
-        await asyncio.sleep(0.1)  # the broken channel has stopped and been served again meanwhile
+        async with asyncio.timeout(2):  # the broken channel stops and is served again meanwhile
+            while caplog.text.count("channel broken stopped") < 2:
+                await asyncio.sleep(0.01)
         assert await fakes.channels[0].ask("Encore") == ("Toujours là.",)
         serving.cancel()
-    assert caplog.text.count("channel broken stopped") >= 2
 
 
 async def test_a_channel_that_stopped_is_served_again_and_answers(tmp_path: Path) -> None:
@@ -417,8 +418,7 @@ async def test_a_channel_that_ends_when_closed_is_not_served_again(tmp_path: Pat
     nestor = Nestor(config(tmp_path, []), fakes.registry(), backoff=FAST)
     async with nestor:
         serving = asyncio.create_task(nestor.serve())
-        await asyncio.sleep(0.05)
-        fakes.channels[0]._inbox.put_nowait(None)
+        await fakes.channels[0].close()
         await asyncio.wait_for(serving, 1)
 
 
@@ -571,7 +571,9 @@ async def test_an_alert_created_in_conversation_rings_when_its_mail_arrives(tmp_
         rang = nestor.journal.subscribe(AlertRang)
         fakes.inbox.deliver(Incoming(source="inbox", kind="mail", title="Votre colis Colissimo est livré"))
         await rang.next(timeout_s=2)
-        await asyncio.sleep(0.05)
+        async with asyncio.timeout(2):
+            while not fakes.channels[0].sent:
+                await asyncio.sleep(0.01)
         serving.cancel()
     assert fakes.channels[0].sent == [(Address("memory", "main"), "Ton colis est arrivé.")]
 

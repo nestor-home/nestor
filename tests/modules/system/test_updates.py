@@ -1,7 +1,7 @@
 """Newer releases of Nestor, read from its release feed: what changed and what they speak."""
 
 import asyncio
-from datetime import date, datetime
+from datetime import date
 from typing import Any
 
 import pytest
@@ -22,7 +22,6 @@ from nestor.modules.system import (
 from nestor.testing.journal import MemoryEventLog
 from nestor.testing.system import FakeInstaller, StaticReleaseFeed
 
-NOW = datetime.fromisoformat("2026-11-04T09:00:00+00:00")
 FEED = {
     "protocols": ["nestor.satellite/1"],
     "releases": [
@@ -95,23 +94,25 @@ def _updates(feed: StaticReleaseFeed, installer: FakeInstaller | None = None, **
 
 async def test_a_feed_that_cannot_be_read_keeps_the_last_one_read() -> None:
     feed = StaticReleaseFeed()
-    updates = _updates(feed, clock=lambda: NOW)
+    updates = _updates(feed)
     await updates.check()
-    assert (updates.releases, updates.checked_at, updates.newer()) == (None, None, ())
+    assert (updates.releases, updates.newer()) == (None, ())
     feed.releases = Releases.from_json(FEED)
     await updates.check()
-    assert updates.releases == feed.releases and updates.checked_at == NOW
+    assert updates.releases == feed.releases
     feed.releases = None
     await updates.check()
-    assert updates.releases is not None and updates.checked_at == NOW
+    assert updates.releases == Releases.from_json(FEED)
 
 
 async def test_the_feed_is_read_after_a_pause_then_regularly_until_closed() -> None:
     feed = StaticReleaseFeed(Releases.from_json(FEED))
     async with _updates(feed, first_check_s=0.01, every_s=0.01) as updates:
         assert feed.reads == 0, "not when it starts"
-        await asyncio.sleep(0.1)
-        assert feed.reads >= 2 and updates.releases is not None
+        async with asyncio.timeout(2):
+            while feed.reads < 2:
+                await asyncio.sleep(0.01)
+        assert updates.releases is not None
     read = feed.reads
     await asyncio.sleep(0.05)
     assert feed.reads == read

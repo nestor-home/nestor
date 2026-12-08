@@ -87,13 +87,11 @@ function useGathered(): { items: Attention[]; ready: boolean } {
     if (c.status === "connected") continue;
     items.push({
       key: `connection-${c.id}`,
-      icon: c.status === "needs_reauth" ? KeyRound : CircleAlert,
-      tone: c.status === "needs_reauth" ? "attention" : "error",
-      title: tr(c.status === "needs_reauth" ? "attention-reauth" : "attention-connection-error", {
-        account: c.account,
-      }),
+      icon: KeyRound,
+      tone: "attention",
+      title: tr("attention-reauth", { account: c.account }),
       detail: rendered(c.status_reason) || tr("attention-tools-hidden"),
-      action: tr(c.status === "needs_reauth" ? "attention-reconnect" : "action-see"),
+      action: tr("attention-reconnect"),
       link: { to: "/connections/$connectionId", params: { connectionId: c.id } },
     });
   }

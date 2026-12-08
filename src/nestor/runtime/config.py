@@ -19,9 +19,10 @@ from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, ValidationError, ValidationInfo, field_validator
 
 from nestor.core import ModelType, NestorError, PersonId, Unit
+from nestor.core.i18n import Locale
 from nestor.modules.channels import Address
 from nestor.modules.cognition.tools.results import RESULT_CHARS
-from nestor.modules.conversation import AgentSettings
+from nestor.modules.conversation import AgentSettings, Persona
 from nestor.modules.household import Account, Location, Person
 from nestor.modules.identity import VoiceSettings
 from nestor.modules.initiative import QuietHours
@@ -103,6 +104,9 @@ class PersonaConfig(Section):
     locale: str = "en"  # BCP 47: the household's language, for every fixed phrase and the admin default
     language: str = "English"  # how the model's instructions name the language it must write in
     timezone: str = "UTC"  # IANA name ("Europe/Paris"): the household's clock
+
+    def to_persona(self) -> Persona:
+        return Persona(**{**self.model_dump(), "locale": Locale(self.locale)})
 
 
 class PersonConfig(Section):
@@ -515,6 +519,11 @@ def parse_config(
     return validate_config(raw, environ, origin=origin, secrets=secrets)
 
 
+def problems(error: ValidationError) -> str:
+    """A validation error on one line: each place, then what is wrong there."""
+    return "; ".join(f"{'.'.join(map(str, e['loc'])) or 'value'}: {e['msg']}" for e in error.errors())
+
+
 def validate_config(
     raw: Any, environ: dict[str, str], *, origin: str = "configuration", secrets: SecretLookup | None = None
 ) -> NestorConfig:
@@ -524,8 +533,7 @@ def validate_config(
     try:
         config = NestorConfig.model_validate(substitute(raw, environ, lookup))
     except ValidationError as error:
-        problems = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())
-        raise ConfigError(f"{origin}: {problems}") from None
+        raise ConfigError(f"{origin}: {problems(error)}") from None
     except NestorError as error:
         raise ConfigError(f"{origin}: {error}") from None
     return config

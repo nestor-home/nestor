@@ -37,7 +37,7 @@ from nestor.modules.cognition.embedding import EmbeddingModel
 from nestor.modules.identity import SpeakerModel
 from nestor.modules.system.selfmap import SelfMap
 from nestor.runtime.app import build_each, build_models
-from nestor.runtime.config import NestorConfig, environment, validate_config
+from nestor.runtime.config import NestorConfig, environment, problems, validate_config
 from nestor.runtime.plugins import Family, Plugged, Registry, Services
 from nestor.runtime.selfmap import survey
 
@@ -90,7 +90,7 @@ def load_variant[K: Knobs](
     try:
         knobs = suite.knobs.model_validate(fragment.pop("bench", None) or {})
     except ValidationError as error:
-        raise BenchError(Message.of("bench-variant-invalid", path=str(path), problems=_explain(error))) from None
+        raise BenchError(Message.of("bench-variant-invalid", path=str(path), problems=problems(error))) from None
     merged = DEFAULTS | {k: _over(DEFAULTS.get(k), v) for k, v in fragment.items()}
     config = validate_config(merged, environ if environ is not None else environment(path), origin=str(path))
     services = Services(data_dir=config.data_dir, localizer=localizer, locale=Locale(config.persona.locale))
@@ -155,7 +155,3 @@ def load_variant[K: Knobs](
 def _over(default: Any, value: Any) -> Any:
     """A section of the fragment over the default one: a mapping completes it, anything else replaces it."""
     return {**default, **value} if isinstance(default, dict) and isinstance(value, dict) else value
-
-
-def _explain(error: ValidationError) -> str:
-    return "; ".join(f"{'.'.join(map(str, e['loc'])) or 'value'}: {e['msg']}" for e in error.errors())

@@ -249,7 +249,7 @@ export function stress(db: Db, now = Date.now()): void {
   const connection = db.connections[0];
   if (connection) {
     connection.account = `${"a.very.long.mailbox.identifier".repeat(2)}@example-household-provider.org`;
-    connection.status = "error";
+    connection.status = "needs_reauth";
     connection.status_reason = { message: { id: "connection-status-reason", args: {} }, text: PROVIDER_ERROR };
   }
   const satellite = db.satellites[0];

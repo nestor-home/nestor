@@ -373,14 +373,41 @@ function EnumControl({ id, node, root, path, required }: ControlProps) {
   const { schema, nullable } = resolve(node, root);
   const field = useField(path, required, nullable);
   const fallback = defaultText(node, root);
-  const options = (schema.enum ?? []).map((v) => ({ value: String(v), label: String(v) }));
-  const all = required ? options : [{ value: "", label: t("cfg-default", { value: fallback ?? "∅" }) }, ...options];
   const value = field.value === undefined || field.value === null ? "" : String(field.value);
+  return (
+    <SettingChoice
+      id={id}
+      node={node}
+      field={field}
+      value={value}
+      names={(schema.enum ?? []).map(String)}
+      unset={required ? null : t("cfg-default", { value: fallback ?? "∅" })}
+    />
+  );
+}
+
+/** One value among `names`; `unset` names the empty choice of a setting that may be left out. */
+function SettingChoice({
+  id,
+  node,
+  field,
+  value,
+  names,
+  unset,
+}: {
+  id: string;
+  node: JsonSchema;
+  field: ReturnType<typeof useField>;
+  value: string;
+  names: readonly string[];
+  unset: string | null;
+}) {
+  const options = names.map((v) => ({ value: v, label: v }));
   return (
     <Choice
       id={id}
       value={value}
-      options={all}
+      options={unset === null ? options : [{ value: "", label: unset }, ...options]}
       className="sm:max-w-72"
       describedBy={described(id, node, field.invalid)["aria-describedby"]}
       onChange={(next) => (next === "" ? field.clear() : field.set(next))}
@@ -404,16 +431,14 @@ function ReferenceControl({ id, node, root, path, required }: ControlProps) {
   const names = isRecord(slot) ? Object.keys(slot).filter((name) => fits(slot[name])) : [];
   const value = typeof field.value === "string" ? field.value : "";
   // a name the draft no longer has stays shown, so the problem the preview finds has its value
-  const options = [...names, ...(value && !names.includes(value) ? [value] : [])].map((v) => ({ value: v, label: v }));
-  const all = required ? options : [{ value: "", label: t("cfg-reference-default") }, ...options];
   return (
-    <Choice
+    <SettingChoice
       id={id}
+      node={node}
+      field={field}
       value={value}
-      options={all}
-      className="sm:max-w-72"
-      describedBy={described(id, node, field.invalid)["aria-describedby"]}
-      onChange={(next) => (next === "" ? field.clear() : field.set(next))}
+      names={value && !names.includes(value) ? [...names, value] : names}
+      unset={required ? null : t("cfg-reference-default")}
     />
   );
 }

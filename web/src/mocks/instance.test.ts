@@ -20,13 +20,14 @@ describe("the mock instance", () => {
     expect(Object.keys(db.config.vault).filter((name) => !(name in used))).toEqual(["github.token"]);
   });
 
-  it("runs what the configuration plugs in, and three things need a look", () => {
+  it("runs what the configuration plugs in, and four things need a look", () => {
     const configured = db.system.components.filter((c) => c.slot !== "satellite");
     expect(configured.map((c) => `${c.slot}/${c.name}`)).toEqual(plugged(doc).map((p) => `${p.slot}/${p.name}`));
     const unwell = db.system.components.filter((c) => c.health !== "started");
     expect(unwell.map((c) => [c.slot, c.name, c.health])).toEqual([
       ["tools", "recipes", "unavailable"],
       ["connector", "google", "degraded"],
+      ["connector", "mcp", "degraded"],
       ["satellite", "reachy-office", "unavailable"],
     ]);
     expect(unwell.every((c) => c.health_detail)).toBe(true);

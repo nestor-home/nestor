@@ -13,7 +13,7 @@ from nestor.modules.accounts import Role
 from nestor.modules.channels import Address
 from nestor.modules.cognition.model import ToolCall
 from nestor.modules.cognition.tools import ToolContext
-from nestor.modules.connectors import ConnectorTools, Discovery, Status
+from nestor.modules.connectors import ConnectorTools, Discovery
 from nestor.modules.connectors import service as connections_service
 from nestor.modules.identity import Speaker
 from nestor.testing.connectors import DISCOVERED_OAUTH
@@ -187,9 +187,7 @@ async def test_a_broken_connection_is_reconnected_with_its_settings_and_kept_unt
         connections = admin.nestor.connections
         assert connections
         await connections.configure(old_id, disabled_tools=["mailbox_send"])
-        await connections._mark(
-            connections.connections[old_id], Status.NEEDS_REAUTH, Message.of("connection-refresh-refused")
-        )
+        await connections.revoked(connections.connections[old_id])
 
         refused = query(await begin(api, person="mathis", replaces=old_id))["state"]
         await admin.come_back(state=refused, error="access_denied")
@@ -221,11 +219,7 @@ async def test_a_secret_based_service_connects_with_its_fields_typed_once(tmp_pa
         assert stored == {"server": "imap.free.fr", "password": "app-pass-777"}
         assert not any("app-pass-777" in seen for seen in admin.seen)
 
-        await admin.nestor.connections._mark(
-            admin.nestor.connections.connections[detail["id"]],
-            Status.ERROR,
-            Message.of("connection-reason-other", detail="x"),
-        )
+        await admin.nestor.connections.revoked(admin.nestor.connections.connections[detail["id"]])
         replaced = await api.post(
             "/api/v1/connectors/imap/connections",
             {"replaces": detail["id"], "values": {"server": "imap.free.fr", "password": "new"}},
@@ -444,7 +438,7 @@ async def test_a_server_reconnected_keeps_what_was_typed_for_it_and_nothing_for_
         async def reconnect(values: dict[str, str]) -> dict:
             nonlocal current
             broken = connections.connections[current]
-            await connections._mark(broken, Status.NEEDS_REAUTH, Message.of("connection-refresh-refused"))
+            await connections.revoked(broken)
             current = (await found(api, replaces=current, values=values))["connection"]["id"]
             return dict(admin.servers.discovered[-1][0])
 

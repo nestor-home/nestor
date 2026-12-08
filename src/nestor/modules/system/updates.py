@@ -10,9 +10,8 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Iterable
-from datetime import datetime
 
-from nestor.core import Component, ContractError, ProviderError, utc_now
+from nestor.core import Component, ContractError, ProviderError
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import Satellite
 from nestor.modules.system.events import UpdateFailed, UpdateRequested
@@ -39,7 +38,6 @@ class Updates(Component):
         installer: Installer | None = None,
         first_check_s: float = FIRST_CHECK_S,
         every_s: float = CHECK_EVERY_S,
-        clock: Callable[[], datetime] = utc_now,
     ) -> None:
         self.running = running  # the version of this instance
         self._feed = feed
@@ -50,9 +48,7 @@ class Updates(Component):
         self.failed: str | None = None  # the version that last failed to install
         self._install: asyncio.Task[None] | None = None
         self._first_check_s, self._every_s = first_check_s, every_s
-        self._clock = clock
         self.releases: Releases | None = None  # the feed as last read
-        self.checked_at: datetime | None = None  # when it was last read successfully
         self._worker: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
@@ -77,8 +73,6 @@ class Updates(Component):
             self.releases = await self._feed.fetch()
         except (ProviderError, ContractError) as error:
             log.warning("release feed: %s", error)
-            return
-        self.checked_at = self._clock()
 
     def newer(self) -> tuple[Release, ...]:
         """The releases read after the running version, newest first."""

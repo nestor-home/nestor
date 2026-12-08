@@ -65,7 +65,7 @@ async def install_update(request: Request, caller: Restarter, body: InstallIn) -
 @router.post("/system/restart", status_code=202)
 async def restart_system(request: Request, caller: Restarter, body: RestartIn) -> RestartOut:
     """Stop everything cleanly (channels close, remote tasks are followed again after), then start
-    again with the same command line — applying the configuration written since. Never automatic."""
+    again with the same command line, applying the configuration written since. Never automatic."""
     if not body.confirm:
         raise ApiError(400, "restart_unconfirmed")
     await state(request).nestor.restart.ask(caller.account_id or "cli")

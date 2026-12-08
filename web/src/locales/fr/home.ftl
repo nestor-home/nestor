@@ -46,7 +46,6 @@ home-room-someone = quelqu'un
 home-at-home = À la maison
 home-away = Dehors
 home-now = En ce moment
-home-task-starting = démarrage
 home-talking = Conversation avec { $people }
 home-talking-someone = Conversation en cours
 home-nothing-now = Rien en cours.

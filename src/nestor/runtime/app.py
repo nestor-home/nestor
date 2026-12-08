@@ -53,7 +53,6 @@ from nestor.modules.conversation import (
     ConversationTitles,
     Mentions,
     ModelChoice,
-    Persona,
     RunningNotes,
     Speakers,
 )
@@ -377,7 +376,7 @@ class Nestor:
                 spoken=model("agent.spoken", roles["spoken"]),
                 written=model("agent.written", roles["written"]),
             ),
-            persona=Persona(**{**config.persona.model_dump(), "locale": Locale(config.persona.locale)}),
+            persona=config.persona.to_persona(),
             localizer=self.localizer,
             journal=self.journal,
             household=self.household,
@@ -812,8 +811,8 @@ async def open_memories(
 
 
 class Restart:
-    """A restart asked for by a person (never automatically): Nestor stops as on SIGTERM — channels close,
-    remote tasks detach and are followed again after — then the command line re-executes itself.
+    """A restart asked for by a person (never automatically): Nestor stops as on SIGTERM (channels close,
+    remote tasks detach and are followed again after), then the command line re-executes itself.
     `ask` is the one way in: from the admin, the command line, or once a release is installed."""
 
     def __init__(self, journal: Journal, stop: Callable[[], None] | None = None, *, delay_s: float = 0.2) -> None:

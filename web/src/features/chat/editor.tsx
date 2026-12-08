@@ -129,7 +129,6 @@ export function ChatEditor({
         name: "send",
         priority: 1000,
         addKeyboardShortcuts: () => ({
-          // biome-ignore lint/correctness/noComponentHookFactories: a key name, not a component
           Enter: () => {
             if (picking.current.offer?.items.length) return false;
             submit.current();

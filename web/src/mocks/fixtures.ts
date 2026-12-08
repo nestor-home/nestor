@@ -399,11 +399,11 @@ export function connections(): Connection[] {
       title: MCP_SERVER,
       account: "lea@192.168.1.20:8808",
       owner: ref("lea"),
-      status: "error",
+      status: "needs_reauth",
       status_reason: reason(
         fr(
-          "Connection refused by http://192.168.1.20:8808/mcp.",
-          "Connexion refusée par http://192.168.1.20:8808/mcp.",
+          "The service refused even a fresh token: connect the account again.",
+          "Le service a refusé même un jeton neuf : reconnectez le compte.",
         ),
       ),
       confirm_writes: true,

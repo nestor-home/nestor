@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 
-from nestor.adapters.common.http import MAX_DETAIL, detail, identity, provider_error, retryable
+from nestor.adapters.common.http import MAX_DETAIL, detail, open_client, provider_error, retryable
 from nestor.adapters.models.common import brand, on_premises
 from nestor.adapters.models.openai_compatible.wire import spent
 from nestor.core import ContractError, ProviderError, report
@@ -59,10 +59,8 @@ class OpenAICompatibleEmbedding(EmbeddingModel):
         return {"model": self._space.model, "dimensions": str(self._space.dimensions)}
 
     async def start(self) -> None:
-        headers = identity(self._base_url)
-        if self._api_key:
-            headers["Authorization"] = f"Bearer {self._api_key}"
-        self._client = httpx.AsyncClient(base_url=self._base_url, headers=headers, timeout=self._timeout)
+        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        self._client = open_client(self._base_url, headers=headers, timeout=self._timeout)
 
     async def close(self) -> None:
         client, self._client = self._client, None

@@ -37,7 +37,6 @@ INFO = ConnectorInfo(
         revoke_url="https://oauth2.googleapis.com/revoke",
         scopes=SCOPES,
         extra_authorize={"access_type": "offline", "prompt": "consent", "include_granted_scopes": "true"},
-        client_credentials=True,
     ),
     setup=Message.of("connector-google-setup"),
     inbound=("mail",),

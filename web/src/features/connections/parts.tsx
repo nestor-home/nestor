@@ -9,7 +9,7 @@ import { useT } from "@/i18n";
 import { connectionStatusLabel } from "@/lib/labels";
 import { personName } from "@/lib/people";
 
-const TONE: Record<ConnectionStatus, StatusTone> = { connected: "ok", needs_reauth: "attention", error: "error" };
+const TONE: Record<ConnectionStatus, StatusTone> = { connected: "ok", needs_reauth: "attention" };
 
 export function ConnectionStatusMark({ status }: { status: ConnectionStatus }) {
   return <Status tone={TONE[status]}>{connectionStatusLabel(status)}</Status>;

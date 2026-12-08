@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, BookMarked, FolderInput, Pencil, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { api, type Memory, memoriesQuery, type Place, peopleQuery } from "@/api";
+import { api, keys, type Memory, memoriesQuery, type Place, peopleQuery } from "@/api";
 import { Ago } from "@/components/ago";
 import { Choice, type ChoiceOption } from "@/components/choice";
 import { Confirm } from "@/components/confirm";
@@ -31,6 +31,20 @@ export function tieOf(tied: string | null): { kind: string; id: string } | null 
   return { kind, id: rest.join(":") };
 }
 
+/** A change to a memory: once made, every list of memories reads again, the change is said, then `onDone`. */
+function useMemoryChange(change: () => Promise<unknown>, said: string, onDone: () => void) {
+  const queryClient = useQueryClient();
+  const notify = useNotify();
+  return useMutation({
+    mutationFn: change,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: keys.allMemories });
+      notify(said);
+      onDone();
+    },
+  });
+}
+
 /** One thing the agent knows, in its own words; `place` says where it is filed when the list does not. */
 export function MemoryCard({ memory, place, onOpen }: { memory: Memory; place: boolean; onOpen: () => void }) {
   const t = useT();
@@ -57,17 +71,8 @@ export function MemoryCard({ memory, place, onOpen }: { memory: Memory; place: b
 /** A memory, opened: whom it is about, who said it and where, then correcting or forgetting it. */
 export function MemoryPanel({ memory, editable, onDone }: { memory: Memory; editable: boolean; onDone: () => void }) {
   const t = useT();
-  const queryClient = useQueryClient();
-  const notify = useNotify();
   const tie = tieOf(memory.tied_to);
-  const forget = useMutation({
-    mutationFn: () => api.forgetMemory(memory.id),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["memories"] });
-      notify(t("mem-forgotten"));
-      onDone();
-    },
-  });
+  const forget = useMemoryChange(() => api.forgetMemory(memory.id), t("mem-forgotten"), onDone);
   return (
     <SheetPanel
       icon={BookMarked}
@@ -156,17 +161,8 @@ export function MemoryPanel({ memory, editable, onDone }: { memory: Memory; edit
 
 function CorrectForm({ memory, onDone }: { memory: Memory; onDone: () => void }) {
   const t = useT();
-  const queryClient = useQueryClient();
-  const notify = useNotify();
   const [text, setText] = useState(memory.text);
-  const correct = useMutation({
-    mutationFn: () => api.correctMemory(memory.id, text.trim()),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["memories"] });
-      notify(t("mem-corrected"));
-      onDone();
-    },
-  });
+  const correct = useMemoryChange(() => api.correctMemory(memory.id, text.trim()), t("mem-corrected"), onDone);
   function submit(event: FormEvent) {
     event.preventDefault();
     correct.mutate();
@@ -241,8 +237,6 @@ const NEW = { projects: "new:projects", topics: "new:topics" } as const;
 /** Filing a memory elsewhere: a person, the house, the household, a project or topic already there, or a new one. */
 function MoveForm({ memory, onDone }: { memory: Memory; onDone: () => void }) {
   const t = useT();
-  const queryClient = useQueryClient();
-  const notify = useNotify();
   const people = useQuery({ ...peopleQuery, enabled: useCan("people:read") });
   const projects = useQuery(memoriesQuery({ place: "projects", limit: 200 }));
   const topics = useQuery(memoriesQuery({ place: "topics", limit: 200 }));
@@ -250,14 +244,7 @@ function MoveForm({ memory, onDone }: { memory: Memory; onDone: () => void }) {
   const [name, setName] = useState("");
   const fresh = choice === NEW.projects || choice === NEW.topics;
   const target = fresh ? `${choice.slice("new:".length)}/${name.trim()}` : choice;
-  const move = useMutation({
-    mutationFn: () => api.moveMemory(memory.id, target),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["memories"] });
-      notify(t("mem-moved"));
-      onDone();
-    },
-  });
+  const move = useMemoryChange(() => api.moveMemory(memory.id, target), t("mem-moved"), onDone);
   const persons: ChoiceOption<string>[] = people.data
     ? people.data.map((p) => ({ value: `people/${p.id}`, label: p.name }))
     : memory.place.shelf === "people"

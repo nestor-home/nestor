@@ -42,7 +42,7 @@ from nestor.bench.errors import BenchError
 from nestor.bench.ports import Knobs, Suite, Trial
 from nestor.bench.types import Better, Case, CaseResult, Dataset, Finding, Metric, Summary, Unit
 from nestor.core import ContractError, PersonId
-from nestor.core.i18n import Locale, Message
+from nestor.core.i18n import Message
 from nestor.modules.channels import Address, InboundMessage, Sender
 from nestor.modules.cognition import TurnStatus
 from nestor.modules.cognition.delegation import TaskCreated, TurnEnded
@@ -57,7 +57,6 @@ from nestor.modules.conversation import (
     ContextProvider,
     FallbackSpoken,
     ModelChoice,
-    Persona,
 )
 from nestor.modules.home import Device, HomeContext, Room
 from nestor.modules.household import Household
@@ -341,10 +340,9 @@ def _agent(trial: Trial[RoutingKnobs]) -> tuple[Agent, TaskManager]:
         tools += [Tool(spec=ToolSpec(n, d, _TARGET), run=_dry, risk=r) for n, d, r in HOME_TOOLS]
     if trial.knobs.home == "map":
         home.append(HomeContext(bench_home(), household))
-    persona = config.persona
     agent = Agent(
         models=ModelChoice.single(trial.model("written")),
-        persona=Persona(**{**persona.model_dump(), "locale": Locale(persona.locale)}),
+        persona=config.persona.to_persona(),
         localizer=localizer,
         journal=journal,
         household=household,

@@ -2,7 +2,7 @@
 
 The file the command line reads stays the only truth; nothing is applied until a person restarts the
 instance (`POST /system/restart`). Forms are built from `GET /config/schema`: every property carries
-`x-nestor` — `title` and `help` rendered in the reader's language (with their message ids), whether it
+`x-nestor`: `title` and `help` rendered in the reader's language (with their message ids), whether it
 is `advanced`, its `group`, and how it holds secrets:
 
 - `secret`: the value is one (a `SecretStr`, optional or not). The document shows a literal one as
@@ -122,7 +122,7 @@ async def get_config_history_entry(caller: Manager, editor: Editor, entry_id: st
 
 @router.post("/config/history/{entry_id}/restore")
 async def restore_config(request: Request, caller: Manager, editor: Editor, entry_id: str) -> WrittenOut:
-    """Write an earlier file again — validated like any write, and kept in the history itself."""
+    """Write an earlier file again, validated like any write, and kept in the history itself."""
     document = editor.old(entry_id)
     if document is None:
         raise not_found("config_history_unknown")

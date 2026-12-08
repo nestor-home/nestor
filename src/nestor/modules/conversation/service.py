@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from nestor.core import ContractError, PersonId, ProviderError, utc_now
+from nestor.core import ContractError, PersonId, ProviderError, shorten, utc_now
 from nestor.core.i18n import Localizer
 from nestor.modules.channels import (
     Address,
@@ -178,7 +178,7 @@ class Agent(Assistant):
         """`speakers` tells who speaks on shared devices (with recognised voices when it has them); its tools and
         guidance belong in `toolbox` and `context`. `mentions` finds what a message names with `@`. `attachments` keeps
         the files sent with messages and records answers to voice messages."""
-        self.models, self.persona, self.journal = models, persona, journal
+        self.models, self.persona, self.journal, self.clock = models, persona, journal, clock
         self.conversations = Conversations(
             journal,
             ends_after_s=lambda address, medium: self.channel(address).ends_conversation_after_s(medium),
@@ -277,7 +277,7 @@ class Agent(Assistant):
             person=person,
             speaker=speaker,
             room=address.conversation if shared else None,
-            now=utc_now(),
+            now=self.clock(),
             guidance=tuple(g for p in self._context if (g := p.guidance())),
             people=self.household.people,
             household=tuple(text for found in sections if (text := found.get(Layer.HOUSEHOLD))),
@@ -466,18 +466,18 @@ class AgentReply(Reply):
         instructions = await agent.instructions(
             self._address, self._speaker, self._medium, said, shared=shared, mentions=self._mentions
         )
-        turn = instructions.turn
-        if isinstance(opening, Notification) and opening.must_tell:
-            turn = f"{turn}\n\n{MUST_TELL}"
-        if isinstance(opening, Notification) and opening.files:
-            names = ", ".join(f.name for f in opening.files)
-            turn = f"{turn}\n\n{FILES_GO.format(names=names)}"
-        if isinstance(opening, Notification) and opening.thread and (told := await self._told(opening.thread)):
-            turn = f"{turn}\n\n{ALREADY_TOLD.format(told=told)}"
+        rules = [instructions.turn]
+        if isinstance(opening, Notification):
+            if opening.must_tell:
+                rules.append(MUST_TELL)
+            if opening.files:
+                rules.append(FILES_GO.format(names=", ".join(f.name for f in opening.files)))
+            if opening.thread and (told := await self._told(opening.thread)):
+                rules.append(ALREADY_TOLD.format(told=told))
         if self._voiced:
-            turn = f"{turn}\n\n{VOICE_ANSWER}"
+            rules.append(VOICE_ANSWER)
         messages = [
-            Message(role=Role.SYSTEM, layers=(instructions.stable, instructions.household), content=turn),
+            Message(role=Role.SYSTEM, layers=(instructions.stable, instructions.household), content="\n\n".join(rules)),
             *history,
         ]
         context = self._context()
@@ -515,7 +515,7 @@ class AgentReply(Reply):
         """What the person was told in `thread` before, dated in the household's time, each answer cut short."""
         zone = ZoneInfo(self._agent.persona.timezone)
         return "\n".join(
-            f"- {a.at.astimezone(zone):%A %d %B %H:%M}: {_cut(a.text, TOLD_CHARS)}"
+            f"- {a.at.astimezone(zone):%A %d %B %H:%M}: {shorten(a.text, TOLD_CHARS)}"
             for a in await self._agent.conversations.told(thread)
         )
 
@@ -536,7 +536,7 @@ class AgentReply(Reply):
         model = agent.models.of(self._medium)
         stream = model.stream(request)
         spoken = self._medium is Medium.SPOKEN
-        draft = isinstance(self._opening, Notification)  # sent once written: a filler would go out with it
+        draft = isinstance(opening, Notification)  # sent once written: a filler would go out with it
         filler = self._slow_filler() if spoken and not draft and not self._message and not self._ended else None
         try:
             async for output in stream:
@@ -627,11 +627,6 @@ def _share(heard: str, messages: list[str]) -> list[str]:
 
 def _letters(text: str) -> int:
     return len("".join(text.split()))
-
-
-def _cut(text: str, chars: int) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= chars else f"{text[:chars].rstrip()}…"
 
 
 def _make_room(request: list[Message], new: Sequence[Image | Document]) -> None:

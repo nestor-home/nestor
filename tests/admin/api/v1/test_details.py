@@ -6,10 +6,8 @@ from datetime import timedelta
 from pathlib import Path
 
 from nestor.core import PersonId, utc_now
-from nestor.core.i18n import Message
 from nestor.modules.accounts import Role
 from nestor.modules.channels import Address
-from nestor.modules.connectors import Status
 from nestor.modules.initiative import Alert
 from nestor.modules.satellites import Device, Manifest
 from nestor.testing.satellites import SOFTWARE, pair_by_code
@@ -27,10 +25,10 @@ async def test_a_broken_connection_says_why_in_the_readers_language(tmp_path: Pa
         connection = await connections.connect("imap", MATHIS, {"server": "s", "password": "p"})
         api = await admin.api()
         assert (await api.get(f"/api/v1/connections/{connection.id}")).json()["status_reason"] is None
-        await connections._mark(connection, Status.NEEDS_REAUTH, Message.of("connection-refresh-refused"))
+        await connections.revoked(connection)
         reason = (await api.get(f"/api/v1/connections/{connection.id}")).json()["status_reason"]
-        assert reason["message"] == {"id": "connection-refresh-refused", "args": {}}
-        assert reason["text"].startswith("Accès révoqué ou expiré")
+        assert reason["message"] == {"id": "connection-token-refused", "args": {}}
+        assert reason["text"].startswith("Le service a refusé un accès")
         await connections.configure(connection.id, confirm_writes=False)
         assert connections.connections[connection.id].status_reason, "changing a setting keeps the reason"
 

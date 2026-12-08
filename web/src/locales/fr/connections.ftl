@@ -105,7 +105,6 @@ conn-attention-title = À reconnecter
 conn-attention-empty = Je peux utiliser tous les comptes.
 conn-working-title = Connectés
 conn-fix-reauth = Le service n'accepte plus l'accès qu'il avait donné. Reconnectez le compte : ses réglages sont conservés.
-conn-fix-error = Le service n'a pas répondu comme attendu. Vérifiez la raison donnée, puis reconnectez le compte si cela dure.
 conn-last-used = utilisé
 conn-never-used-short = jamais utilisé
 

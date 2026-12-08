@@ -14,7 +14,7 @@ payload into the next version's: the log is never rewritten, records are upgrade
 
 from dataclasses import dataclass, field, fields
 from datetime import datetime
-from typing import Any, ClassVar, dataclass_transform, get_type_hints
+from typing import Any, ClassVar, dataclass_transform
 
 from nestor.core.events import codec
 from nestor.core.exceptions import ContractError
@@ -75,7 +75,7 @@ class Event:
             if not isinstance(payload, dict):
                 break
             payload, version = cls.upgrade(version, payload), version + 1
-        hints = get_type_hints(cls)
+        hints = codec.hints(cls)
         if not isinstance(payload, dict) or not payload.keys() <= hints.keys() - _ENVELOPE:
             raise ContractError(f"{cls.event_type} record has an invalid payload: {payload!r}")
         session = record["session"]
