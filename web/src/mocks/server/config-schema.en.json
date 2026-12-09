@@ -92,8 +92,8 @@
             "suggest_keys": null,
             "suggest_values": null,
             "variants": null,
-            "title": "Reply language",
-            "help": "Its name in the prompt, e.g. English."
+            "title": "Default reply language",
+            "help": "Its name in the prompt, e.g. English. The assistant answers in the language it is spoken to, this one by default."
           }
         },
         "timezone": {
@@ -2304,16 +2304,19 @@
                 "help": "For voice messages, e.g. scribe_v2. The realtime models do not read files."
               }
             },
-            "language": {
-              "default": "en",
-              "minLength": 2,
-              "title": "Language",
-              "type": "string",
+            "languages": {
+              "default": [],
+              "items": {
+                "pattern": "^[a-z]{2}$",
+                "type": "string"
+              },
+              "title": "Languages",
+              "type": "array",
               "x-nestor": {
-                "field": "language",
-                "title_id": "config-model-elevenlabs-transcription-language",
-                "help_id": "config-model-elevenlabs-transcription-language-help",
-                "fallback_title_id": "config-field-language",
+                "field": "languages",
+                "title_id": "config-model-elevenlabs-transcription-languages",
+                "help_id": "config-model-elevenlabs-transcription-languages-help",
+                "fallback_title_id": "config-field-languages",
                 "secret": false,
                 "secret_values": false,
                 "advanced": false,
@@ -2324,8 +2327,8 @@
                 "suggest_keys": null,
                 "suggest_values": null,
                 "variants": null,
-                "title": "Language",
-                "help": "What people speak, e.g. en."
+                "title": "Languages",
+                "help": "What people speak, e.g. en, the most heard first. Empty, each turn's language is found."
               }
             },
             "price": {

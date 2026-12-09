@@ -98,10 +98,6 @@ const TITLES: [RegExp, (m: RegExpMatchArray) => Message][] = [
     (m) => msg("journal-satellite-answers", { device: m[1] ?? "", assistant: m[2] ?? "", awaits: m[3] ?? "yes" }),
   ],
   [
-    /^Speech detected near (\S+) \(room “(.+)”\)$/,
-    (m) => msg("journal-speech-activity", { active: "yes", device: m[1] ?? "", room: m[2] ?? "" }),
-  ],
-  [
     /^(.+) is in the (.+)$/,
     (m) => msg("journal-presence-changed", { person: m[1] ?? "", where: "room", room: m[2] ?? "" }),
   ],

@@ -33,7 +33,6 @@ const IDS = {
   deliveryFailed: ["journal-delivery-failed"],
   memory: ["journal-memory-recorded"],
   presence: ["journal-presence-changed"],
-  speech: ["journal-speech-activity"],
 } as const;
 
 export type EventSort = keyof typeof IDS;

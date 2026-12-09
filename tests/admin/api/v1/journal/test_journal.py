@@ -289,7 +289,6 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
         SatelliteSlept,
         SatelliteWoke,
         Sleep,
-        SpeechActivityObserved,
         Wake,
     )
 
@@ -397,8 +396,6 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
             SatelliteAnswersSet(source="admin", device_id="reachy-salon", awaits=False),
             PersonDetected(source="voice", device_id="reachy-salon", room="salon", count=2, confidence=0.87),
             PersonDetected(source="voice", device_id="reachy-salon", room="salon", count=1, confidence=0.5),
-            SpeechActivityObserved(source="voice", device_id="reachy-salon", room="salon", active=True),
-            SpeechActivityObserved(source="voice", device_id="reachy-salon", room="salon", active=False),
             turn(MATHIS_CHAT, "bla " * 400, "mathis"),
         ):
             await admin.nestor.journal.publish(event)
@@ -450,8 +447,6 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
             ("journal-satellite-answers", {"device": "reachy-salon", "awaits": "no"}),
             ("journal-person-detected", {"count": 2, "device": "reachy-salon"}),
             ("journal-detail-confidence", {"confidence": 0.87}),
-            ("journal-speech-activity", {"active": "yes", "device": "reachy-salon"}),
-            ("journal-speech-activity", {"active": "no", "device": "reachy-salon"}),
         ):
             assert any(m["id"] == message_id and args.items() <= m["args"].items() for m in told), (message_id, args)
         said = "\n".join(f"{i['text']}\n{i['detail_text']}" for i in found)
