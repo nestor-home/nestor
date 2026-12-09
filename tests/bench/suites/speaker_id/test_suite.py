@@ -102,6 +102,7 @@ async def test_distinct_voices_are_told_apart_and_impostors_stay_unknown(tmp_pat
     assert threshold is not None and 0 < threshold < 0.7
     assert got["learned"] and got["learned"] > 0  # clear turns of enrolled voices are learned
     assert got["replay-on-far-last"] == 0  # and learning lets nobody in
+    assert (got["same-voice-far"], got["same-voice-frr"]) == (0, 0), "two turns are one voice exactly when they are"
     latency, cold = got["latency-p50"], got["cold-start"]
     assert latency is not None and latency >= 0 and cold is not None and cold >= 0
     assert got["model-size"] is None  # a tagged model has no file
@@ -116,6 +117,7 @@ async def test_a_model_that_hears_one_voice_as_another_says_who_was_taken_for_wh
     got = values(run)
     assert got["far"] and got["far"] > 0 and got["top1"] and got["top1"] < 1
     assert got["misheard"] and got["misheard"] > 0
+    assert got["same-voice-far"] and got["same-voice-far"] > 0, "two of their turns are taken for one voice"
     taken = {(f.detail.args["who"], f.detail.args["whom"]) for f in run.summary.findings}
     assert taken & {("lea", "hugo"), ("hugo", "lea")}
     assert not any("mathis" in pair for pair in taken)
