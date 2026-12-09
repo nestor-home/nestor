@@ -39,6 +39,12 @@ TOOLED = Manifest(
     Device("reachy-salon", "reachy-mini", "salon"), (DeclaredCapability(TOOLS),), software=SOFTWARE, tools=(NOD,)
 )
 KEYWORDS = wire.WakeSettings(word="Richie", variants=("Ritchie", "Richi"), sensitivity=0.5)
+STUN = wire.IceServer(urls=("stun:turn.example.org:3478",))
+TURN = wire.IceServer(
+    urls=("turn:turn.example.org:3478?transport=udp", "turns:turn.example.org:5349?transport=tcp"),
+    username="1796909043:reachy-salon",
+    credential="vmDizRqn0T7ro33ndRqO0IBhgp8=",
+)
 
 
 def _intent(**changes: Any) -> wire.WakeWordIntent:
@@ -69,6 +75,9 @@ MESSAGES: list[wire.Message] = [
         capabilities=("audio.capture",),
         wake=wire.WakeSettings(word="Richie", variants=(), sensitivity=0.8, model=MODEL),
     ),
+    wire.Welcome(device_id="reachy-salon", room="salon", capabilities=("audio.capture",), ice=(STUN, TURN)),
+    wire.IceIntent(servers=(STUN, TURN)),
+    wire.IceIntent(servers=()),
     _intent(word="Hé Richie", variants=("Hey Richie",), sensitivity=0.3, model=MODEL),
     _intent(),
     wire.WakeWordObservation(word="Richie", engine=WakeEngine.MODEL),
@@ -234,6 +243,13 @@ OFF_CONTRACT = {
     "a tool with no description": _tools(_nod(description="")),
     "a tool with a key of its own": _tools(_nod(title="Nod")),
     "too many tools": _tools(*(_nod(name=f"t{i}") for i in range(21))),
+    "a TURN username without its credential": _with(
+        wire.IceIntent(servers=()), servers=[{"urls": ["turn:turn.example.org"], "username": "1:d"}]
+    ),
+    "an ICE server without a URL": _with(wire.IceIntent(servers=()), servers=[{"urls": []}]),
+    "an ICE server over HTTP": _with(wire.IceIntent(servers=()), servers=[{"urls": ["https://turn.example.org"]}]),
+    "five ICE servers": _with(wire.IceIntent(servers=()), servers=[{"urls": ["stun:turn.example.org"]}] * 5),
+    "a welcome with null ICE servers": _with(wire.Welcome(device_id="d", room="salon", capabilities=()), ice=None),
     "brand that is not a slug": _manifest(
         device={"id": "d", "model": "m", "room": "salon", "brand": "Pollen Robotics"}
     ),
