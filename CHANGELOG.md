@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.21.0](https://github.com/nestor-home/nestor/compare/v0.20.1...v0.21.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* a spoken conversation stays open until it is closed or nothing more is said to the assistant ([#323](https://github.com/nestor-home/nestor/issues/323))
+* the assistant knows its name, its languages, where it speaks and where people read ([#321](https://github.com/nestor-home/nestor/issues/321))
+* one wake word for the household, with its variants, sensitivity and model ([#317](https://github.com/nestor-home/nestor/issues/317))
+
+### Features
+
+* a longer listening window after a question ([#332](https://github.com/nestor-home/nestor/issues/332)) ([00eb779](https://github.com/nestor-home/nestor/commit/00eb779db9236f33d03d15771d0b1e0acd1e2fbf))
+* a spoken conversation stays open until it is closed or nothing more is said to the assistant ([#323](https://github.com/nestor-home/nestor/issues/323)) ([97e2d5f](https://github.com/nestor-home/nestor/commit/97e2d5f4e87bae3ef9f9fa43729fca8ad06c2b77))
+* one wake word for the household, with its variants, sensitivity and model ([#317](https://github.com/nestor-home/nestor/issues/317)) ([b8708e7](https://github.com/nestor-home/nestor/commit/b8708e767528bd59796008429e4a0fc571c4982d))
+* satellites offer the model tools of their own ([#322](https://github.com/nestor-home/nestor/issues/322)) ([ca450fb](https://github.com/nestor-home/nestor/commit/ca450fb6e6937d5aff45e6d0dd2dae0a0e0c022d))
+* spoken requests go to Home Assistant's own agent first ([#325](https://github.com/nestor-home/nestor/issues/325)) ([6ee2ef7](https://github.com/nestor-home/nestor/commit/6ee2ef7f77e4db6134aa1d8ec5ef8a71cb72fd48))
+* the assistant knows its name, its languages, where it speaks and where people read ([#321](https://github.com/nestor-home/nestor/issues/321)) ([55bbe4f](https://github.com/nestor-home/nestor/commit/55bbe4f87109f7f5bb68caaac2d41f8d8e02695c))
+* voice recognition tuned for far microphones ([#331](https://github.com/nestor-home/nestor/issues/331)) ([49fe27c](https://github.com/nestor-home/nestor/commit/49fe27c7e760a7e4770f3daf9ffd96843915c5c7))
+
+
+### Bug Fixes
+
+* a name said on a shared device sticks to the voice that said it ([#320](https://github.com/nestor-home/nestor/issues/320)) ([7ebc565](https://github.com/nestor-home/nestor/commit/7ebc5650819427f54b12a502d9a18583eda0e149))
+* **deps:** update dependency @tanstack/react-query to v5.108.7 ([#329](https://github.com/nestor-home/nestor/issues/329)) ([8970401](https://github.com/nestor-home/nestor/commit/89704018cb68b55fc7becdd1076484d24de5f5cc))
+* **deps:** update dependency lucide-react to v1.89.0 ([#328](https://github.com/nestor-home/nestor/issues/328)) ([e49500c](https://github.com/nestor-home/nestor/commit/e49500c6d988a509fa77135d6393edf198e8ad3b))
+
 ## [0.20.1](https://github.com/nestor-home/nestor/compare/v0.20.0...v0.20.1) (2026-12-08)
 
 
