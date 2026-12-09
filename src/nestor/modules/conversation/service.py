@@ -46,21 +46,24 @@ from nestor.modules.conversation.mentions import Mentions
 from nestor.modules.conversation.persona import (
     ALREADY_TOLD,
     FILES_GO,
+    HOME_SAID,
     MUST_TELL,
     OVERHEARD,
     VOICE_ANSWER,
     Instructions,
     Persona,
 )
-from nestor.modules.conversation.ports import ContextProvider, Layer, TurnContext
+from nestor.modules.conversation.ports import ContextProvider, Layer, LocalCommands, TurnContext
 from nestor.modules.conversation.speakers import Speakers
 from nestor.modules.conversation.types import (
     SILENT,
     Attached,
     FallbackReason,
+    Handled,
     Mentioned,
     Notification,
     Outgoing,
+    Passed,
     ReplyPhase,
 )
 from nestor.modules.household import Household, Person
@@ -177,11 +180,13 @@ class Agent(Assistant):
         mentions: Mentions | None = None,
         attachments: Attachments,
         settings: AgentSettings | None = None,
+        commands: LocalCommands | None = None,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         """`speakers` tells who speaks on shared devices (with recognised voices when it has them); its tools and
         guidance belong in `toolbox` and `context`. `mentions` finds what a message names with `@`. `attachments` keeps
-        the files sent with messages and records answers to voice messages."""
+        the files sent with messages and records answers to voice messages. `commands`, the home system's own assistant,
+        handles first the requests it serves."""
         self.models, self.persona, self.journal, self.clock = models, persona, journal, clock
         self.conversations = Conversations(
             journal,
@@ -197,6 +202,7 @@ class Agent(Assistant):
         self._context = (self.speakers, self.mentions, *context)
         self.attachments = attachments
         self.settings = settings or AgentSettings()
+        self.commands = commands
         self.replies = LiveReplies()  # what it is answering right now
         self._anticipating: set[asyncio.Task[None]] = set()
 
@@ -335,9 +341,11 @@ class AgentReply(Reply):
         *,
         person: Person | None = None,
         turn: Turn | None = None,
+        before: str = "",
     ) -> None:
         """`person`: whom a notification is for (who sent a message is found when the turn starts); `turn`: the turn
-        a message goes on with, the person not having been done when it was answered (`continued`)."""
+        a message goes on with, the person not having been done when it was answered (`continued`), and `before`, the
+        words they said in it so far."""
         self._agent, self._address, self._person, self._medium = agent, address, person, medium
         self._speaker = Speaker.account(person.id) if person else Speaker.unknown()
         self._opening = opening
@@ -355,6 +363,9 @@ class AgentReply(Reply):
         self._opened = turn is not None  # its opening words are in the journal
         self._writing: asyncio.Future[UserTurn] | None = None  # its opening words on their way to the journal
         self._acted = False  # it called tools: what they did stands
+        self._before = before
+        self._words = ""  # the person's words in its turn, once read
+        self._acknowledged = False  # a quick action done aloud, and nothing said of it
         # what is heard aside may not be said to it: the answer may be `SILENT`, so its first words wait (here) until
         # they show it is not; what follows `SILENT` is the reason
         self._may_keep_silent = isinstance(opening, InboundMessage) and opening.aside
@@ -415,11 +426,15 @@ class AgentReply(Reply):
         self._message.clear()
         self._chunks.put_nowait(None)
         if self._opened:
-            return AgentReply(self._agent, self._address, self._medium, message, turn=self._turn)
+            return AgentReply(self._agent, self._address, self._medium, message, turn=self._turn, before=self._words)
         opening = self._opening  # nothing in the journal yet: one message, said in two goes
         whole = replace(message, text=f"{opening.text.strip()} {message.text.strip()}".strip(),
                         attachments=(*opening.attachments, *message.attachments))  # fmt: skip
         return AgentReply(self._agent, self._address, self._medium, whole)
+
+    @property
+    def acknowledged(self) -> bool:
+        return self._acknowledged
 
     async def _produce(self) -> None:
         agent = self._agent
@@ -503,11 +518,34 @@ class AgentReply(Reply):
         said = await asyncio.shield(self._writing)
         self._opened = True
         agent.speakers.remember(message, said)
+        self._words = " ".join(part for part in (self._before, words) if part)
         if phrase := await agent.speakers.enrolling(message):  # a phrase of a voice being recorded
             self._say(phrase)
-        else:
+        elif not await self._handled_at_home(message, self._turn):
             await self._answer(self._turn.exchange.conversation_id)
         await self._end_message()
+
+    async def _handled_at_home(self, message: InboundMessage, turn: Turn) -> bool:
+        """Whether the home system's own assistant took the words first (`LocalCommands`): what it says is the answer,
+        and a quick action done where a sign can show it (`InboundMessage.acknowledges`) is acknowledged instead. What
+        may not be said to the assistant never goes there. What it leaves goes on to the model."""
+        agent = self._agent
+        commands = agent.commands
+        if commands is None or self._may_keep_silent or not self._words:
+            return False
+        if not commands.serves(self._address, self._medium):
+            return False
+        local = await commands.handle(self._words)
+        if isinstance(local, Passed):
+            await turn.passed_by_home(local)
+            return False
+        self._acted = local.outcome is not Handled.ANSWERED  # whatever it may have done stands
+        self._acknowledged = local.outcome is Handled.ACTED and message.acknowledges
+        await turn.at_home(local, told=not self._acknowledged)
+        if not self._acknowledged:
+            said = local.speech or agent.localizer.format(HOME_SAID[local.outcome], agent.persona.locale)
+            self._say(said)
+        return True
 
     async def _answer(self, conversation: str | None) -> None:
         agent = self._agent

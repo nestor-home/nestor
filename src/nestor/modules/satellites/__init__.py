@@ -58,6 +58,7 @@ from nestor.modules.satellites.service import (
     hash_token,
 )
 from nestor.modules.satellites.types import (
+    ACKNOWLEDGE,
     AUDIO,
     AUDIO_CAPTURE,
     AUDIO_PLAYBACK,
@@ -112,6 +113,7 @@ from nestor.modules.satellites.types import (
 from nestor.modules.satellites.wake_words import WakeWords
 
 __all__ = [
+    "ACKNOWLEDGE",
     "AUDIO",
     "AUDIO_CAPTURE",
     "AUDIO_PLAYBACK",

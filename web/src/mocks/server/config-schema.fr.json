@@ -12491,6 +12491,87 @@
       "kinds": {
         "home-assistant": {
           "$defs": {
+            "AssistSettings": {
+              "additionalProperties": false,
+              "description": "Which requests go to Home Assistant's own agent first.",
+              "properties": {
+                "written": {
+                  "default": false,
+                  "title": "Written",
+                  "type": "boolean",
+                  "x-nestor": {
+                    "field": "written",
+                    "title_id": "config-home-home-assistant-assistsettings-written",
+                    "help_id": "config-home-home-assistant-assistsettings-written-help",
+                    "fallback_title_id": "config-field-written",
+                    "secret": false,
+                    "secret_values": false,
+                    "advanced": false,
+                    "group": "home-home-assistant-assistsettings",
+                    "reference": null,
+                    "model_type": null,
+                    "brands": null,
+                    "suggest_keys": null,
+                    "suggest_values": null,
+                    "variants": null,
+                    "title": "Les demandes écrites aussi",
+                    "help": "Pas seulement celles dites à voix haute."
+                  }
+                },
+                "channels": {
+                  "default": [],
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Channels",
+                  "type": "array",
+                  "x-nestor": {
+                    "field": "channels",
+                    "title_id": "config-home-home-assistant-assistsettings-channels",
+                    "help_id": "config-home-home-assistant-assistsettings-channels-help",
+                    "fallback_title_id": "config-field-channels",
+                    "secret": false,
+                    "secret_values": false,
+                    "advanced": false,
+                    "group": "home-home-assistant-assistsettings",
+                    "reference": null,
+                    "model_type": null,
+                    "brands": null,
+                    "suggest_keys": null,
+                    "suggest_values": null,
+                    "variants": null,
+                    "title": "Canaux",
+                    "help": "Seulement les demandes faites sur ces canaux. Vide : tous les canaux."
+                  }
+                },
+                "timeout_s": {
+                  "default": 3.0,
+                  "exclusiveMinimum": 0,
+                  "title": "Timeout S",
+                  "type": "number",
+                  "x-nestor": {
+                    "field": "timeout_s",
+                    "title_id": "config-home-home-assistant-assistsettings-timeout_s",
+                    "help_id": "config-home-home-assistant-assistsettings-timeout_s-help",
+                    "fallback_title_id": "config-field-timeout_s",
+                    "secret": false,
+                    "secret_values": false,
+                    "advanced": true,
+                    "group": "home-home-assistant-assistsettings",
+                    "reference": null,
+                    "model_type": null,
+                    "brands": null,
+                    "suggest_keys": null,
+                    "suggest_values": null,
+                    "variants": null,
+                    "title": "Délai (s)",
+                    "help": "Au-delà, le modèle répond."
+                  }
+                }
+              },
+              "title": "AssistSettings",
+              "type": "object"
+            },
             "McpSettings": {
               "additionalProperties": false,
               "properties": {
@@ -13317,6 +13398,62 @@
                 ],
                 "title": "Serveur d'actions",
                 "help": "Le serveur MCP par lequel l'assistant agit sur la maison. Les actions à confirmer valent pour ses appels qui donnent un domaine, une classe d'appareil ou un nom ; pour d'autres arguments, réglez ses propres appels à confirmer."
+              }
+            },
+            "assist": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AssistSettings"
+                },
+                {
+                  "const": false,
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Assist",
+              "x-nestor": {
+                "field": "assist",
+                "title_id": "config-home-home-assistant-assist",
+                "help_id": "config-home-home-assistant-assist-help",
+                "fallback_title_id": "config-field-assist",
+                "secret": false,
+                "secret_values": false,
+                "advanced": false,
+                "group": "home-home-assistant",
+                "reference": null,
+                "model_type": null,
+                "brands": null,
+                "suggest_keys": null,
+                "suggest_values": null,
+                "variants": [
+                  {
+                    "key": "assistsettings",
+                    "title_id": "config-home-home-assistant-assist-assistsettings",
+                    "help_id": "config-home-home-assistant-assist-assistsettings-help",
+                    "title": "Pour ces demandes",
+                    "help": "Les demandes dites, sur tous les canaux par défaut."
+                  },
+                  {
+                    "key": "false",
+                    "title_id": "config-home-home-assistant-assist-false",
+                    "help_id": "config-home-home-assistant-assist-false-help",
+                    "title": "Jamais",
+                    "help": "Toutes les demandes vont au modèle."
+                  },
+                  {
+                    "key": "default",
+                    "title_id": "config-home-home-assistant-assist-default",
+                    "help_id": "config-home-home-assistant-assist-default-help",
+                    "title": "Les demandes dites",
+                    "help": "Sur tous les canaux, quand le serveur d'actions est celui de Home Assistant."
+                  }
+                ],
+                "title": "Assist d'abord",
+                "help": "Ce que l'agent de Home Assistant comprend sans modèle de langage (lumières, minuteurs, questions sur la maison) est fait tout de suite ; le reste va au modèle, tout comme les actions à confirmer. Seulement avec le serveur d'actions de Home Assistant."
               }
             }
           },

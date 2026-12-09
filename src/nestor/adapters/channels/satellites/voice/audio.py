@@ -23,7 +23,7 @@ from nestor.adapters.channels.satellites.voice.speech import Speech
 from nestor.adapters.channels.satellites.voice.webrtc import PeerConnections
 from nestor.core import ContractError, ProviderError
 from nestor.modules.channels import Address, Assistant
-from nestor.modules.satellites import TEXT_DISPLAY
+from nestor.modules.satellites import ACKNOWLEDGE, TEXT_DISPLAY
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +134,7 @@ class SatelliteVoice(AudioOffers):
             await previous.wake.audio(False)  # its earlier connection is gone: the device sleeps (W4)
         body = RemoteBody(link)
         shown = link.show if TEXT_DISPLAY in link.allowed else None
+        acknowledge = link.acknowledge if ACKNOWLEDGE in link.allowed else None
         session = VoiceSession(
             transport,
             speech=self.speech,
@@ -143,6 +144,7 @@ class SatelliteVoice(AudioOffers):
             wake=link.wake,
             body=body,
             shown=shown,
+            acknowledge=acknowledge,
         )
         self._sessions[device.id] = session
         self._by_transport[transport] = session

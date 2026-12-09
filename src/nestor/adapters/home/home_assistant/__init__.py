@@ -11,6 +11,8 @@ Configuration (`home`, kind `home-assistant`):
     sensitive: {domains: [lock], device_classes: [garage, door], names: [porte]}  # confirmed by the person first
     mcp: {url: https://mcp.example/mcp, token: ${HOME_MCP_TOKEN}}  # optional: another server, as under `tools:`;
                                                                    # `false`: presence only, no actions
+    assist: {written: false, channels: [satellites]}  # spoken requests go to Assist first (channels: empty, every
+                                                      # one); `false`: never. Only with Home Assistant's own actions
 """
 
 from typing import Any, Literal, Self
@@ -25,6 +27,7 @@ from pydantic import (
     model_validator,
 )
 
+from nestor.adapters.home.home_assistant.assist import AssistSettings, HomeAssistantCommands
 from nestor.adapters.home.home_assistant.client import websocket_url
 from nestor.adapters.home.home_assistant.home import HomeAssistant
 from nestor.adapters.home.home_assistant.installation import PresenceMapping
@@ -79,6 +82,9 @@ class HomeAssistantSettings(AdapterSettings):
     tool_timeout_s: PositiveFloat = Field(default=10.0, json_schema_extra={"advanced": True})  # its own server's
     # the server of its actions: unset, Home Assistant's own; another one; `False`, none (presence only)
     mcp: McpSettings | Literal[False] | None = None
+    # what Home Assistant's own agent handles first, without a language model; `False`, nothing. Unset: spoken requests,
+    # when the home's actions are Home Assistant's own (`mcp` unset), nothing otherwise
+    assist: AssistSettings | Literal[False] | None = None
 
     @field_validator("url")
     @classmethod
@@ -103,7 +109,18 @@ class HomeAssistantSettings(AdapterSettings):
             raise ValueError("reconnect_max_s must not be below reconnect_min_s")
         if "tool_timeout_s" in self.model_fields_set and self.mcp is not None:
             raise ValueError("tool_timeout_s is for Home Assistant's own server: set mcp.timeout_s instead")
+        if self.assist and self.mcp is not None:
+            raise ValueError(
+                "assist acts through Home Assistant itself: it needs the home's actions to be its own (mcp unset)"
+            )
         return self
+
+    @property
+    def local(self) -> AssistSettings | None:
+        """What goes to Home Assistant's own agent first: nothing unless the home's actions are its own."""
+        if self.mcp is not None or self.assist is False:
+            return None
+        return self.assist or AssistSettings()
 
 
 def build(settings: HomeAssistantSettings, name: str, services: Services) -> HomeAssistant:
@@ -122,7 +139,9 @@ def build(settings: HomeAssistantSettings, name: str, services: Services) -> Hom
         covers=settings.sensitive.covers if settings.mcp is not False else _nothing,  # no actions: nothing to confirm
     )
     presence.name = f"{name}-presence"
-    return HomeAssistant(name, presence, _actions(settings, name, services))
+    local = settings.local
+    commands = HomeAssistantCommands(settings.url, token, local, presence.guarded) if local else None
+    return HomeAssistant(name, presence, _actions(settings, name, services), commands)
 
 
 def _nothing(domain: str, device_class: str | None, name: str) -> bool:

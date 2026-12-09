@@ -16,6 +16,7 @@ from nestor.modules.conversation import (
     Attachments,
     ChannelProfile,
     ContextProvider,
+    LocalCommands,
     Mentions,
     ModelChoice,
     Persona,
@@ -81,6 +82,7 @@ def make_agent(journal: Journal) -> MakeAgent:
         mentions: Mentions | None = None,
         results: Results | None = None,
         blobs: BlobStore | None = None,
+        commands: LocalCommands | None = None,
     ) -> Agent:
         return Agent(
             models=models or ModelChoice.single(model or ScriptedModel(*replies)),
@@ -100,6 +102,7 @@ def make_agent(journal: Journal) -> MakeAgent:
             channels=channels or {"voice": ChannelProfile(style="Use [laughs] sparingly.")},
             context=context,
             settings=settings,
+            commands=commands,
             clock=clock,
             speakers=speakers,
             mentions=mentions,

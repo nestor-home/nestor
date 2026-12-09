@@ -411,6 +411,7 @@ class Nestor:
                 speech=optional(voicing, SpeechModel, "speech"),
                 documents=(FileReader(), results),
             ),
+            commands=self.home.commands if self.home else None,
             settings=AgentSettings(
                 spoken_tool_wait_s=config.agent.spoken_tool_wait_s, written_tool_wait_s=config.agent.written_tool_wait_s
             ),

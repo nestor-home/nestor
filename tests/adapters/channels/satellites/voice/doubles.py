@@ -260,3 +260,6 @@ class FakeLink:
 
     def identify(self) -> None:
         self.send(wire.IdentifyIntent())
+
+    def acknowledge(self) -> None:
+        self.send(wire.AcknowledgeIntent())

@@ -177,6 +177,11 @@ class HomeAssistantPresence(PresenceSource):
             devices=installation.devices(),
         )
 
+    def guarded(self, entity_id: str) -> bool:
+        """Whether acting on the entity needs the person's go-ahead (`covers`); true while not connected: nothing says
+        what it is."""
+        return self._installation is None or self._installation.guarded(entity_id)
+
     def room_of(self, label: str) -> str | None:
         return self._installation.room_of(label) if self._installation is not None else None
 

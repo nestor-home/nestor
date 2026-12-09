@@ -34,7 +34,9 @@ from nestor.modules.conversation.events import (
     AnswerWithheld,
     AssistantTurn,
     FallbackSpoken,
+    HandledAtHome,
     NotificationTurn,
+    PassedByHome,
     UserTurn,
 )
 from nestor.modules.conversation.history import (
@@ -47,7 +49,7 @@ from nestor.modules.conversation.history import (
     seen_attached,
     to_messages,
 )
-from nestor.modules.conversation.types import Attached, FallbackReason, Mentioned, Notification
+from nestor.modules.conversation.types import Attached, FallbackReason, LocalAnswer, Mentioned, Notification, Passed
 from nestor.modules.identity import Speaker
 from nestor.modules.journal import Journal
 
@@ -118,6 +120,29 @@ class Turn:
                 text=text,
                 interrupted=interrupted,
                 exchange=self.exchange,
+            )
+        )
+
+    async def at_home(self, local: LocalAnswer, *, told: bool) -> HandledAtHome:
+        """The home system's own assistant took the words; `told`: what it said was said."""
+        return await self._publish(
+            HandledAtHome(
+                source=SOURCE,
+                session=self.address.session,
+                address=self.address,
+                outcome=local.outcome,
+                speech=local.speech,
+                done=local.done,
+                told=told,
+                exchange=self.exchange,
+            )
+        )
+
+    async def passed_by_home(self, reason: Passed) -> PassedByHome:
+        """The home system's own assistant left the words to the model."""
+        return await self._publish(
+            PassedByHome(
+                source=SOURCE, session=self.address.session, address=self.address, reason=reason, exchange=self.exchange
             )
         )
 

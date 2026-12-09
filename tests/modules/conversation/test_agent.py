@@ -3,11 +3,12 @@
 import asyncio
 import json
 from collections.abc import AsyncGenerator, Mapping
+from dataclasses import replace
 
 import pytest
 
 from nestor.core import ContractError, Event, PersonId, ProviderError
-from nestor.modules.channels import Address, Medium, Sender
+from nestor.modules.channels import Address, InboundMessage, Medium, Sender
 from nestor.modules.cognition.model import (
     Finished,
     FinishReason,
@@ -31,10 +32,16 @@ from nestor.modules.conversation import (
     Draft,
     FallbackReason,
     FallbackSpoken,
+    Handled,
+    HandledAtHome,
     Layer,
+    LocalAnswer,
+    LocalCommands,
     ModelChoice,
     Notification,
     NotificationTurn,
+    Passed,
+    PassedByHome,
     Sections,
     Silence,
     Source,
@@ -727,6 +734,118 @@ async def test_an_answer_that_acted_does_not_take_more_words(make_agent: MakeAge
     first = agent.respond(message("Allume", VOICE))
     await first.collect()
     assert await first.continued(message("le salon", VOICE)) is None
+
+
+class Home(LocalCommands):
+    """Understands the light of the living room, the temperature and the oven (which it cannot light); serves what is
+    said aloud."""
+
+    def __init__(self, *, speech: bool = True) -> None:
+        self.asked: list[str] = []
+        self._speech = speech
+
+    def serves(self, address: Address, medium: Medium) -> bool:
+        return medium is Medium.SPOKEN
+
+    async def handle(self, text: str) -> LocalAnswer | Passed:
+        self.asked.append(text)
+        if "lumière du salon" in text:
+            return LocalAnswer(
+                Handled.ACTED, "Lumière du salon allumée" if self._speech else "", "HassTurnOn light.salon"
+            )
+        if "four" in text:
+            return LocalAnswer(Handled.FAILED, "Le four n'a pas répondu" if self._speech else "", "HassTurnOn oven")
+        if "température" in text:
+            return LocalAnswer(Handled.ANSWERED, "Il fait 21 degrés")
+        return Passed.NOT_UNDERSTOOD
+
+
+def nodding(text: str, *, aside: bool = False) -> InboundMessage:
+    """Said to a satellite that shows a quick action done with a sign."""
+    return replace(message(text, VOICE, aside=aside), acknowledges=True)
+
+
+async def test_a_quick_action_done_by_the_home_is_acknowledged_without_a_word_and_the_model_knows_it(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    home, model = Home(speech=False), ScriptedModel("Il est midi.")
+    agent = make_agent(model=model, commands=home)
+    reply = agent.respond(nodding("Allume la lumière du salon"))
+
+    assert await reply.collect() == () and reply.acknowledged
+    assert not model.requests, "the model was not needed"
+    [handled] = await journal.history(HandledAtHome)
+    assert (handled.outcome, handled.done, handled.told) == (Handled.ACTED, "HassTurnOn light.salon", False)
+    assert await agent.respond(nodding("Et quelle heure est-il ?")).collect() == ("Il est midi.",)
+    note = model.requests[0].messages[2]
+    assert note.role is Role.USER, "a note from the home, not words of the assistant"
+    assert "without a word: HassTurnOn light.salon" in note.content
+
+
+@pytest.mark.parametrize(
+    ("speech", "said"), [(True, "Lumière du salon allumée"), (False, "C'est fait.")], ids=["its words", "none"]
+)
+async def test_where_no_sign_can_show_it_a_quick_action_done_is_said(
+    make_agent: MakeAgent, journal: Journal, speech: bool, said: str
+) -> None:
+    reply = make_agent(commands=Home(speech=speech)).respond(message("Allume la lumière du salon", VOICE))
+    assert await reply.collect() == (said,) and not reply.acknowledged
+    [handled] = await journal.history(HandledAtHome)
+    assert handled.told
+
+
+@pytest.mark.parametrize(
+    ("speech", "said"),
+    [(True, "Le four n'a pas répondu"), (False, "Je n'ai pas pu le faire.")],
+    ids=["its words", "none"],
+)
+async def test_what_the_home_failed_to_do_is_said_and_never_done_again(
+    make_agent: MakeAgent, speech: bool, said: str
+) -> None:
+    """It may have done part of it: the words that go on with the sentence never make the model do it again."""
+    agent = make_agent("Je l'allume.", commands=Home(speech=speech))
+    first = agent.respond(nodding("Allume le four"))
+    assert await first.collect() == (said,) and not first.acknowledged
+    assert await first.continued(nodding("à 180 degrés")) is None
+
+
+async def test_what_the_home_answers_is_said_and_what_it_leaves_goes_to_the_model(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    home = Home()
+    model = ScriptedModel("Je ne sais pas.", "Je ne sais pas.", "Une blague.")
+    agent = make_agent(model=model, commands=home, settings=AgentSettings(history_events=2))
+    answered = agent.respond(nodding("Quelle température au salon ?"))
+    assert await answered.collect() == ("Il fait 21 degrés",) and not answered.acknowledged
+    assert await agent.respond(nodding("Raconte une blague")).collect() == ("Je ne sais pas.",)
+    assert await agent.respond(message("Allume la lumière du salon")).collect() == ("Je ne sais pas.",), "typed"
+    assert await agent.respond(nodding("Une autre")).collect() == ("Une blague.",)
+    assert [h.outcome for h in await journal.history(HandledAtHome)] == [Handled.ANSWERED]
+    passed = await journal.history(PassedByHome)
+    assert [p.reason for p in passed] == [Passed.NOT_UNDERSTOOD, Passed.NOT_UNDERSTOOD]
+    assert home.asked == ["Quelle température au salon ?", "Raconte une blague", "Une autre"]
+    read = [m.content for m in model.requests[-1].messages[1:]]
+    assert read == ["Je ne sais pas.", "Une autre"], "what the home passed takes no room in what the model reads"
+
+
+async def test_what_may_not_be_said_to_the_assistant_never_reaches_the_home(make_agent: MakeAgent) -> None:
+    home = Home()
+    said = (
+        await make_agent("[SILENT] they talk", commands=home)
+        .respond(nodding("Allume la lumière du salon", aside=True))
+        .collect()
+    )
+    assert said == () and home.asked == []
+
+
+async def test_words_said_in_two_goes_reach_the_home_together(make_agent: MakeAgent) -> None:
+    home = Home()
+    agent = make_agent("Une réponse jamais jouée.", commands=home)
+    first = agent.respond(nodding("Allume la lumière"))
+    await first.collect()
+    reply = await first.continued(nodding("du salon"))
+    assert reply is not None and await reply.collect() == () and reply.acknowledged
+    assert home.asked == ["Allume la lumière", "Allume la lumière du salon"]
 
 
 async def test_the_instructions_run_from_what_never_changes_to_what_this_turn_brings(make_agent: MakeAgent) -> None:

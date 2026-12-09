@@ -108,6 +108,10 @@ class FakeHomeAssistant:
         self.malformed: set[str] = set()  # commands answered with a payload that is not Home Assistant's
         self.before_snapshot: list[dict[str, Any]] = []  # events fired between `subscribe_events` and `get_states`
         self.chatter = False  # True: messages of unknown types are sent between replies
+        self.intents: dict[str, dict[str, Any]] = {}  # sentence → what Assist's debug matches (without acting)
+        self.answers: dict[str, dict[str, Any]] = {}  # sentence → what Assist's agent answers once it acts
+        self.processed: list[str] = []  # the sentences Assist was asked to act on
+        self.slow_process = False  # True: Assist acts but never answers
         self.attempts = 0
         self._clock = EPOCH
         self._subscribers: dict[ServerConnection, dict[str, int]] = {}  # connection → event type → subscription
@@ -255,6 +259,14 @@ class FakeHomeAssistant:
                     await connection.send(json.dumps({"id": subscription, "type": "event", "event": event}))
             case "subscribe_events":
                 self._subscribers.setdefault(connection, {})[message["event_type"]] = message_id
+            case "conversation/agent/homeassistant/debug":
+                result = {"results": [self.intents.get(sentence) for sentence in message["sentences"]]}
+            case "conversation/process":
+                assert message["agent_id"] == "conversation.home_assistant"
+                self.processed.append(message["text"])
+                if self.slow_process:
+                    return
+                result = {"response": self.answers.get(message["text"]), "conversation_id": "01JCONV"}
         if kind in self.malformed:
             result = [{"entity_id": 42}]
         await connection.send(json.dumps({"id": message_id, "type": "result", "success": True, "result": result}))
@@ -777,6 +789,8 @@ def test_a_reverse_proxy_prefix_is_kept_in_the_websocket_url() -> None:
         ({"reconnect_min_s": 10, "reconnect_max_s": 5}, "reconnect_max_s"),
         ({"mcp": {"token": "t"}}, r"^[^;]*mcp\.url: Field required$"),  # said at its field, once
         ({"tool_timeout_s": 5, "mcp": {"url": "https://mcp.example/mcp"}}, "set mcp.timeout_s instead"),
+        ({"mcp": False, "assist": {}}, "assist acts through Home Assistant itself"),
+        ({"mcp": {"url": "https://mcp.example/mcp"}, "assist": {"written": True}}, "assist acts through"),
     ],
 )
 def test_the_plugin_rejects_an_inconsistent_configuration(tmp_path: Path, change: dict[str, Any], message: str) -> None:
@@ -833,6 +847,7 @@ async def test_another_actions_server_alone_serves_the_home_with_its_settings_an
     assert built.tools is not None
     assert {t.name: t.risk for t in built.tools.tools()} == {"home_state": Risk.WRITE, "set_device": Risk.WRITE}
     assert built.health() is Health.STARTED, "Home Assistant's own server is never asked"
+    assert built.commands is None, "nor its own agent: the home acts through the other server only"
     set_device = next(t for t in built.tools.tools() if t.name == "set_device")
     assert set_device.risk_of({"name": "Salon", "domain": "light"}) is Risk.WRITE
     assert set_device.risk_of({"name": "Entrée", "domain": "lock"}) is Risk.SENSITIVE, "the home's rule still holds"
@@ -844,7 +859,7 @@ async def test_a_home_without_actions_tells_presence_only_and_offers_no_tools(
 ) -> None:
     home.state("person.alice", "home")
     built = await started(home_with(home, tmp_path, False))
-    assert built.tools is None
+    assert built.tools is None and built.commands is None, "nothing acts, not even Home Assistant's own agent"
     assert built.health() is Health.STARTED and built.health_detail() is None, "no server it does not use"
     assert "tools" not in built.details()
     assert people_of(built.presence.presence()) == {ALICE: Whereabouts(home=True)}

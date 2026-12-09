@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from nestor.core.i18n import Locale, Message
 from nestor.modules.channels import Medium
-from nestor.modules.conversation.types import SILENT, FallbackReason
+from nestor.modules.conversation.types import SILENT, FallbackReason, Handled
 from nestor.modules.household import Person
 from nestor.modules.identity import Identified, Speaker
 
@@ -52,6 +52,12 @@ FALLBACKS: Mapping[FallbackReason, Message] = {
     FallbackReason.MODEL_SLOW: Message.of("fallback-model-slow"),
     FallbackReason.RECOGNITION_UNAVAILABLE: Message.of("fallback-recognition-unavailable"),
     FallbackReason.SYNTHESIS_UNAVAILABLE: Message.of("fallback-synthesis-unavailable"),
+}
+
+# what is said of a request the home system's own assistant took and said nothing of (it answers with words)
+HOME_SAID: Mapping[Handled, Message] = {
+    Handled.ACTED: Message.of("home-done"),
+    Handled.FAILED: Message.of("home-failed"),
 }
 
 

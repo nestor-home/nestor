@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 
 from nestor.core import Component
 from nestor.modules.cognition.tools import ToolProvider
+from nestor.modules.conversation import LocalCommands
 from nestor.modules.home.types import Granularity, HomeOverview, Presence
 
 
@@ -43,6 +44,11 @@ class Home(Component, ABC):
     @property
     @abstractmethod
     def tools(self) -> ToolProvider | None: ...
+
+    @property
+    def commands(self) -> LocalCommands | None:
+        """Its own assistant, which handles the usual requests first; `None` when it has none or is not asked."""
+        return None
 
     @abstractmethod
     def overview(self) -> HomeOverview: ...

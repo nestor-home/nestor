@@ -52,6 +52,7 @@ class WakeGate(FrameProcessor, WakeListener):
         self._first_audio = False  # the window starts with the device's first audio after its wake
         self._answered = False  # a reply was played since the wake: the device's own speech report no longer holds
         self._reply: int | None = None  # the start frame's id of the reply on its way to the current turn
+        self._wordless: int | None = None  # a reply that answered with a sign, not words: an answer all the same
         self._ending: int | None = None  # the conversation was closed by the reply starting with this frame's id
         self._questions: set[int] = set()  # the announcements whose answer may be heard, by their start frame's id
         self._bot_speaking = False
@@ -106,6 +107,10 @@ class WakeGate(FrameProcessor, WakeListener):
         self._reply = response
         await self._pause()
 
+    def acknowledged(self, response: int) -> None:
+        """The reply starting with the frame `response` answered with a sign (a quick action done), not words."""
+        self._wordless = response
+
     def hear_answer_to(self, response: int) -> None:
         """The announcement starting with the frame `response` is said to the person known to be there: should it end
         with a question, the room may be heard for the answer."""
@@ -129,7 +134,7 @@ class WakeGate(FrameProcessor, WakeListener):
             self._reply = None
             if self._ending == response:
                 await self._wake.sleep(Sleep.ENDED)
-            elif text.strip():
+            elif text.strip() or response == self._wordless:
                 self._answered = True
                 await self.push_frame(WakeFrame(awake=True))
                 await self._run(self._idle_s)

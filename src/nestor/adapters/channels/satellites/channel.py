@@ -25,6 +25,7 @@ from nestor.modules.channels import Address, Assistant, Attachment, Channel, Inb
 from nestor.modules.cognition.tools import ToolProvider
 from nestor.modules.journal import Journal, Subscription
 from nestor.modules.satellites import (
+    ACKNOWLEDGE,
     AUDIO,
     AUDIO_CAPTURE,
     MEDIA_INDICATOR,
@@ -98,8 +99,8 @@ class SatellitesChannel(Channel, SatelliteHost):
     def allowed(self, satellite: Satellite) -> frozenset[Capability]:
         """What a paired device is granted on its link: its pairing's capabilities the core can serve. Audio serves
         the voice and calls (without a voice, `welcome` says the core does not talk: no voice offers); filming and
-        its indicator only media."""
-        served = {VIDEO_CAPTURE: bool(self._media), MEDIA_INDICATOR: bool(self._media)}
+        its indicator only media; a sign for a quick action done only the voice."""
+        served = {VIDEO_CAPTURE: bool(self._media), MEDIA_INDICATOR: bool(self._media), ACKNOWLEDGE: bool(self._voice)}
         served |= dict.fromkeys(AUDIO, bool(self._voice or self._media))
         return frozenset(c for c in satellite.capabilities if served.get(c, True))
 

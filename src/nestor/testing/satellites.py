@@ -2,8 +2,9 @@
 
 `ProtocolProbe` plays the core on one link of the satellite under test, once the gateway accepted its
 `hello`: it answers `welcome`, sends one intent of each kind the device may receive
-(`intent.identify` only to a device allowed `device.identify`, `intent.text` only to one allowed
-`text.display`, `intent.update` for a version it never reported only to one allowed `device.update`)
+(`intent.identify` only to a device allowed `device.identify`, `intent.acknowledge` only to one allowed
+`device.acknowledge`, `intent.text` only to one allowed `text.display`, `intent.update` for a version it never
+reported only to one allowed `device.update`)
 and expects each to be acknowledged in time, and checks that every message it receives, observations
 and typed text included, follows the contract and what the device was allowed. A device allowed
 `device.update` must also report where its software stands, and never install a version it did not
@@ -23,6 +24,7 @@ from nestor.core import Capability, ContractError, PersonId
 from nestor.core.i18n import Message
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION, Behavior, Expression
 from nestor.modules.satellites import (
+    ACKNOWLEDGE,
     AUDIO_CAPTURE,
     IDENTIFY,
     TEXT_DISPLAY,
@@ -148,6 +150,8 @@ def _intents_for(capabilities: frozenset[Capability]) -> list[wire.Message]:
         intents.append(wire.BeatIntent())
     if IDENTIFY in capabilities:
         intents.append(wire.IdentifyIntent())
+    if ACKNOWLEDGE in capabilities:
+        intents.append(wire.AcknowledgeIntent())
     if TEXT_DISPLAY in capabilities:
         intents.append(wire.TextIntent(text="Hello."))
     if UPDATE in capabilities:

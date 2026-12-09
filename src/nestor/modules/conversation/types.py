@@ -17,6 +17,32 @@ class FallbackReason(StrEnum):
     SYNTHESIS_UNAVAILABLE = "synthesis_unavailable"
 
 
+class Handled(StrEnum):
+    """What the home system's own assistant did with a request it took (`LocalCommands`)."""
+
+    ACTED = "acted"  # it did what was asked: a light, a timer, a scene
+    ANSWERED = "answered"  # it answered a question about the home: what is on, the temperature
+    FAILED = "failed"  # it tried and may have done part of it, or nothing: what was done stands
+
+
+class Passed(StrEnum):
+    """Why the home system's own assistant left a request to the model, having done nothing."""
+
+    NOT_UNDERSTOOD = "not_understood"  # nothing it knows matched the words
+    GUARDED = "guarded"  # it would act on what needs the person's go-ahead, or on what cannot be checked first
+    UNREACHABLE = "unreachable"  # it could not be asked
+
+
+@dataclass(frozen=True, slots=True)
+class LocalAnswer:
+    """A request the home system's own assistant took: what it did, `speech` what it says of it in the household's
+    language (always something when it `ANSWERED`), and `done` what it acted on, for the model (in English)."""
+
+    outcome: Handled
+    speech: str = ""
+    done: str = ""
+
+
 class ReplyPhase(StrEnum):
     """Where an answer being produced stands."""
 

@@ -14,6 +14,19 @@ journal-notification-turn = Pour { $assistant } : { journal-subject }
 journal-assistant-answered = { $assistant } a répondu
 journal-assistant-interrupted = { $assistant } a répondu (interrompu)
 journal-answer-withheld = { $assistant } s'est tu : on ne lui parlait pas
+journal-handled-at-home = { $outcome ->
+    [acted] { $told ->
+        [false] Fait par la maison, signalé sans un mot
+       *[true] Fait par la maison
+    }
+    [answered] Répondu par la maison
+   *[failed] La maison n'a pas pu le faire
+}
+journal-passed-by-home = { $reason ->
+    [guarded] Laissé au modèle : il faut l'accord de la personne
+    [unreachable] Laissé au modèle : la maison n'a pas pu être jointe
+   *[not_understood] Laissé au modèle : la maison n'a pas compris
+}
 journal-fallback = Réponse de secours : { $reason ->
     [model_unavailable] modèle indisponible
     [model_slow] modèle trop lent

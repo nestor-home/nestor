@@ -93,6 +93,7 @@ MESSAGES: list[wire.Message] = [
     wire.WakeObservation(by=Wake.LISTEN),
     wire.WakeCancelled(),
     wire.ListenIntent(),
+    wire.AcknowledgeIntent(),
     wire.SleepIntent(reason=SleepReason.NO_SPEECH),
 ]
 
