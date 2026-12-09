@@ -18,7 +18,7 @@ VOICE = {"transcription": "ears", "speech": "mouth"}
 def services(tmp_path: Path) -> Services:
     bare = Services(tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
     models = {
-        "ears": transcription.create({"api_key": "xi-test", "language": "fr"}, "ears", bare),
+        "ears": transcription.create({"api_key": "xi-test"}, "ears", bare),
         "mouth": speech.create(SPEECH, "mouth", bare),
     }
 
