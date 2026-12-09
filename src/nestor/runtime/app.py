@@ -140,7 +140,10 @@ class Nestor:
         self.source = source  # the configuration file it was loaded from, when it was (the admin edits it)
         self.registry = registry = registry or Registry.installed()
         self.localizer = FluentLocalizer(catalogue_dirs(["nestor", *registry.packages()]), default=Locale("en"))
-        services = Services(data_dir=config.data_dir, localizer=self.localizer, locale=Locale(config.persona.locale))
+        self.ice = config.ice.servers()  # every live peer's, the admin's browser included
+        services = Services(
+            data_dir=config.data_dir, localizer=self.localizer, locale=Locale(config.persona.locale), ice=self.ice
+        )
         self.plugged: list[Plugged] = []  # every adapter built from the configuration, in build order
         environ = os.environ if environ is None else environ
         self.environ: Mapping[str, str] = environ

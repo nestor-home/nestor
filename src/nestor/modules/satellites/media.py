@@ -70,6 +70,7 @@ class Viewer:
 class Refusal(StrEnum):
     UNKNOWN = "unknown"  # no such device
     OFFLINE = "offline"  # its link is down, or it did not answer
+    UNREACHABLE = "unreachable"  # it answered, but its connection to the core did not come up: no path between them
     UNABLE = "unable"  # it was not allowed what this needs
     CAMERA_OFF = "camera_off"
     FORBIDDEN = "forbidden"  # not for this person
@@ -81,6 +82,14 @@ class MediaRefused(ContractError):
     def __init__(self, reason: Refusal, message: str, *, off: Off | None = None) -> None:
         super().__init__(message)
         self.reason, self.off = reason, off
+
+
+class MediaUnreachable(ProviderError):
+    """A device's connection to the core did not come up in time: they have no path to each other (no relay, or one
+    either cannot reach)."""
+
+    def __init__(self, device_id: str, waited_s: float) -> None:
+        super().__init__("satellites", f"{device_id} did not connect within {waited_s:g} s", transient=True)
 
 
 class MediaRelay(ABC):
@@ -96,7 +105,7 @@ class MediaRelay(ABC):
         self, session_id: str, device_id: str, *, video: bool, audio: bool, max_s: int, offer: Mapping[str, Any]
     ) -> Mapping[str, Any]:
         """Open the session on the device, answer the person's WebRTC `offer` (`{sdp, type}`) with what it relays;
-        `ProviderError` when the device does not take it."""
+        `MediaUnreachable` when the device's connection does not come up, `ProviderError` when it does not take it."""
 
     @abstractmethod
     async def stop(self, session_id: str) -> None:
@@ -108,7 +117,8 @@ class MediaRelay(ABC):
 
     @abstractmethod
     def on_ended(self, ended: Ended) -> None:
-        """`ended` hears of a session that ended on the device's side (it left, its connection failed)."""
+        """`ended` hears of a session that ended on its own: the device left, a connection failed or did not come
+        up in time."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +241,10 @@ class MediaSessions(Component):
             live.answer = await self._relay.start(
                 live.id, device_id, video=video, audio=live.audio, max_s=live.max_s, offer=offer
             )
+        except MediaUnreachable as error:
+            logger.warning("media session %s: %s", live.id, error)
+            await self.close_session(live.id, MediaEnd.UNREACHABLE)
+            raise MediaRefused(Refusal.UNREACHABLE, f"{device_id} cannot reach the core live") from None
         except ProviderError as error:
             logger.warning("media session %s on %s could not open: %s", live.id, device_id, error)
             await self.close_session(live.id, MediaEnd.FAILED)

@@ -276,6 +276,7 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
     )
     from nestor.modules.memory import MemoryCorrected
     from nestor.modules.satellites import (
+        AudioEnd,
         DeclaredCapability,
         Device,
         LinkEnd,
@@ -392,7 +393,7 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
             SatelliteSlept(source="voice", device_id="reachy-salon", room="salon", reason=Sleep.NO_SPEECH, turn=False),
             SatelliteWoke(source="voice", device_id="reachy-salon", room="salon", by=Wake.LISTEN),
             SatelliteSlept(source="voice", device_id="reachy-salon", room="salon", reason=Sleep.CANCELLED, turn=True),
-            SatelliteAudioDisconnected(source="voice", device_id="reachy-salon", room="salon"),
+            SatelliteAudioDisconnected(source="voice", device_id="reachy-salon", room="salon", reason=AudioEnd.CLOSED),
             SatelliteAnswersSet(source="admin", device_id="reachy-salon", awaits=False),
             PersonDetected(source="voice", device_id="reachy-salon", room="salon", count=2, confidence=0.87),
             PersonDetected(source="voice", device_id="reachy-salon", room="salon", count=1, confidence=0.5),

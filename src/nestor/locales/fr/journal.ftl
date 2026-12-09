@@ -254,6 +254,7 @@ journal-media-closed = { $device } : session terminée après { $seconds } s, { 
        *[other] la caméra a été coupée
     }
     [device_left] l'appareil est parti
+    [unreachable] aucun chemin direct jusqu'à Nestor (il faut un relais)
     [failed] elle n'a pas pu s'ouvrir
    *[closed] fermée
 }
@@ -266,7 +267,10 @@ journal-satellite-disconnected = Satellite { $device } déconnecté ({ $room }) 
    *[lost] la connexion a été perdue
 }
 journal-satellite-audio-connected = { $device } : audio connecté ({ $room })
-journal-satellite-audio-disconnected = { $device } : audio déconnecté ({ $room })
+journal-satellite-audio-disconnected = { $reason ->
+    [unreachable] { $device } : son audio ne trouve aucun chemin direct jusqu'à Nestor, il faut un relais ({ $room })
+   *[closed] { $device } : audio déconnecté ({ $room })
+}
 journal-satellite-woke = { $by ->
     [word] { $device } a entendu son mot de réveil ({ $room })
     [listen] { $device } écoute la réponse ({ $room })

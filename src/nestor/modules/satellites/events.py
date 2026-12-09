@@ -136,11 +136,19 @@ class SatelliteAudioConnected(Event, event_type="satellite.audio.connected"):
     room: str
 
 
+class AudioEnd(StrEnum):
+    """Why a device's audio went down."""
+
+    CLOSED = "closed"  # its connection ended: the device or its link left, a newer connection took over, the core stops
+    UNREACHABLE = "unreachable"  # its connection was not up in time: no path between the device and the core
+
+
 class SatelliteAudioDisconnected(Event, event_type="satellite.audio.disconnected"):
-    """A device's audio went down (its link, its connection, or a newer connection of the same device)."""
+    """A device's audio went down, or never came up (`unreachable`)."""
 
     device_id: str
     room: str
+    reason: AudioEnd
 
 
 class SatelliteWoke(Event, event_type="satellite.woke"):
@@ -239,7 +247,8 @@ class MediaEnd(StrEnum):
     ACCESS_CHANGED = "access_changed"  # the device no longer lets its person do it
     CAMERA_OFF = "camera_off"  # its camera stopped filming: switched off, quiet hours, someone home (`off`)
     DEVICE_LEFT = "device_left"  # the device's link or connection went down
-    FAILED = "failed"  # it could not be set up: the device did not answer, or the connection failed
+    UNREACHABLE = "unreachable"  # a connection was not up in time: no path between the device or browser and the core
+    FAILED = "failed"  # it could not be set up: the device did not answer, or refused the offer
 
 
 class MediaSessionOpened(Event, event_type="media.session.opened"):

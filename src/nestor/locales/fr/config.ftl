@@ -400,3 +400,16 @@ config-field-characters = Par million de caractères prononcés
 config-field-audio_minutes = Par minute entendue
 config-field-images = Par image
 config-field-requests = Par appel
+
+config-section-ice = Connexions en direct
+config-ice-stun = Serveur STUN
+config-ice-stun-help = Donne à chaque appareil et navigateur son adresse publique, sous la forme stun:hôte:3478. Ne suffit pas derrière Docker ou un NAT strict : ajoutez un relais.
+config-ice-turn = Adresses du relais (TURN)
+config-ice-turn-help = Un serveur TURN, par chaque adresse où il répond, sous la forme turn:hôte:3478?transport=udp. Il porte la voix, les caméras et les appels quand aucun chemin direct ne mène à Nestor.
+config-ice-secret = Secret partagé
+config-ice-secret-help = Le static-auth-secret du relais : Nestor en tire des identifiants de courte durée pour chaque appareil et navigateur.
+config-ice-username = Identifiant fixe
+config-ice-username-help = Seulement pour un relais sans secret partagé : tous les appareils et navigateurs reçoivent les mêmes identifiants.
+config-ice-credential = Mot de passe fixe
+config-ice-ttl_s = Durée des identifiants (secondes)
+config-ice-ttl_s-help = Les appareils en reçoivent de nouveaux à mi-parcours.

@@ -18,12 +18,13 @@ from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 
 from nestor.adapters.channels.satellites.gateway import AudioOffers
 from nestor.adapters.channels.satellites.link import RemoteBody, SatelliteLink
+from nestor.adapters.channels.satellites.rtc import established
 from nestor.adapters.channels.satellites.voice.session import SessionSettings, VoiceSession
 from nestor.adapters.channels.satellites.voice.speech import Speech
 from nestor.adapters.channels.satellites.voice.webrtc import PeerConnections
 from nestor.core import ContractError, ProviderError
 from nestor.modules.channels import Address, Assistant
-from nestor.modules.satellites import ACKNOWLEDGE, TEXT_DISPLAY
+from nestor.modules.satellites import ACKNOWLEDGE, DIRECT, TEXT_DISPLAY, IceServers, wire
 
 logger = logging.getLogger(__name__)
 
@@ -32,14 +33,21 @@ PROVIDER = "voice"
 
 class SatelliteVoice(AudioOffers):
     """`serve` lends it the assistant and the channel's links; then each answered offer runs a voice
-    session."""
+    session once its connection, gathering with `ice` (R2), is up (`ESTABLISH_S`)."""
 
-    def __init__(self, channel_id: str, *, speech: Speech, settings: SessionSettings) -> None:
+    def __init__(
+        self,
+        channel_id: str,
+        *,
+        speech: Speech,
+        settings: SessionSettings,
+        ice: IceServers = DIRECT,
+    ) -> None:
         self.speech = speech
         self._channel_id = channel_id
         self._settings = settings
         self._assistant: Assistant | None = None
-        self._peers = PeerConnections()
+        self._peers = PeerConnections(ice)
         self._links: Mapping[str, SatelliteLink] = {}  # device id → its link, while it is up
         self._owners: dict[str, str] = {}  # peer connection id → device id
         self._sessions: dict[str, VoiceSession] = {}  # device id → its current session
@@ -174,14 +182,21 @@ class SatelliteVoice(AudioOffers):
         return link
 
     async def _run(self, connection: SmallWebRTCConnection, link: SatelliteLink) -> None:
-        """One audio connection of a linked device; a new one replaces the previous (reconnection)."""
-        transport = SmallWebRTCTransport(connection, TransportParams(audio_in_enabled=True, audio_out_enabled=True))
-
-        async def disconnected(_transport: BaseTransport, _client: object) -> None:
-            await self.leave(transport)
-
-        transport.add_event_handler("on_client_disconnected", disconnected)
+        """One audio connection of a linked device, once it is up: it replaces the previous (reconnection). One that is
+        not up in time is journaled unreachable and dropped."""
         try:
+            if not await established(connection.pc):
+                if self._closed:  # closed under it as the core stops
+                    return
+                logger.warning("satellite %s: its audio was not up within %g s", link.satellite.id, wire.ESTABLISH_S)
+                await link.wake.unreachable()
+                return
+            transport = SmallWebRTCTransport(connection, TransportParams(audio_in_enabled=True, audio_out_enabled=True))
+
+            async def disconnected(_transport: BaseTransport, _client: object) -> None:
+                await self.leave(transport)
+
+            transport.add_event_handler("on_client_disconnected", disconnected)
             await self.converse(transport, link)
         finally:
             self._owners.pop(connection.pc_id, None)

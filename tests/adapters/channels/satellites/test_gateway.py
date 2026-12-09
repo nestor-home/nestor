@@ -17,6 +17,7 @@ import websockets
 from nestor.adapters.channels.satellites.channel import SatellitesChannel
 from nestor.adapters.channels.satellites.gateway import SatelliteGateway
 from nestor.adapters.channels.satellites.server import DeviceServer
+from nestor.adapters.channels.satellites.turn import TurnServer
 from nestor.adapters.channels.satellites.voice.audio import SatelliteVoice
 from nestor.adapters.channels.satellites.voice.session import SessionSettings
 from nestor.core import ContractError, PersonId, ProviderError
@@ -26,17 +27,23 @@ from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
     AUDIO_CAPTURE,
     AUDIO_PLAYBACK,
+    CORE_PEER,
+    DIRECT,
     TEXT_DISPLAY,
     TEXT_INPUT,
     TOOLS,
     AttemptLimiter,
+    AudioEnd,
     Device,
     DeviceTool,
+    IceServers,
     LinkEnd,
     Manifest,
     Pairing,
     PairingMethod,
     PersonDetected,
+    SatelliteAudioConnected,
+    SatelliteAudioDisconnected,
     SatelliteConnected,
     SatelliteDisconnected,
     SatelliteWakeWord,
@@ -87,17 +94,23 @@ async def _until(condition: Callable[[], bool], timeout_s: float = 10) -> None:
 
 @asynccontextmanager
 async def home(
-    *, voice: bool = True, assistant: Assistant | None = None, words: WakeWords | None = None
+    *,
+    voice: bool = True,
+    assistant: Assistant | None = None,
+    words: WakeWords | None = None,
+    ice: IceServers = DIRECT,
 ) -> AsyncGenerator[tuple[SatellitesChannel, Pairing, Journal, str]]:
-    """`words`: the household's wake word, on the journal it gives (by default Richie)."""
+    """`words`: the household's wake word, on the journal it gives (by default Richie); `ice`: the core's servers."""
     journal = words.journal if words else Journal(MemoryEventLog())
     pairing = Pairing(journal)
     words = words or WakeWords(journal, MemoryBlobStore(), default="Richie")
     port = _free_port()
     replay = ReplayTransport([])
     speech = FakeSpeech(lambda: ScriptedSTT(replay, []), lambda: ToneTTS(replay.clock, secs_per_char=0.02))
-    said = SatelliteVoice("satellites", speech=speech, settings=SessionSettings(stt_phrase="Je t'entends mal."))
-    channel = SatellitesChannel("satellites", host="127.0.0.1", port=port, voice=said if voice else None)
+    said = SatelliteVoice(
+        "satellites", speech=speech, settings=SessionSettings(stt_phrase="Je t'entends mal."), ice=ice
+    )
+    channel = SatellitesChannel("satellites", host="127.0.0.1", port=port, voice=said if voice else None, ice=ice)
     channel.host_satellites(pairing, journal, words)
     async with pairing, words, channel:
         serving = asyncio.create_task(channel.serve(assistant or FakeAssistant([])))
@@ -117,6 +130,20 @@ async def paired(pairing: Pairing, manifest: Manifest) -> str:
     token = pairing.poll(ticket.id).token
     assert token
     return token
+
+
+NOWHERE = "192.0.2.1"  # TEST-NET-1: no path leads there
+
+
+def stranded(sdp: str) -> str:
+    """An offer whose candidates nobody can reach: a peer on a network with no path to the core."""
+    lines = []
+    for line in sdp.splitlines():
+        if line.startswith("a=candidate:"):
+            fields = line.split()
+            line = " ".join([*fields[:4], NOWHERE, *fields[5:]])
+        lines.append(line)
+    return "\r\n".join(lines) + "\r\n"
 
 
 def link_url(url: str, device_id: str) -> str:
@@ -381,7 +408,10 @@ async def test_a_satellite_renegotiates_its_own_audio_only() -> None:
         running.cancel()
 
 
-async def _offer(client: httpx.AsyncClient, device_id: str, token: str | None, **body: Any) -> httpx.Response:
+async def _offer(
+    client: httpx.AsyncClient, device_id: str, token: str | None, *, reachable: bool = True, **body: Any
+) -> httpx.Response:
+    """A device's audio offer; `reachable`: from a network with a path to the core."""
     from aiortc import RTCConfiguration, RTCPeerConnection
     from aiortc.mediastreams import AudioStreamTrack
 
@@ -389,11 +419,36 @@ async def _offer(client: httpx.AsyncClient, device_id: str, token: str | None, *
     peer.addTrack(AudioStreamTrack())
     await peer.setLocalDescription(await peer.createOffer())
     headers = {"Authorization": f"Bearer {token}"} if token else {}
-    offer = {"sdp": peer.localDescription.sdp, "type": "offer", **body}
+    sdp = peer.localDescription.sdp
+    offer = {"sdp": sdp if reachable else stranded(sdp), "type": "offer", **body}
     try:
         return await client.post(f"/satellites/{device_id}/audio", json=offer, headers=headers)
     finally:
         await peer.close()
+
+
+async def test_audio_with_no_path_to_the_core_is_journaled_unreachable_after_the_core_gathered_with_its_servers() -> (
+    None
+):
+    """R2 and the deadline: the core's side gathers with its relay, and a connection never up is told apart."""
+    turn = TurnServer("shared")
+    await turn.start()
+    ice = IceServers(turn=(f"turn:127.0.0.1:{turn.port}?transport=udp",), secret="shared")
+    try:
+        async with home(ice=ice) as (_, pairing, journal, url), httpx.AsyncClient(base_url=url) as client:
+            token = await paired(pairing, SPEAKER)
+            async with websockets.connect(link_url(url, SPEAKER.device.id)) as link:
+                await link.send(hello(SPEAKER, token))
+                await received(link)
+                assert (await _offer(client, SPEAKER.device.id, token, reachable=False)).status_code == 200
+                assert [u for u in turn.allocated if u.endswith(f":{CORE_PEER}")], "R2"
+                async with asyncio.timeout(wire.ESTABLISH_S + 5):
+                    while not (gone := await journal.history(SatelliteAudioDisconnected)):
+                        await asyncio.sleep(0.1)
+            assert [g.reason for g in gone][:1] == [AudioEnd.UNREACHABLE]
+            assert not await journal.history(SatelliteAudioConnected), "never up"
+    finally:
+        turn.close()
 
 
 async def test_audio_is_refused_without_a_valid_token_or_a_link() -> None:

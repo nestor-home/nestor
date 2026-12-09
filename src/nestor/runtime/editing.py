@@ -36,6 +36,7 @@ from nestor.runtime.config import (
     AgentConfig,
     AlertsConfig,
     ConfigError,
+    IceConfig,
     InitiativeConfig,
     MemoryConfig,
     ModelPrices,
@@ -97,6 +98,7 @@ SECTIONS: Mapping[str, Any] = {
     "admin": AdminConfig,
     "updates": UpdatesConfig,
     "prices": PricesConfig,
+    "ice": IceConfig,
 }
 
 
@@ -264,6 +266,11 @@ class ConfigSchema:
         """Every secret the document sets, with the vault name a typed value is kept under; a map of
         secrets gives one per key (`tools.home.headers.X-Api-Key`)."""
         found: dict[Path_, str] = {}
+        for name, section in SECTIONS.items():
+            if isinstance(settings := document.get(name), dict):
+                for path, shape in secret_fields(section).items():
+                    if shape is SecretShape.VALUE and _get(settings, path) is not None:
+                        found[(name, *path)] = ".".join([name, *map(str, path)])
         for slot, index, entry in entries(document):
             try:
                 model = self.registry.get(slot.family, slot.plugin(entry)).settings

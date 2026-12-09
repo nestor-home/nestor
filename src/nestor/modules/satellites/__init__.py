@@ -3,6 +3,7 @@ receive intents. The wire protocol (`wire`) is transport-agnostic and published 
 
 from nestor.modules.satellites.codes import group, normalize_enrollment_code, pairing_uri, parse_pairing_uri
 from nestor.modules.satellites.events import (
+    AudioEnd,
     MediaEnd,
     MediaSessionClosed,
     MediaSessionOpened,
@@ -32,6 +33,7 @@ from nestor.modules.satellites.events import (
     WakeModelRemoved,
     WakeWordSet,
 )
+from nestor.modules.satellites.ice import CORE_PEER, DIRECT, IceRelay, IceServers
 from nestor.modules.satellites.look import LookTools
 from nestor.modules.satellites.media import (
     SNAPSHOT_DAYS,
@@ -39,6 +41,7 @@ from nestor.modules.satellites.media import (
     MediaRefused,
     MediaRelay,
     MediaSessions,
+    MediaUnreachable,
     Off,
     Offer,
     Refusal,
@@ -117,6 +120,8 @@ __all__ = [
     "AUDIO",
     "AUDIO_CAPTURE",
     "AUDIO_PLAYBACK",
+    "CORE_PEER",
+    "DIRECT",
     "IDENTIFY",
     "MEDIA_INDICATOR",
     "PERSON_DETECTION",
@@ -134,11 +139,14 @@ __all__ = [
     "Addition",
     "AdditionStatus",
     "AttemptLimiter",
+    "AudioEnd",
     "DeclaredCapability",
     "Device",
     "DeviceTool",
     "DeviceUnavailable",
     "EnrollmentRefused",
+    "IceRelay",
+    "IceServers",
     "LinkEnd",
     "LiveSession",
     "LookTools",
@@ -150,6 +158,7 @@ __all__ = [
     "MediaSessionClosed",
     "MediaSessionOpened",
     "MediaSessions",
+    "MediaUnreachable",
     "NotPending",
     "Off",
     "Offer",

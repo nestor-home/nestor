@@ -99,6 +99,7 @@ from nestor.modules.memory import (
 )
 from nestor.modules.memory.episodes import EpisodeSummarized
 from nestor.modules.satellites import (
+    AudioEnd,
     MediaEnd,
     MediaSessionClosed,
     MediaSessionOpened,
@@ -677,7 +678,7 @@ class EventDescriber:
                     off=e.off or "",
                 ),
                 room=e.room,
-                tone=Tone.WARNING if e.reason is MediaEnd.FAILED else Tone.NORMAL,
+                tone=Tone.WARNING if e.reason in (MediaEnd.FAILED, MediaEnd.UNREACHABLE) else Tone.NORMAL,
             ),
             SnapshotTaken: lambda e: self._line(
                 e,
@@ -718,7 +719,11 @@ class EventDescriber:
                 e, Message.of("journal-satellite-audio-connected", device=e.device_id, room=e.room)
             ),
             SatelliteAudioDisconnected: lambda e: self._line(
-                e, Message.of("journal-satellite-audio-disconnected", device=e.device_id, room=e.room)
+                e,
+                Message.of(
+                    "journal-satellite-audio-disconnected", device=e.device_id, room=e.room, reason=e.reason.value
+                ),
+                tone=Tone.WARNING if e.reason is AudioEnd.UNREACHABLE else Tone.NORMAL,
             ),
             SatelliteWoke: lambda e: self._line(
                 e,

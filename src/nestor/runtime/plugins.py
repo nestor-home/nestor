@@ -27,6 +27,7 @@ from pydantic_core import PydanticCustomError
 from nestor.core import Component, ContractError, Model, ModelType
 from nestor.core.i18n import Locale, Localizer
 from nestor.modules.connectors import Connector
+from nestor.modules.satellites import IceServers
 from nestor.modules.system.selfmap import Capability, Card
 from nestor.runtime.config import problems
 
@@ -77,6 +78,7 @@ class Services:
     data_dir: Path
     localizer: Localizer  # renders what adapters say to people (a channel's apology, a setup guide…)
     locale: Locale  # the household's language (the persona's locale)
+    ice: IceServers = field(default_factory=IceServers)  # how peers reach Nestor live: whatever opens WebRTC uses them
     # finds a model of `models` by key (see `model`); the runtime lends it once models are built
     models: Callable[[str, type[Model], tuple[str | int, ...]], Model] = field(default=_no_models)
 

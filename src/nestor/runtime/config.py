@@ -12,11 +12,21 @@ from collections.abc import Callable, Collection, Mapping
 from datetime import time
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import yaml
 from dotenv import dotenv_values
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, ValidationError, ValidationInfo, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeFloat,
+    SecretStr,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from nestor.core import ModelType, NestorError, PersonId, Unit
 from nestor.core.i18n import Locale
@@ -27,6 +37,8 @@ from nestor.modules.household import Account, Location, Person
 from nestor.modules.identity import VoiceSettings
 from nestor.modules.initiative import QuietHours
 from nestor.modules.memory.recall import RecallSettings, Strategy
+from nestor.modules.satellites import IceServers
+from nestor.modules.satellites.ice import TTL_S
 from nestor.modules.satellites.types import MAX_WAKE_WORD
 
 _MODEL_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -173,6 +185,44 @@ class UpdatesConfig(Section):
     check: bool = True
     feed: str = Field(default="https://github.com/nestor-home/nestor/releases/latest/download/releases.json",
                       json_schema_extra=ADVANCED)  # fmt: skip
+
+
+# What the WebRTC libraries the core and the satellites run all read (aiortc's grammar): a host name or an IPv4
+# address, a port, and for TURN its transport.
+STUN_URL = r"^stuns?:[^?:\s]+(:[0-9]{1,5})?$"
+TURN_URL = r"^turns?:[^?:\s]+(:[0-9]{1,5})?(\?transport=(udp|tcp))?$"
+
+
+class IceConfig(Section):
+    """How every peer reaches Nestor live (a satellite's voice, watching and calling through it, the admin's browser):
+    the STUN and TURN servers the core gives them and uses itself. Without, they must reach it directly, on the same
+    network: not from another network, nor to a core in a container's bridge network."""
+
+    stun: str | None = Field(default=None, pattern=STUN_URL)  # "stun:turn.example.org:3478"
+    # one TURN server, by every URL it answers at: "turn:turn.example.org:3478?transport=udp", "turns:…:5349"
+    turn: tuple[Annotated[str, Field(pattern=TURN_URL)], ...] = Field(default=(), max_length=7)
+    secret: SecretStr | None = None  # shared with the TURN server (coturn's `static-auth-secret`)
+    username: str | None = Field(default=None, json_schema_extra=ADVANCED)  # fixed credentials, without a secret
+    credential: SecretStr | None = Field(default=None, json_schema_extra=ADVANCED)
+    ttl_s: int = Field(default=TTL_S, ge=600, le=30 * 86_400, json_schema_extra=ADVANCED)
+
+    @model_validator(mode="after")
+    def _servers(self) -> "IceConfig":
+        try:
+            self.servers()
+        except NestorError as error:
+            raise ValueError(str(error)) from None
+        return self
+
+    def servers(self) -> IceServers:
+        return IceServers(
+            stun=self.stun,
+            turn=self.turn,
+            secret=self.secret.get_secret_value() if self.secret else None,
+            username=self.username,
+            credential=self.credential.get_secret_value() if self.credential else None,
+            ttl_s=self.ttl_s,
+        )
 
 
 class ComponentConfig(BaseModel):
@@ -366,6 +416,7 @@ class NestorConfig(Section):
     admin: AdminConfig | None = None
     updates: UpdatesConfig = UpdatesConfig()
     prices: PricesConfig = PricesConfig()
+    ice: IceConfig = IceConfig()  # the core's, whatever reaches it live: not a channel's
     # services accounts are plugged into from the admin; by default every installed one when the admin is on
     connectors: tuple[AdapterConfig, ...] | None = None
 
