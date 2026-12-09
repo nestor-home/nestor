@@ -451,7 +451,7 @@ async def test_audio_with_no_path_to_the_core_is_journaled_unreachable_after_the
 
 async def test_a_device_making_its_voice_again_is_heard_on_the_new_connection_and_journaled_as_it_happened() -> None:
     """R1: on fresh servers a resting device opens a new audio connection, then closes the one made with the old: the
-    new one takes over, and the journal tells just that, nothing unreachable."""
+    new one takes over, and its audio never went down: nothing is journaled of the swap, nothing unreachable."""
     from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
     from aiortc.mediastreams import AudioStreamTrack
 
@@ -482,16 +482,39 @@ async def test_a_device_making_its_voice_again_is_heard_on_the_new_connection_an
             old = await voice(client, token)
             await audio(journal, 1)
             new = await voice(client, token)
-            await audio(journal, 3)
+            await _until(lambda: new.connectionState == "connected")
+            await asyncio.sleep(0.5)  # the core's side takes it over once up
             await old.close()
             await asyncio.sleep(1.0)  # whatever the old connection's end would journal
-            assert await audio(journal, 3) == [
-                ("satellite.audio.connected", None),
-                ("satellite.audio.disconnected", AudioEnd.CLOSED),
-                ("satellite.audio.connected", None),
-            ]
+            assert await audio(journal, 1) == [("satellite.audio.connected", None)]
             assert channel.reachable(KITCHEN, Medium.SPOKEN), "heard on the new connection"
             await new.close()
+            assert (await audio(journal, 2))[1:] == [("satellite.audio.disconnected", AudioEnd.CLOSED)]
+
+
+async def test_a_device_offering_again_before_its_audio_is_up_is_heard_on_that_connection() -> None:
+    """An offer again on the device's connection (`pc_id`) renegotiates it, whatever else the body asks: the core
+    keeps watching the connection it answered, which comes up and carries the voice."""
+    from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+    from aiortc.mediastreams import AudioStreamTrack
+
+    async with home() as (channel, pairing, journal, url), httpx.AsyncClient(base_url=url) as client:
+        token = await paired(pairing, SPEAKER)
+        headers = {"Authorization": f"Bearer {token}"}
+        async with websockets.connect(link_url(url, SPEAKER.device.id)) as link:
+            await link.send(hello(SPEAKER, token))
+            await received(link)
+            peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+            peer.addTrack(AudioStreamTrack())
+            await peer.setLocalDescription(await peer.createOffer())
+            offer = {"sdp": peer.localDescription.sdp, "type": "offer"}
+            first = (await client.post(f"/satellites/{SPEAKER.device.id}/audio", json=offer, headers=headers)).json()
+            again = {**offer, "pc_id": first["pc_id"], "restart_pc": True}
+            answer = (await client.post(f"/satellites/{SPEAKER.device.id}/audio", json=again, headers=headers)).json()
+            await peer.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
+            await _until(lambda: channel.reachable(KITCHEN, Medium.SPOKEN), 10)
+            assert not await journal.history(SatelliteAudioDisconnected)
+            await peer.close()
 
 
 async def test_audio_is_refused_without_a_valid_token_or_a_link() -> None:

@@ -24,7 +24,7 @@ from nestor.adapters.channels.satellites.voice.speech import Speech
 from nestor.adapters.channels.satellites.voice.webrtc import PeerConnections
 from nestor.core import ContractError, ProviderError
 from nestor.modules.channels import Address, Assistant
-from nestor.modules.satellites import ACKNOWLEDGE, DIRECT, TEXT_DISPLAY, IceServers, wire
+from nestor.modules.satellites import ACKNOWLEDGE, DIRECT, TEXT_DISPLAY, IceServers, Sleep, wire
 
 logger = logging.getLogger(__name__)
 
@@ -132,9 +132,13 @@ class SatelliteVoice(AudioOffers):
         if self._closed:
             return
         device = link.satellite
+        handed = False  # a newer connection of the same link takes over (R1): its audio never went down
         if previous := self._sessions.pop(device.id, None):  # its own end leaves the device to this one
             await previous.stop()
-            await previous.wake.audio(False)  # its earlier connection is gone: the device sleeps (W4)
+            if handed := previous.wake is link.wake:
+                await link.wake.sleep(Sleep.LOST)  # what the earlier connection heard is not this one's
+            else:
+                await previous.wake.audio(False)  # its earlier connection is gone: the device sleeps (W4)
         body = RemoteBody(link)
         shown = link.show if TEXT_DISPLAY in link.allowed else None
         acknowledge = link.acknowledge if ACKNOWLEDGE in link.allowed else None
@@ -151,7 +155,8 @@ class SatelliteVoice(AudioOffers):
         )
         self._sessions[device.id] = session
         self._by_transport[transport] = session
-        await link.wake.audio(True)
+        if not handed:
+            await link.wake.audio(True)
         try:
             await session.run()
         finally:

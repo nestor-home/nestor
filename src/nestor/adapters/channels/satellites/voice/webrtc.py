@@ -27,9 +27,8 @@ class PeerConnections:
     async def answer(self, body: dict[str, Any], connected: Connected, ice: IceServers) -> dict[str, Any]:
         """Answer an SDP offer (`{sdp, type, pc_id}`), a new connection gathering with `ice`; `connected` receives
         each new connection."""
-        request = SmallWebRTCRequest(
-            sdp=body["sdp"], type=body["type"], pc_id=body.get("pc_id"), restart_pc=body.get("restart_pc")
-        )
+        # never `restart_pc`: Pipecat would swap in a new peer connection unseen by whoever watches the one it answered
+        request = SmallWebRTCRequest(sdp=body["sdp"], type=body["type"], pc_id=body.get("pc_id"))
         # read as the handler builds a new connection, before it awaits anything: fresh credentials for each
         self._handler.update_ice_servers(ice_servers(ice.servers(CORE_PEER)))
         # The handler raises rather than return no answer (Pipecat 1.14), despite its annotation.
