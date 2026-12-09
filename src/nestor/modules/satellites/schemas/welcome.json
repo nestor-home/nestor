@@ -129,6 +129,7 @@
             "if": {
               "properties": {
                 "urls": {
+                  "type": "array",
                   "contains": {
                     "pattern": "^turns?:"
                   }
