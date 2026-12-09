@@ -10,8 +10,8 @@ from zoneinfo import ZoneInfo
 
 from nestor.core import shorten
 from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolReturned
-from nestor.modules.conversation.events import AnswerCut, AssistantTurn, NotificationTurn, UserTurn
-from nestor.modules.conversation.history import heard, in_conversation
+from nestor.modules.conversation.events import AnswerCut, AnswerWithheld, AssistantTurn, NotificationTurn, UserTurn
+from nestor.modules.conversation.history import addressed, heard, in_conversation
 from nestor.modules.household import Household
 from nestor.modules.journal import Journal
 
@@ -23,11 +23,21 @@ async def transcript(
     journal: Journal, household: Household, *, conversation: str, since: datetime, assistant: str, timezone: str
 ) -> list[str]:
     """One line per message and per tool call, in the order they happened; an answer cut short keeps only what was
-    heard of it."""
+    heard of it, and talk the assistant kept silent on (not said to it) is left out."""
     events = await journal.history(
-        UserTurn, NotificationTurn, AssistantTurn, AnswerCut, ToolCalled, ToolCompleted, ToolReturned, since=since
+        UserTurn,
+        NotificationTurn,
+        AssistantTurn,
+        AnswerCut,
+        AnswerWithheld,
+        ToolCalled,
+        ToolCompleted,
+        ToolReturned,
+        since=since,
     )
-    ours = sorted(in_conversation(events, conversation), key=lambda e: e.at)  # as it happened, whenever written
+    ours = sorted(
+        addressed(in_conversation(events, conversation)), key=lambda e: e.at
+    )  # as it happened, whenever written
     cut = heard(ours)
     called = {e.call_id: e for e in ours if isinstance(e, ToolCalled)}
     zone = ZoneInfo(timezone)

@@ -597,7 +597,7 @@ class FakeCore:
                     if seen is None and not await _within(confirmations.after(asked), confirm_s):
                         seen = Message.of("conformance-no-confirmation")
                     findings.add(Message.of("conformance-sends-audio"), *_held(seen))
-                    link.send(wire.encode(wire.SleepIntent(reason=SleepReason.ANSWERED)))
+                    link.send(wire.encode(wire.SleepIntent(reason=SleepReason.ENDED)))
                     await asyncio.sleep(SLEEP_GRACE_S)
                     findings.add(Message.of("conformance-silent-after-sleep"), *_held(await microphone.silence()))
                 findings.add(Message.of("conformance-receives-audio"), await reception,

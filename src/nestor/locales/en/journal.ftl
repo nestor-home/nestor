@@ -14,6 +14,7 @@ journal-user-said = { $known ->
 journal-notification-turn = For { $assistant }: { journal-subject }
 journal-assistant-answered = { $assistant } answered
 journal-assistant-interrupted = { $assistant } answered (interrupted)
+journal-answer-withheld = { $assistant } kept silent: it was not spoken to
 journal-fallback = Fallback answer: { $reason ->
     [model_unavailable] model unavailable
     [model_slow] model too slow
@@ -258,7 +259,7 @@ journal-satellite-woke = { $by ->
 }
 journal-detail-wake-word = “{ $word }”, confidence { NUMBER($score, style: "percent") }
 journal-satellite-slept = { $device } stopped listening ({ $room }): { $reason ->
-    [answered] answered
+    [ended] the conversation was closed
     [no_speech] { $turn ->
         [yes] nothing more was said
        *[no] nobody spoke

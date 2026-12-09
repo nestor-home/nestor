@@ -1,6 +1,7 @@
 """`nestor bench` from the command line: list, run (live and replayed), compare, report, in the person's
 language, with the alert-triage suite and its deterministic fake model (no network)."""
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -142,3 +143,11 @@ async def test_a_run_where_nothing_went_wrong_reports_no_case_to_read(
     assert bench("report", str(here / "quiz" / "results.json")) == 0
     assert "Missed" not in capsys.readouterr().out
     assert "Nothing to read" in (here / "quiz" / "report.html").read_text()
+
+
+def test_the_suites_are_listed_without_the_voice_extra() -> None:
+    blocked = 'import sys; sys.modules.update(dict.fromkeys(["pipecat", "aiortc", "numpy"], None))\n'
+    script = blocked + "from nestor.cli import main\nsys.exit(main(['bench', 'list']))\n"
+    listed = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
+    assert listed.returncode == 0, listed.stderr
+    assert "turns:" in listed.stdout, "a suite that needs the extra is listed: it says so when it runs"

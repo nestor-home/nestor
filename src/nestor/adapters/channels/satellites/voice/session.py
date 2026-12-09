@@ -10,19 +10,19 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from pipecat.frames.frames import OutputAudioRawFrame
-from pipecat.observers.user_bot_latency_observer import LatencyBreakdown, UserBotLatencyObserver
+from pipecat.observers.user_bot_latency_observer import LatencyBreakdown, MeasuredFrom, UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.transports.base_transport import BaseTransport
 from pipecat.workers.runner import WorkerRunner
 
-from nestor.adapters.channels.satellites.settings import LISTEN_S
+from nestor.adapters.channels.satellites.settings import IDLE_S, LISTEN_S, TurnSettings
 from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, PlayedText
 from nestor.adapters.channels.satellites.voice.embodiment import Embodiment
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
 from nestor.adapters.channels.satellites.voice.resilience import Injector, Outage, SpeechFallbacks
 from nestor.adapters.channels.satellites.voice.speech import Speech
-from nestor.adapters.channels.satellites.voice.turns import TurnSettings, user_turns
+from nestor.adapters.channels.satellites.voice.turns import user_turns
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.adapters.models.pipecat import SAMPLE_RATE
@@ -42,6 +42,7 @@ class SessionSettings:
     clips: Mapping[Outage, OutputAudioRawFrame] = field(default_factory=dict)
     quiet_s: float = 0.5  # silence required before an unprompted message is spoken
     listen_s: float = LISTEN_S  # how long the microphone stays open for speech after a wake or a question
+    idle_s: float = IDLE_S  # how long a conversation stays open after an answer with nothing said to the assistant
 
 
 class VoiceSession:
@@ -62,7 +63,7 @@ class VoiceSession:
         """`wake` is the device's wake state; `body` is animated in sync with the played audio; `shown` receives what
         is said, to show it."""
         self.address, self.wake = address, wake
-        gate = WakeGate(wake, listen_s=settings.listen_s)
+        self._gate = gate = WakeGate(wake, listen_s=settings.listen_s, idle_s=settings.idle_s)
         played = PlayedText(gate.played)
         listener = VoiceListener(assistant, address) if assistant.voice_wait_s else None
         self._bridge = AssistantBridge(
@@ -117,5 +118,12 @@ class VoiceSession:
         """Speak an unprompted message once nobody is speaking; `listen`: the room may be heard for the answer."""
         await self._bridge.announce(text, listen=listen)
 
+    async def end(self) -> None:
+        """The conversation is closed: the device sleeps once the reply on its way is played."""
+        if self.wake.awake:
+            await self._gate.end()
+
     async def _log_latency(self, _observer: UserBotLatencyObserver, breakdown: LatencyBreakdown) -> None:
+        if breakdown.measured_from is not MeasuredFrom.USER_SILENCE:
+            return  # an announcement, timed from when the device connected: no one waited for it
         logger.info("voice: turn latency in %s\n%s", self.address, "\n".join(breakdown.turn_contribution_lines()))

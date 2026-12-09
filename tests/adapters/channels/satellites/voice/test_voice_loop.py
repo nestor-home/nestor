@@ -17,11 +17,13 @@ import pytest
 
 from nestor.adapters.channels.satellites.link import SatelliteLink
 from nestor.adapters.channels.satellites.voice.audio import SatelliteVoice
+from nestor.adapters.channels.satellites.voice.closing import ConversationClosing
 from nestor.adapters.channels.satellites.voice.resilience import load_clips
 from nestor.adapters.channels.satellites.voice.session import SessionSettings
 from nestor.core import ContractError, PersonId, ProviderError
 from nestor.modules.behavior import Behavior
 from nestor.modules.channels import Address
+from nestor.modules.cognition.tools import ToolContext
 from nestor.modules.identity import Heard
 from nestor.modules.satellites import (
     AUDIO_CAPTURE,
@@ -73,9 +75,17 @@ class Room:
 
 
 def voice_of(
-    stt: ScriptedSTT, tts: ToneTTS, *, quiet_s: float = 0.5, listen_s: float = 5.0, clips: Path | None = None
+    stt: ScriptedSTT,
+    tts: ToneTTS,
+    *,
+    quiet_s: float = 0.5,
+    listen_s: float = 5.0,
+    idle_s: float = 10.0,
+    clips: Path | None = None,
 ) -> SatelliteVoice:
-    settings = SessionSettings(stt_phrase=STT_PHRASE, quiet_s=quiet_s, listen_s=listen_s, clips=load_clips(clips))
+    settings = SessionSettings(
+        stt_phrase=STT_PHRASE, quiet_s=quiet_s, listen_s=listen_s, idle_s=idle_s, clips=load_clips(clips)
+    )
     return SatelliteVoice("satellites", speech=FakeSpeech(stt, tts), settings=settings)
 
 
@@ -87,10 +97,11 @@ async def serving(
     *,
     quiet_s: float = 0.5,
     listen_s: float = 5.0,
+    idle_s: float = 10.0,
     clips: Path | None = None,
     send_timeout_s: float = 30.0,
 ) -> AsyncGenerator[Room]:
-    voice = voice_of(stt, tts, quiet_s=quiet_s, listen_s=listen_s, clips=clips)
+    voice = voice_of(stt, tts, quiet_s=quiet_s, listen_s=listen_s, idle_s=idle_s, clips=clips)
     voice.serve(assistant, {})
     room = Room(voice, send_timeout_s)
     try:
@@ -242,7 +253,7 @@ async def test_an_unprompted_message_waits_until_the_user_has_been_answered() ->
     assistant = FakeAssistant(["C'est noté."])
     tts = ToneTTS(transport.clock)
     stt = ScriptedSTT(transport, ["Tu peux me rappeler d'acheter du pain ce soir ?"])
-    async with serving(assistant, stt, tts) as channel:
+    async with serving(assistant, stt, tts, idle_s=1.0) as channel:
         announcement = asyncio.create_task(send_at(channel, transport, 1.0, "Ta lessive est terminée."))
         await converse(channel, transport, woken_at=0.3)
         await announcement
@@ -499,29 +510,135 @@ async def test_the_wake_word_said_over_the_assistant_cuts_it_off() -> None:
 
 
 @needs_say
-@pytest.mark.parametrize(
-    ("answer", "slept"),
-    [("Il est midi.", Sleep.ANSWERED), ("Il est midi. Tu veux un rappel ?", Sleep.NO_SPEECH)],
-    ids=["asks nothing", "asks a question"],
-)
-async def test_an_answer_ends_the_listening_unless_it_asks_a_question(answer: str, slept: Sleep) -> None:
-    """C8: played to its end, an answer that asks nothing puts the device to sleep; a question keeps it listening, for
-    `listen_s`."""
+@pytest.mark.parametrize("answer", ["Il est midi.", "Il est midi. Tu veux un rappel ?"])
+async def test_an_answer_keeps_the_conversation_open_until_nothing_more_is_said(answer: str) -> None:
+    """C8: whether it asks something or not, an answer played to its end leaves the device listening for `idle_s`;
+    with nothing said to the assistant meanwhile, it sleeps (`no_speech`), after a turn."""
     question = say(0.5, "Quelle heure est-il ?")
     transport = ReplayTransport([question], tail_s=5)
     async with serving(
         FakeAssistant([answer]), ScriptedSTT(transport, ["Quelle heure est-il ?"]), ToneTTS(transport.clock),
-        listen_s=1.5,
+        listen_s=1.0, idle_s=1.5,
     ) as room:  # fmt: skip
         link = await converse(room, transport, woken_at=0.3)
 
     [asleep] = await link.journal.history(SatelliteSlept)
-    assert (asleep.reason, asleep.turn) == (slept, True)
+    assert (asleep.reason, asleep.turn) == (Sleep.NO_SPEECH, True)
     [(told, _)] = [(t, m) for t, m in link.timed if isinstance(m, wire.SleepIntent)]
     played = transport.playback.sound_stops_after(question.end_s + 0.2, min_gap_s=0.3)
-    assert played is not None and told >= played - 0.1, "put to sleep before its answer was heard"
-    if slept is Sleep.NO_SPEECH:
-        assert told - played >= 1.4, "the question did not keep it listening"
+    assert played is not None and 1.4 <= told - played < 2.2, f"slept {told - (played or 0):.2f} s after its answer"
+
+
+@needs_say
+async def test_closing_the_conversation_puts_the_device_to_sleep_once_the_goodbye_is_played() -> None:
+    """The person says they are done; the model closes the conversation while it answers: the goodbye is heard whole,
+    then the device sleeps (`ended`)."""
+    thanks = say(0.5, "Merci, ce sera tout.")
+    transport = ReplayTransport([thanks], tail_s=4)
+    assistant = FakeAssistant(["Avec plaisir, bonne soirée."], ttft_s=0.4)
+    async with serving(assistant, ScriptedSTT(transport, ["Merci, ce sera tout."]), ToneTTS(transport.clock),
+                       idle_s=30) as room:  # fmt: skip
+
+        async def close() -> None:  # the model calls `end_conversation` while it answers
+            closing = ConversationClosing(room.voice)
+            assert not closing.tools_for(ToolContext(address=ROOM)), "offered with no conversation open"
+            while not assistant.messages:
+                await asyncio.sleep(0.02)
+            assert not closing.tools_for(ToolContext(address=Address("satellites", "cuisine")))
+            [end] = closing.tools_for(ToolContext(address=ROOM))
+            await end.run({}, ToolContext(address=ROOM))
+
+        closing = asyncio.create_task(close())
+        link = await converse(room, transport, woken_at=0.3)
+        await closing
+
+    [(told, sleep)] = [(t, m) for t, m in link.timed if isinstance(m, wire.SleepIntent)]
+    played = transport.playback.sound_stops_after(thanks.end_s + 0.2, min_gap_s=0.3)
+    assert sleep == wire.SleepIntent(reason=SleepReason.ENDED)
+    assert played is not None and played - 0.1 <= told < played + 0.5, "not right after the goodbye"
+    [asleep] = await link.journal.history(SatelliteSlept)
+    assert (asleep.reason, asleep.turn) == (Sleep.ENDED, True)
+
+
+@needs_say
+async def test_speaking_again_after_the_conversation_was_closed_keeps_it_open() -> None:
+    """The model closed the conversation, but the person cuts its goodbye with something more: the answer to that is
+    not a goodbye, the device stays awake for it and sleeps only once nothing more is said (`no_speech`)."""
+    thanks = say(0.5, "Merci, ce sera tout.")
+    more = say(thanks.end_s + 3.0, "Attends, encore une question ?")
+    transport = ReplayTransport([thanks, more], tail_s=5)
+    assistant = FakeAssistant([LONG_REPLY, "Oui ?"])
+    stt = ScriptedSTT(transport, ["Merci, ce sera tout.", "Attends, encore une question ?"])
+    async with serving(assistant, stt, ToneTTS(transport.clock), idle_s=1.5) as room:
+
+        async def close() -> None:  # the model calls `end_conversation` while it answers the thanks
+            while not assistant.messages:
+                await asyncio.sleep(0.02)
+            await room.voice.end(ROOM)
+
+        closing = asyncio.create_task(close())
+        link = await converse(room, transport, woken_at=0.3)
+        await closing
+
+    assert [m for m in link.sent if isinstance(m, wire.SleepIntent)] == [wire.SleepIntent(reason=SleepReason.NO_SPEECH)]
+
+
+@needs_say
+async def test_talk_not_said_to_the_assistant_does_not_keep_the_conversation_open() -> None:
+    """The first words after the wake are said to the assistant; people talking to each other once it answered: it
+    keeps silent, and the conversation still ends `idle_s` after its answer, not after their talk."""
+    question = say(0.5, "Quelle heure est-il ?")
+    aside = say(question.end_s + 2.2, "Tu as vu ce qu'il a dit ?")
+    transport = ReplayTransport([question, aside], tail_s=5)
+    stt = ScriptedSTT(transport, ["Quelle heure est-il ?", "Tu as vu ce qu'il a dit ?"])
+    assistant = FakeAssistant(["Il est midi.", ""])
+    async with serving(assistant, stt, ToneTTS(transport.clock), idle_s=3.0) as room:
+        link = await converse(room, transport, woken_at=0.3)
+
+    assert [m.aside for m in assistant.messages] == [False, True], "only what follows the answer may be aside"
+
+    [(told, _)] = [(t, m) for t, m in link.timed if isinstance(m, wire.SleepIntent)]
+    played = transport.playback.sound_stops_after(question.end_s + 0.2, min_gap_s=0.3)
+    assert played is not None and 2.9 <= told - played < 3.7, f"slept {told - (played or 0):.2f} s after its answer"
+
+
+@pytest.mark.parametrize(
+    ("until_s", "slept_s"), [(1.5, (1.5, 1.85)), (None, (1.9, 2.6))], ids=["a person", "a television"]
+)
+async def test_the_device_hearing_someone_keeps_the_wake_open_for_a_while(
+    until_s: float | None, slept_s: tuple[float, float]
+) -> None:
+    """C8: the window after a wake does not close while the device says someone speaks near it (its audio may reach
+    the core later), for at most one more `listen_s`: a television talking on does not keep it awake."""
+    transport = ReplayTransport([], tail_s=3)
+    link = FakeLink(clock=transport.clock)
+
+    async def talk() -> None:
+        await transport.clock.sleep_until(0.4)
+        link.wake.talking = True  # as the link sets it from `observation.speech.activity`
+        if until_s is not None:
+            await transport.clock.sleep_until(until_s)
+            link.wake.talking = False
+
+    talking = asyncio.create_task(talk())
+    async with serving(FakeAssistant([]), ScriptedSTT(transport, []), ToneTTS(transport.clock), listen_s=1.0) as room:
+        await converse(room, transport, link, woken_at=0.2)
+    await talking
+
+    [(told, sleep)] = [(t, m) for t, m in link.timed if isinstance(m, wire.SleepIntent)]
+    assert sleep == wire.SleepIntent(reason=SleepReason.NO_SPEECH)
+    assert slept_s[0] <= told < slept_s[1], f"slept at {told:.2f} s"
+
+
+async def test_a_wake_whose_audio_never_reaches_the_core_goes_back_to_sleep() -> None:
+    """C8: the window waits for the device's first audio after its wake, not for ever."""
+    transport = ReplayTransport([], tail_s=4, audio_until_s=0.0)  # none of its audio ever arrives
+    async with serving(FakeAssistant([]), ScriptedSTT(transport, []), ToneTTS(transport.clock), listen_s=0.5) as room:
+        link = await converse(room, transport, woken_at=0.2)
+
+    [(told, sleep)] = [(t, m) for t, m in link.timed if isinstance(m, wire.SleepIntent)]
+    assert sleep == wire.SleepIntent(reason=SleepReason.NO_SPEECH)
+    assert 2.4 <= told < 3.3, f"slept at {told:.2f} s"  # listen_s and REACH_S after the wake (0.2 s)
 
 
 @needs_say

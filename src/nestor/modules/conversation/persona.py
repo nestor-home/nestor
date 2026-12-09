@@ -32,6 +32,10 @@ you write in."""
 MUST_TELL = f"""What opens this turn must reach them, whatever they asked to hear about: tell them, in a message of \
 yours. {SILENT} is not an answer here."""
 
+OVERHEARD = f"""This satellite keeps listening after your answer, so you may hear people in the room talking to each \
+other. When what you hear is not said to you, answer {SILENT} followed by the reason in a few words, and nothing else: \
+nothing is said. Write {SILENT} exactly so, in English."""
+
 FILES_GO = """These files go with your answer, sent with it: {names}. Mention them as attached, never as something \
 to fetch elsewhere."""
 

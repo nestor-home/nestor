@@ -541,14 +541,14 @@ class WakeWordReport:
 class SleepReason(StrEnum):
     """Why the core puts a device back to sleep (`intent.sleep`)."""
 
-    ANSWERED = "answered"  # its answer was played to the end and asks nothing
-    NO_SPEECH = "no_speech"  # nobody spoke in time after it woke, or after its question
+    ENDED = "ended"  # the person closed the conversation, or the assistant did
+    NO_SPEECH = "no_speech"  # nothing was said to the assistant within the listening window
 
 
 class Sleep(StrEnum):
     """Why a device's microphone closed to the conversation, as the journal tells it."""
 
-    ANSWERED = "answered"
+    ENDED = "ended"
     NO_SPEECH = "no_speech"
     CANCELLED = "cancelled"  # the person cut it on the device (`observation.wake.cancelled`)
     LOST = "lost"  # its link or its audio went down

@@ -45,6 +45,11 @@ class ContextProvider(ABC):
     @abstractmethod
     async def context(self, turn: TurnContext) -> Sections: ...
 
+    async def anticipate(self, said: str) -> None:
+        """A turn will look things up with `said` (`TurnContext.said`) before anyone knows who speaks: start what
+        takes long, so that `context` finds it ready. Nothing by default."""
+        return
+
 
 class MentionSource(ABC):
     """A module whose things a message can name with `@` (its people, rooms, executors, accounts), and what naming

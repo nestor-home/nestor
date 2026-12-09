@@ -15,9 +15,9 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from nestor.core import Component, ContractError, PersonId, ProviderError, utc_now
-from nestor.modules.channels import Address, Medium
+from nestor.modules.channels import Address, Exchange, Medium
 from nestor.modules.cognition.model import LanguageModel, Message, ModelRequest, Role, json_answer
-from nestor.modules.conversation.events import AssistantTurn, NotificationTurn, UserTurn
+from nestor.modules.conversation.events import AnswerWithheld, AssistantTurn, NotificationTurn, UserTurn
 from nestor.modules.household import Household
 from nestor.modules.journal import Journal
 from nestor.modules.memory.episodes.events import EpisodeSummarized
@@ -60,9 +60,20 @@ class _Open:
     started_at: datetime
     last_at: datetime
     medium: Medium = Medium.WRITTEN
-    participants: set[PersonId] = field(default_factory=set)
-    spoken: bool = False  # someone of the household said something in it, not only Nestor
+    involved: set[tuple[Exchange, PersonId]] = field(default_factory=set)  # who spoke, or was told, in which turn
+    said: set[Exchange] = field(default_factory=set)  # the turns a person opened
+    aside: set[Exchange] = field(default_factory=set)  # the turns kept silent on: not said to the assistant
     failures: int = 0
+
+    @property
+    def participants(self) -> set[PersonId]:
+        """Who spoke to the assistant, or whom it told something: not whoever was only overheard."""
+        return {person for turn, person in self.involved if turn not in self.aside}
+
+    @property
+    def spoken(self) -> bool:
+        """Someone said something to the assistant in it, not only Nestor telling."""
+        return any(turn not in self.aside for turn in self.said)
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,11 +176,14 @@ class Consolidator(Component):
         """Each turn is stamped when it is made, and may be published after a later one: the next read starts
         back from `SLACK` before this one."""
         reading = self._clock()
-        for event in await self.journal.history(UserTurn, NotificationTurn, AssistantTurn, since=self._read_since):
+        events = await self.journal.history(
+            UserTurn, NotificationTurn, AssistantTurn, AnswerWithheld, since=self._read_since
+        )
+        for event in events:
             self._follow(event)
         self._read_since = reading - SLACK
 
-    def _follow(self, event: UserTurn | NotificationTurn | AssistantTurn) -> None:
+    def _follow(self, event: UserTurn | NotificationTurn | AssistantTurn | AnswerWithheld) -> None:
         if event.exchange is None or event.exchange.conversation_id in self._done:
             return  # a message outside any turn, or a conversation already kept
         seen = self._open.get(event.exchange.conversation_id)
@@ -178,9 +192,12 @@ class Consolidator(Component):
         seen.started_at = min(seen.started_at, event.at)  # a turn published after a later one
         seen.last_at = max(seen.last_at, event.at)
         if isinstance(event, UserTurn):
-            seen.medium, seen.spoken = event.medium, True
+            seen.medium = event.medium
+            seen.said.add(event.exchange)
+        elif isinstance(event, AnswerWithheld):
+            seen.aside.add(event.exchange)
         if isinstance(event, UserTurn | NotificationTurn) and event.person is not None:
-            seen.participants.add(event.person)  # who spoke, or whom Nestor told something
+            seen.involved.add((event.exchange, event.person))
 
     async def _consolidate(self, conversation: str, known: str) -> int:
         seen = self._open[conversation]

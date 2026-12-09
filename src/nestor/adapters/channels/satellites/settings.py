@@ -1,6 +1,7 @@
 """Configuration of the satellites channel, and how it is built. Discovering it imports no Pipecat: only building a
 channel with a `voice` section does, and without the `voice` extra that fails with the requirement to install."""
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,8 +14,20 @@ from nestor.runtime.config import SPEECH_MODEL, TRANSCRIPTION_MODEL
 from nestor.runtime.plugins import ChannelSettings, Services
 
 VOICE_REQUIREMENT = "nestor-home[voice]"
-LISTEN_S = 5.0  # not measured yet: the wake bench will set it
+LISTEN_S = 5.0  # counted from the device's first audio after its wake
+IDLE_S = 10.0  # not measured: what Assist and the usual assistants keep a follow-up open for, a little longer
 PORT = 8471  # the admin's default plus one; clear of Gradio (7860), llama.cpp (8080) and other usual ports
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TurnSettings:
+    """When a spoken turn ends (`voice/turns.py`); the defaults are the ones the `turns` bench measured."""
+
+    vad_start_s: float = 0.15
+    vad_stop_s: float = 0.3  # silence before Smart Turn is asked whether the sentence is complete
+    incomplete_stop_s: float = 1.5  # silence after which a turn Smart Turn judges incomplete is given anyway
+    stop_timeout_s: float = 5.0  # a turn that no strategy ends is ended after this silence
+    long_speech_s: float = 1.2  # speech this long over the assistant cuts it off, even mistranscribed
 
 
 class VoiceSettings(BaseModel):
@@ -31,6 +44,9 @@ class VoiceSettings(BaseModel):
     # How long a device's microphone stays open for speech after it wakes or after a question, before it sleeps
     # again (`intent.sleep {no_speech}`); not measured yet.
     listen_s: float = Field(default=LISTEN_S, gt=0)
+    # How long a conversation stays open after the assistant's answer with nothing said to it, before the device
+    # sleeps again (`intent.sleep {no_speech}`).
+    idle_s: float = Field(default=IDLE_S, gt=0)
 
 
 class SatellitesSettings(ChannelSettings):
@@ -69,6 +85,7 @@ def build(settings: SatellitesSettings, name: str, services: Services) -> Compon
                 else services.localizer.format(Message.of("voice-stt-down"), services.locale),
                 quiet_s=said.quiet_s,
                 listen_s=said.listen_s,
+                idle_s=said.idle_s,
                 clips=load_clips(said.fallback_clips),
             ),
         )

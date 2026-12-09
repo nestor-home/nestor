@@ -70,9 +70,11 @@ class ScenarioClock:
 
 
 class _ReplayInput(BaseInputTransport):
-    def __init__(self, params: TransportParams, script: list[Utterance], clock: ScenarioClock) -> None:
+    def __init__(
+        self, params: TransportParams, script: list[Utterance], clock: ScenarioClock, until_s: float | None
+    ) -> None:
         super().__init__(params)
-        self._script = script
+        self._script, self._until_s = script, until_s
         self._clock = clock
         self._task: asyncio.Task[None] | None = None
 
@@ -94,6 +96,8 @@ class _ReplayInput(BaseInputTransport):
         for i in range(0, len(timeline), step):
             await self._clock.sleep_until(i / rate)
             chunk = timeline[i : i + step]
+            if self._until_s is not None and i / rate >= self._until_s:
+                continue  # the device's audio no longer reaches the core
             await self.push_audio_frame(InputAudioRawFrame(audio=chunk.tobytes(), sample_rate=rate, num_channels=1))
         self._clock.input_done.set()
 
@@ -118,7 +122,10 @@ class _CaptureOutput(BaseOutputTransport):
 
 
 class ReplayTransport(BaseTransport):
-    def __init__(self, script: list[Utterance], *, tail_s: float = 6.0, in_rate: int = 16000) -> None:
+    def __init__(
+        self, script: list[Utterance], *, tail_s: float = 6.0, in_rate: int = 16000, audio_until_s: float | None = None
+    ) -> None:
+        """`audio_until_s`: when the device's audio stops reaching the core, the scenario's clock running on."""
         super().__init__()
         self.clock = ScenarioClock()
         self.playback = Playback()
@@ -129,7 +136,7 @@ class ReplayTransport(BaseTransport):
         params = TransportParams(
             audio_in_enabled=True, audio_out_enabled=True, audio_in_sample_rate=in_rate, audio_out_sample_rate=24000
         )
-        self._input = _ReplayInput(params, timeline, self.clock)
+        self._input = _ReplayInput(params, timeline, self.clock, audio_until_s)
         self._output = _CaptureOutput(params, self.clock, self.playback)
 
     def input(self) -> FrameProcessor:

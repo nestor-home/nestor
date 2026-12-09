@@ -17,7 +17,7 @@ from nestor.modules.household import Household
 from nestor.modules.journal import Journal
 from nestor.modules.memory.episodes import Episode, Episodes
 from nestor.modules.memory.episodes.transcript import transcript
-from nestor.modules.memory.recall import RecallSettings, for_turn
+from nestor.modules.memory.recall import RecallSettings, anticipate, for_turn
 from nestor.modules.memory.service import Memories, named, placed
 from nestor.modules.memory.ties import Ties
 from nestor.modules.memory.types import Memory, Place, Shelf
@@ -185,6 +185,9 @@ class MemoryTools(ToolProvider, ContextProvider):
         if self.task_notes is not None:
             parts.append(HOW_TO_KEEP_NOTES)
         return " ".join(parts)
+
+    async def anticipate(self, said: str) -> None:
+        await anticipate(self.memories, said, self.recall)
 
     async def context(self, turn: TurnContext) -> Sections:
         """The latest memories with the household (they change now and then, so the cache keeps them); with this

@@ -7843,8 +7843,32 @@
                     "suggest_keys": null,
                     "suggest_values": null,
                     "variants": null,
-                    "title": "Écoute après un réveil ou une question (secondes)",
+                    "title": "Écoute après un réveil (secondes)",
                     "help": "Si personne ne parle dans ce délai, le satellite se rendort."
+                  }
+                },
+                "idle_s": {
+                  "default": 10.0,
+                  "exclusiveMinimum": 0,
+                  "title": "Idle S",
+                  "type": "number",
+                  "x-nestor": {
+                    "field": "idle_s",
+                    "title_id": "config-channel-satellites-voicesettings-idle_s",
+                    "help_id": "config-channel-satellites-voicesettings-idle_s-help",
+                    "fallback_title_id": "config-field-idle_s",
+                    "secret": false,
+                    "secret_values": false,
+                    "advanced": false,
+                    "group": "channel-satellites-voicesettings",
+                    "reference": null,
+                    "model_type": null,
+                    "brands": null,
+                    "suggest_keys": null,
+                    "suggest_values": null,
+                    "variants": null,
+                    "title": "Conversation ouverte après une réponse (secondes)",
+                    "help": "Si rien n'est dit à l'assistant dans ce délai, le satellite se rendort. La personne peut aussi clore la conversation."
                   }
                 }
               },

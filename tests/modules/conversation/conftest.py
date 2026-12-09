@@ -33,14 +33,25 @@ VOICE = Address("voice", "salon")
 
 
 def message(
-    text: str, address: Address = TELEGRAM, sender: str = "42", medium: Medium | None = None, heard: Heard | None = None
+    text: str,
+    address: Address = TELEGRAM,
+    sender: str = "42",
+    medium: Medium | None = None,
+    heard: Heard | None = None,
+    *,
+    aside: bool = False,
 ) -> InboundMessage:
     """A turn, said on the voice channel (a shared device: whoever is in the room) unless `medium` says otherwise,
-    typed elsewhere from an account."""
+    typed elsewhere from an account; `aside`: heard once the assistant answered."""
     shared = address.channel == "voice"
     said = Medium.SPOKEN if shared else Medium.WRITTEN
     return InboundMessage(
-        address=address, sender=None if shared else Sender(sender), text=text, medium=medium or said, heard=heard
+        address=address,
+        sender=None if shared else Sender(sender),
+        text=text,
+        medium=medium or said,
+        heard=heard,
+        aside=aside,
     )
 
 

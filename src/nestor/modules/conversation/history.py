@@ -7,13 +7,22 @@ from nestor.core import Event, byte_size
 from nestor.modules.channels import AttachmentKind, Exchange
 from nestor.modules.cognition.model import Document, Image, Message, Role, ToolCall
 from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolDeferred
-from nestor.modules.conversation.events import AnswerCut, AssistantTurn, NotificationTurn, UserTurn
+from nestor.modules.conversation.events import AnswerCut, AnswerWithheld, AssistantTurn, NotificationTurn, UserTurn
 from nestor.modules.conversation.types import Attached, Notification
 from nestor.modules.identity import Identified, Speaker
 from nestor.modules.journal import FileRef
 
 IMAGE_BYTES = 5_000_000  # the most providers take for one image (Anthropic): a larger one is only mentioned
-HISTORY_EVENTS = (UserTurn, NotificationTurn, AssistantTurn, AnswerCut, ToolCalled, ToolCompleted, ToolDeferred)
+HISTORY_EVENTS = (
+    UserTurn,
+    NotificationTurn,
+    AssistantTurn,
+    AnswerCut,
+    AnswerWithheld,
+    ToolCalled,
+    ToolCompleted,
+    ToolDeferred,
+)
 
 
 type Names = Callable[[Speaker], str | None]
@@ -27,6 +36,14 @@ class InExchange(Protocol):
 def in_conversation[E: InExchange](events: Iterable[E], conversation: str) -> list[E]:
     """The events of one conversation, in the order given."""
     return [e for e in events if e.exchange is not None and e.exchange.conversation_id == conversation]
+
+
+def addressed[E: InExchange](events: Iterable[E]) -> list[E]:
+    """The events, without the turns the assistant kept silent on (`AnswerWithheld`): talk heard in the room that was
+    not said to it leaves no trace as words said to it."""
+    events = list(events)
+    aside = {e.exchange for e in events if isinstance(e, AnswerWithheld)}
+    return [e for e in events if e.exchange is None or e.exchange not in aside]
 
 
 def heard(events: Iterable[Event]) -> dict[str, str]:

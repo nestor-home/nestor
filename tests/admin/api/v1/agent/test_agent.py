@@ -27,7 +27,7 @@ def heard(awake: bool) -> Event:
     """A satellite of the living room wakes, or sleeps again."""
     if awake:
         return SatelliteWoke(source="satellite", device_id="reachy-1", room="salon", by=Wake.WORD, word="hey", score=1)
-    return SatelliteSlept(source="satellite", device_id="reachy-1", room="salon", reason=Sleep.ANSWERED, turn=True)
+    return SatelliteSlept(source="satellite", device_id="reachy-1", room="salon", reason=Sleep.ENDED, turn=True)
 
 
 async def test_a_member_reads_what_the_agent_is_doing(tmp_path: Path) -> None:

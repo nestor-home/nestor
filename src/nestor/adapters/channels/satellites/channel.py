@@ -13,6 +13,7 @@ place, not an account: whoever is there may speak, and who it is comes from thei
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from nestor.adapters.channels.satellites.gateway import Connection, SatelliteGateway
@@ -21,6 +22,7 @@ from nestor.adapters.channels.satellites.server import DeviceServer
 from nestor.adapters.channels.satellites.tools import DeviceTools
 from nestor.core import Capability, ContractError, ProviderError
 from nestor.modules.channels import Address, Assistant, Attachment, Channel, InboundMessage, Medium, MessageEnd
+from nestor.modules.cognition.tools import ToolProvider
 from nestor.modules.journal import Journal, Subscription
 from nestor.modules.satellites import (
     AUDIO,
@@ -101,8 +103,12 @@ class SatellitesChannel(Channel, SatelliteHost):
         served |= dict.fromkeys(AUDIO, bool(self._voice or self._media))
         return frozenset(c for c in satellite.capabilities if served.get(c, True))
 
-    def device_tools(self) -> DeviceTools:
-        return self._tools
+    def tool_providers(self) -> Sequence[ToolProvider]:
+        if self._voice is None:
+            return (self._tools,)
+        from nestor.adapters.channels.satellites.voice.closing import ConversationClosing
+
+        return (self._tools, ConversationClosing(self._voice))
 
     async def serve(self, assistant: Assistant) -> None:
         if self._hosting is None:

@@ -6,7 +6,7 @@ from collections.abc import AsyncGenerator, Mapping
 
 import pytest
 
-from nestor.core import ContractError, PersonId, ProviderError
+from nestor.core import ContractError, Event, PersonId, ProviderError
 from nestor.modules.channels import Address, Medium, Sender
 from nestor.modules.cognition.model import (
     Finished,
@@ -25,6 +25,7 @@ from nestor.modules.conversation import (
     About,
     AgentSettings,
     AnswerCut,
+    AnswerWithheld,
     AssistantTurn,
     ContextProvider,
     Draft,
@@ -589,6 +590,143 @@ async def test_modules_look_things_up_with_the_last_words_of_the_conversation(ma
         "Je cuisine quoi pour Mathilde ?",
         "Je cuisine quoi pour Mathilde ? Et elle mange du gluten ?",
     ], "a follow-up keeps its subject"
+
+
+async def test_what_a_spoken_turn_looks_up_is_started_before_its_speaker_is_known(make_agent: MakeAgent) -> None:
+    """While a voice is recognised, the modules start on the same words the turn will look things up with."""
+    anticipated: list[str] = []
+    looked_up: list[str | None] = []
+
+    class Lookup(ContextProvider):
+        async def anticipate(self, said: str) -> None:
+            anticipated.append(said)
+
+        async def context(self, turn: TurnContext) -> Sections:
+            looked_up.append(turn.said)
+            return {}
+
+    agent = make_agent("Des pâtes.", "Sans gluten, alors.", context=[Lookup()])
+    await agent.respond(message("Je cuisine quoi pour Mathilde ?", VOICE)).collect()
+    agent.anticipate(follow_up := message("Et elle mange du gluten ?", VOICE))
+    while not anticipated:
+        await asyncio.sleep(0.01)
+    await agent.respond(follow_up).collect()
+    assert anticipated == looked_up[-1:] == ["Je cuisine quoi pour Mathilde ? Et elle mange du gluten ?"]
+
+
+@pytest.mark.parametrize("answer", ["[SILENT] they talk to each other", "[silent]", "  [SILENT]"])
+async def test_talk_not_said_to_it_on_a_satellite_is_kept_silent_and_journaled(
+    make_agent: MakeAgent, journal: Journal, answer: str
+) -> None:
+    model = ScriptedModel(answer)
+    talk = message("Tu as vu le match hier ?", VOICE, aside=True)
+    assert await make_agent(model=model).respond(talk).collect() == ()
+    [withheld] = await journal.history(AnswerWithheld)
+    assert withheld.reason == answer.strip()[len("[SILENT]") :].strip()
+    assert await journal.history(AssistantTurn) == []
+    assert "not said to you" in model.requests[0].messages[0].content
+
+
+async def test_talk_kept_silent_on_is_never_read_again_as_said_to_it(make_agent: MakeAgent) -> None:
+    looked_up: list[str | None] = []
+
+    class Lookup(ContextProvider):
+        async def context(self, turn: TurnContext) -> Sections:
+            looked_up.append(turn.said)
+            return {}
+
+    model = ScriptedModel("Il est midi.", "[SILENT] they talk", "Il fera beau.")
+    agent = make_agent(model=model, context=[Lookup()])
+    await agent.respond(message("Quelle heure est-il ?", VOICE)).collect()
+    await agent.respond(message("Tu as vu le match ?", VOICE, aside=True)).collect()
+    await agent.respond(message("Et demain, il fera beau ?", VOICE, aside=True)).collect()
+
+    read = [m.content for m in model.requests[2].messages[1:]]
+    assert read == ["Quelle heure est-il ?", "Il est midi.", "Et demain, il fera beau ?"]
+    assert looked_up[-1] == "Quelle heure est-il ? Et demain, il fera beau ?"
+
+
+async def test_an_answer_that_only_starts_like_the_silence_marker_is_said_whole(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    joke = message("Raconte une blague", VOICE, aside=True)
+    said = await make_agent("[laughs] Bonne question.").respond(joke).collect()
+    assert said == ("[laughs] Bonne question.",)
+    assert await journal.history(AnswerWithheld) == []
+
+
+async def test_only_what_is_heard_after_an_answer_may_be_kept_silent(make_agent: MakeAgent) -> None:
+    """Written to it, or the first words after the device woke: said to it, it answers."""
+    for said in (message("Note du pain"), message("Quelle heure est-il ?", VOICE)):
+        model = ScriptedModel("D'accord.")
+        await make_agent(model=model).respond(said).collect()
+        assert "not said to you" not in model.requests[0].messages[0].content
+
+
+async def test_talk_that_may_not_be_said_to_it_gets_no_filler(make_agent: MakeAgent, journal: Journal) -> None:
+    slow = make_agent(
+        model=ScriptedModel("[SILENT] they talk", word_delay_s=0.05), settings=AgentSettings(slow_after_s=0.02)
+    )
+    assert await slow.respond(message("Tu as vu le match ?", VOICE, aside=True)).collect() == ()
+    assert await journal.history(FallbackSpoken) == []
+
+
+async def test_words_said_before_the_answer_was_heard_go_on_in_the_same_turn(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """A sentence said in two goes: the first answer, never heard, leaves nothing, and the model reads both parts."""
+    model = ScriptedModel("Une première réponse écrite mais pas jouée.", "J'allume le salon.", word_delay_s=0.01)
+    agent = make_agent(model=model)
+    first = agent.respond(message("Allume la lumière du", VOICE))
+    await first.collect()  # written, never played
+    reply = await first.continued(message("salon", VOICE))
+
+    assert reply is not None
+    assert await reply.collect() == ("J'allume le salon.",)
+    said = await journal.history(UserTurn)
+    assert [u.text for u in said] == ["Allume la lumière du", "salon"]
+    assert len({u.exchange for u in said}) == 1, "one turn"
+    assert [m.content for m in model.requests[1].messages[1:]] == ["Allume la lumière du", "salon"]
+    assert [a.interrupted for a in await journal.history(AssistantTurn)] == [False, False]
+    assert [c.heard for c in await journal.history(AnswerCut)] == [""]
+
+
+async def test_words_that_go_on_while_the_first_ones_are_written_are_journaled_once(
+    make_agent: MakeAgent, journal: Journal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next words come while the first ones are being written: they go on in the same turn, never written twice."""
+    written = journal.log.append
+
+    async def slowly(event: Event) -> int:
+        position = await written(event)
+        if isinstance(event, UserTurn):
+            await asyncio.sleep(0.2)  # written, the call not back yet
+        return position
+
+    monkeypatch.setattr(journal.log, "append", slowly)
+    agent = make_agent("Pas encore jouée.", "J'allume le salon.")
+    first = agent.respond(message("Allume la lumière du", VOICE))
+    answering = asyncio.create_task(first.collect())
+    while not await journal.history(UserTurn):
+        await asyncio.sleep(0.01)
+    reply = await first.continued(message("salon", VOICE))
+    await answering
+
+    assert reply is not None
+    await reply.collect()
+    said = await journal.history(UserTurn)
+    assert [u.text for u in said] == ["Allume la lumière du", "salon"]
+    assert len({u.exchange for u in said}) == 1, "one turn"
+
+
+async def test_an_answer_that_acted_does_not_take_more_words(make_agent: MakeAgent) -> None:
+    async def light(arguments: Mapping[str, object], context: ToolContext) -> dict[str, object]:
+        return {"on": True}
+
+    agent = make_agent(ToolCall("c1", "light", {}), "Allumé.", tools=[tool("light", light)])
+    first = agent.respond(message("Allume", VOICE))
+    await first.collect()
+    assert await first.continued(message("le salon", VOICE)) is None
 
 
 async def test_the_instructions_run_from_what_never_changes_to_what_this_turn_brings(make_agent: MakeAgent) -> None:

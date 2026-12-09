@@ -60,6 +60,12 @@ class Reply(ABC):
     async def interrupt(self, heard: str) -> None:
         """Stop the answer; `heard` is the part the user received before cutting in."""
 
+    async def continued(self, message: InboundMessage) -> "Reply | None":
+        """The person was not done: `message` goes on with what this answers, of which nothing was heard yet. The
+        answer stops, leaving nothing of itself in the conversation, and the reply to both takes its place, in the same
+        turn. `None` when it cannot (it already acted): the channel then interrupts it and answers `message` alone."""
+        return None
+
     async def answers(self) -> AsyncIterator[Answer]:
         """Each complete message with its attachments, as soon as it ends."""
         chunks: list[str] = []
@@ -104,6 +110,11 @@ class Assistant(ABC):
 
     @abstractmethod
     def respond(self, message: InboundMessage) -> Reply: ...
+
+    def anticipate(self, message: InboundMessage) -> None:
+        """`message` is about to be answered, once something else is known (who said it, from their voice): start
+        what does not depend on it, so that `respond` finds it ready. Returns at once; nothing by default."""
+        return
 
     @property
     def voice_wait_s(self) -> float | None:

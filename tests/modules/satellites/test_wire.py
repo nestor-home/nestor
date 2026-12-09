@@ -220,9 +220,7 @@ OFF_CONTRACT = {
         wire.Welcome(device_id="d", room="salon", capabilities=()),
         wake={"word": "Richie", "variants": [], "sensitivity": 0.5, "model": None},
     ),
-    "a device sleeping for a reason of its own": _with(
-        wire.SleepIntent(reason=SleepReason.ANSWERED), reason="cancelled"
-    ),
+    "a device sleeping for a reason of its own": _with(wire.SleepIntent(reason=SleepReason.ENDED), reason="cancelled"),
     "a tool result with an output and an error": _with(wire.ToolResult(call_id="c", output="ok"), error="failed"),
     "a tool result with neither": _with(wire.ToolResult(call_id="c", output="ok"), output=None),
     "a tool call whose arguments are not an object": _with(

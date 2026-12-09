@@ -1,6 +1,7 @@
 """What a transport adapter implements to let satellites in."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 
 from nestor.modules.cognition.tools import ToolProvider
 from nestor.modules.journal import Journal
@@ -30,6 +31,7 @@ class SatelliteHost(ABC):
         """What watching and calling through its devices go through, `None` when it relays no media."""
         return None
 
-    def device_tools(self) -> ToolProvider | None:
-        """The tools its linked devices offer the model (`device.tools`), `None` when it offers none."""
-        return None
+    def tool_providers(self) -> Sequence[ToolProvider]:
+        """The tools it offers the model: its linked devices' own (`device.tools`), and those of its spoken
+        conversations (closing one)."""
+        return ()

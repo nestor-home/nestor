@@ -9,6 +9,7 @@ from nestor.modules.conversation.conversations import Conversations
 from nestor.modules.conversation.events import (
     AnswerAttached,
     AnswerCut,
+    AnswerWithheld,
     AssistantTurn,
     ConversationTitled,
     FallbackSpoken,
@@ -57,6 +58,7 @@ __all__ = [
     "AgentSettings",
     "AnswerAttached",
     "AnswerCut",
+    "AnswerWithheld",
     "AssistantTurn",
     "Attached",
     "Attachments",
