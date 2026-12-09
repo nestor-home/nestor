@@ -24,6 +24,7 @@ import json
 import re
 import types
 import typing
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -42,6 +43,7 @@ from nestor.modules.satellites.types import (
     PROTOCOL,
     SPEECH_ACTIVITY,
     TEXT_INPUT,
+    TOOLS,
     UPDATE,
     VIDEO_CAPTURE,
     Manifest,
@@ -106,6 +108,12 @@ type Variants = Annotated[tuple[Word, ...], Items(0, MAX_VARIANTS, unique=True)]
 type Digest = Annotated[str, Size(64, 64, r"^[0-9a-f]{64}$")]  # a SHA-256, in lowercase hexadecimal
 type Format = Annotated[str, Size(1, 64, FORMAT_PATTERN)]  # a model's format, named by its uploader
 type Why = Annotated[str, Size(1, 500)]  # why something failed, in English, for whoever reads the logs
+type CallId = Annotated[str, Size(1, 64)]  # a tool call's id, given by the core
+type ToolName = Annotated[str, Size(1, 48, r"^[a-z][a-z0-9_]{0,47}$")]  # a tool's name, as the device declared it
+type Arguments = Mapping[str, Any]  # a JSON object
+TOOL_OUTPUT_MAX = 8000  # characters of what a device's tool tells the model
+TOOL_WAIT_S = 10.0  # a device answers a tool call within this, or the call fails
+type ToolOutput = Annotated[str, Size(0, TOOL_OUTPUT_MAX)]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -335,6 +343,30 @@ class SnapshotReport(Message, message_type="media.snapshot", direction=Direction
     jpeg: Jpeg
 
 
+class ToolCallIntent(Message, message_type="intent.tool.call", direction=Direction.TO_SATELLITE):
+    """The model calls one of the device's tools, `name` as the manifest declares it (needs `device.tools`).
+
+    Run it with `arguments` and answer `observation.tool.result` with the same `call_id` within `TOOL_WAIT_S`."""
+
+    call_id: CallId
+    name: ToolName
+    arguments: Arguments
+
+
+class ToolResult(Message, message_type="observation.tool.result", direction=Direction.TO_CORE):
+    """What the call `call_id` gave: its `output` for the model, or the `error` it failed with, never both (needs
+    `device.tools`)."""
+
+    call_id: CallId
+    output: ToolOutput | None = None
+    error: Why | None = None
+    payload_rules: ClassVar[dict[str, Any]] = {"oneOf": [{"required": ["output"]}, {"required": ["error"]}]}
+
+    def __post_init__(self) -> None:
+        if (self.output is None) == (self.error is None):
+            raise ContractError("observation.tool.result: an output or an error, exactly one")
+
+
 # What a satellite must have been allowed before it sends a message of that kind, or the core sends it one.
 NEEDS: dict[type[Message], Capability] = {
     WakeObservation: AUDIO_CAPTURE,
@@ -348,6 +380,8 @@ NEEDS: dict[type[Message], Capability] = {
     TextInput: TEXT_INPUT,
     UpdateStatusReport: UPDATE,
     SnapshotReport: VIDEO_CAPTURE,
+    ToolCallIntent: TOOLS,
+    ToolResult: TOOLS,
 }
 
 
@@ -527,7 +561,7 @@ def schemas() -> dict[str, dict[str, Any]]:
     for message_type, cls in sorted(Message._registry.items()):
         name = f"{message_type}.json"
         found[name] = {
-            **_header(name, (cls.__doc__ or message_type).strip().splitlines()[0]),
+            **_header(name, _title(cls)),
             "x-direction": cls.direction.value,
             "type": "object",
             "properties": {
@@ -540,6 +574,11 @@ def schemas() -> dict[str, dict[str, Any]]:
             "additionalProperties": False,
         }
     return found
+
+
+def _title(cls: type["Message"]) -> str:
+    """A message's title: the first paragraph of its docstring, on one line."""
+    return " ".join((cls.__doc__ or cls.message_type).strip().split("\n\n")[0].split())
 
 
 def _header(name: str, title: str) -> dict[str, Any]:
@@ -662,6 +701,8 @@ def _schema(hint: Any) -> dict[str, Any]:
         return {"$ref": "manifest.json"}
     if dataclasses.is_dataclass(base) and isinstance(base, type):
         return _object_schema(base)
+    if get_origin(base) in (dict, Mapping):
+        return {"type": "object"}
     if get_origin(base) is tuple:
         array: dict[str, Any] = {"type": "array", "items": _schema(get_args(base)[0])}
         if isinstance(bounds, Items):

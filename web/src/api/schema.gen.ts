@@ -2667,6 +2667,17 @@ export interface components {
             /** Brand */
             brand: string | null;
         };
+        /**
+         * DeviceToolOut
+         * @description A tool the device offers the model, as it declares it.
+         */
+        DeviceToolOut: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            risk: components["schemas"]["Risk"];
+        };
         /** DiffOut */
         DiffOut: {
             /** Added */
@@ -3905,6 +3916,8 @@ export interface components {
             /** Can Update */
             can_update: boolean;
             update: components["schemas"]["UpdateOut"] | null;
+            /** Tools */
+            tools: components["schemas"]["DeviceToolOut"][] | null;
             /**
              * Paired At
              * Format: date-time

@@ -192,10 +192,16 @@ class Toolbox(Component):
         return await self.in_writing.confirm(call, context, about=tool.spec.description)
 
     def _tools(self, context: ToolContext | None = None) -> dict[str, Tool]:
-        """The tools offered in `context` (without one, those that need nothing of it), by name: a call to any other is
-        refused as unknown. A tool that `looks` is only for a model that sees the pictures it takes."""
+        """The tools offered in `context` (only those offered everywhere without one), by name: a call to any other
+        is refused as unknown. Those offered everywhere come first and those of `context` after, by name, so the
+        model's cached prompt prefix is the same in every conversation. A tool that `looks` is only for a model that
+        sees the pictures it takes."""
         found: dict[str, Tool] = {}
-        for tool in (*self._fixed, *(t for p in self._providers for t in p.tools())):
+        everywhere = (*self._fixed, *(t for p in self._providers for t in p.tools()))
+        here = (
+            sorted((t for p in self._providers for t in p.tools_for(context)), key=lambda t: t.name) if context else ()
+        )
+        for tool in (*everywhere, *here):
             if tool.name in found:
                 raise ContractError(f"two tools are named {tool.name!r}")
             found[tool.name] = tool

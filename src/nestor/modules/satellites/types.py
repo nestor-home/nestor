@@ -5,6 +5,7 @@ and carries out the intents the core sends it. Its manifest is the only thing it
 itself; what it may do is decided when a household member approves the pairing.
 """
 
+import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -32,11 +33,16 @@ IDENTIFY = Capability("device.identify")  # it can make itself noticed (blink, w
 UPDATE = Capability("device.update")  # it can install a newer version of its own software, on a person's request
 VIDEO_CAPTURE = Capability("video.capture")  # it films, only in a session a person opened (`intent.media.open`)
 MEDIA_INDICATOR = Capability("media.indicator")  # it shows that a session is open (a light, a screen)
+TOOLS = Capability("device.tools")  # it offers the model tools of its own (`Manifest.tools`): a gesture, a sensor
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # device ids and rooms end up in addresses (`satellites:salon`)
 _CAPABILITY = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
 MAX_CAPABILITIES = 32
 MAX_NAME = 64
+MAX_TOOLS = 20  # tools one device offers
+MAX_TOOL_DESCRIPTION = 500  # characters
+MAX_TOOL_PARAMETERS = 4000  # characters of a tool's parameters, as compact JSON: every turn of its room carries them
+_TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
 
 
 def check_room(room: str) -> str:
@@ -159,6 +165,66 @@ class Software:
         }
 
 
+class ToolRisk(StrEnum):
+    """What a device's tool does, as it declares it: the model is told, the toolbox treats it as any tool's risk."""
+
+    READ = "read"  # observes only (a temperature, what a sensor measures)
+    WRITE = "write"  # changes something (a gesture, a light on the device)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DeviceTool:
+    """A tool a device offers the model (it declares `device.tools`): run on the device when the model calls it
+    (`intent.tool.call`), its result told back (`observation.tool.result`). `parameters` is the JSON Schema of an
+    object, what the model fills as the call's arguments, at most `MAX_TOOL_PARAMETERS` characters (the link checks it
+    against the JSON Schema meta-schema: a model provider refuses a request with a malformed tool)."""
+
+    name: str
+    description: str
+    parameters: Mapping[str, Any]
+    risk: ToolRisk
+
+    @classmethod
+    def from_json(cls, data: object) -> "DeviceTool":
+        if not isinstance(data, dict) or set(data) != {"name", "description", "parameters", "risk"}:
+            raise ContractError("a tool has exactly a name, a description, parameters and a risk")
+        name, description, parameters, risk = data["name"], data["description"], data["parameters"], data["risk"]
+        if not isinstance(name, str) or not _TOOL_NAME.match(name):
+            raise ContractError(f"tool name {name!r} must match {_TOOL_NAME.pattern}")
+        if not isinstance(description, str) or not 0 < len(description) <= MAX_TOOL_DESCRIPTION:
+            raise ContractError(f"tool {name}: a description of 1 to {MAX_TOOL_DESCRIPTION} characters")
+        if not isinstance(parameters, dict) or parameters.get("type") != "object":
+            raise ContractError(f"tool {name}: parameters are the JSON Schema of an object")
+        if len(json.dumps(parameters, separators=(",", ":"))) > MAX_TOOL_PARAMETERS:
+            raise ContractError(f"tool {name}: parameters of at most {MAX_TOOL_PARAMETERS} characters")
+        if risk not in {r.value for r in ToolRisk}:
+            raise ContractError(f"tool {name}: risk {risk!r} is read or write")
+        return cls(name=name, description=description, parameters=parameters, risk=ToolRisk(risk))
+
+    def to_json(self) -> dict[str, Any]:
+        return {"name": self.name, "description": self.description, "parameters": dict(self.parameters),
+                "risk": self.risk.value}  # fmt: skip
+
+    @staticmethod
+    def json_schema() -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "pattern": _TOOL_NAME.pattern},
+                "description": {"type": "string", "minLength": 1, "maxLength": MAX_TOOL_DESCRIPTION},
+                "parameters": {
+                    "$ref": "https://json-schema.org/draft/2020-12/schema",
+                    "type": "object",
+                    "properties": {"type": {"const": "object"}},
+                    "required": ["type"],
+                },
+                "risk": {"enum": [r.value for r in ToolRisk]},
+            },
+            "required": ["name", "description", "parameters", "risk"],
+            "additionalProperties": False,
+        }
+
+
 @dataclass(frozen=True, slots=True)
 class DeclaredCapability:
     """A capability the device claims, with its own parameters (`{"name": "audio.capture", "formats": [...]}`)."""
@@ -176,6 +242,7 @@ class Manifest:
     pairing_methods: tuple[PairingMethod, ...] = (PairingMethod.PROVISIONING,)
     protocol: str = PROTOCOL
     software: Software = field(kw_only=True)
+    tools: tuple[DeviceTool, ...] = field(default=(), kw_only=True)  # with `device.tools` only
 
     @property
     def names(self) -> frozenset[Capability]:
@@ -190,6 +257,8 @@ class Manifest:
             "pairing_methods": [m.value for m in self.pairing_methods],
             "software": {"name": self.software.name, "version": self.software.version},
         }
+        if self.tools:
+            data["tools"] = [t.to_json() for t in self.tools]
         return data
 
     @classmethod
@@ -220,7 +289,9 @@ class Manifest:
         if "software" not in data:
             raise ContractError("a manifest names the software the device runs")
         software = Software.from_json(data["software"])
-        return cls(device, tuple(declared), _methods(data.get("pairing_methods")), protocol, software=software)
+        tools = _tools(data["tools"], {c.name for c in declared}) if "tools" in data else ()
+        methods = _methods(data.get("pairing_methods"))
+        return cls(device, tuple(declared), methods, protocol, software=software, tools=tools)
 
     @staticmethod
     def json_schema() -> dict[str, Any]:
@@ -245,13 +316,25 @@ class Manifest:
                         "required": ["name"],
                     },
                 },
+                "tools": {"type": "array", "maxItems": MAX_TOOLS, "items": DeviceTool.json_schema()},
             },
             "required": ["protocol", "device", "software", "pairing_methods"],
             "additionalProperties": False,
         }
 
 
-_MANIFEST_KEYS = {"protocol", "device", "capabilities", "pairing_methods", "software"}
+_MANIFEST_KEYS = {"protocol", "device", "capabilities", "pairing_methods", "software", "tools"}
+
+
+def _tools(data: object, declared: set[Capability]) -> tuple[DeviceTool, ...]:
+    if TOOLS not in declared:
+        raise ContractError(f"a device declares tools only with {TOOLS}")
+    if not isinstance(data, list) or len(data) > MAX_TOOLS:
+        raise ContractError(f"tools must be a list of at most {MAX_TOOLS} tools")
+    tools = tuple(DeviceTool.from_json(t) for t in data)
+    if len({t.name for t in tools}) != len(tools):
+        raise ContractError("a tool is declared twice")
+    return tools
 
 
 def _methods(data: object) -> tuple[PairingMethod, ...]:

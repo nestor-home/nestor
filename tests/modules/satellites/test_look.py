@@ -88,12 +88,27 @@ async def test_a_member_looks_only_at_a_room_whose_camera_lists_them() -> None:
     assert isinstance(made, Made) and made.seen
 
 
-async def test_the_tool_is_offered_for_the_rooms_a_camera_films_only() -> None:
-    async with home() as (look, _, _):
-        [tool] = look.tools()
-        assert tool.spec.parameters["properties"]["room"]["enum"] == ["salon"]  # ty: ignore[not-subscriptable]
-    async with home(camera=False) as (look, _, _):
+def rooms(look: LookTools, context: ToolContext) -> list[str]:
+    """The rooms `look` is offered for in `context`, none when it is not offered."""
+    offered = look.tools_for(context)
+    return offered[0].spec.parameters["properties"]["room"]["enum"] if offered else []  # ty: ignore[not-subscriptable]
+
+
+async def test_the_tool_is_offered_only_where_it_can_work() -> None:
+    async with home() as (look, pairing, _):
+        assert rooms(look, asked(MATHIS)) == ["salon"]  # their account may see the room a camera films
+        assert rooms(look, asked(LEA)) == []  # the camera does not list her
+        assert rooms(look, asked(MATHIS, Identified.VOICE)) == []  # a voice does not tell what they may see
+        assert rooms(look, asked(None, Identified.UNKNOWN, at=SALON)) == ["salon"]  # in the room a camera films
+        assert rooms(look, asked(None, Identified.UNKNOWN, at=SALON, opened=False)) == []  # a turn Nestor opened
+        assert rooms(look, asked(None, Identified.UNKNOWN, at=Address("satellites", "cuisine"))) == []
+        not_a_room = asked(None, Identified.UNKNOWN, at=Address("telegram", "salon"))
+        assert rooms(look, not_a_room) == []  # a chat that happens to be named like the room
+        await pairing.set_access(CAMERA.device.id, MediaAccess(viewers=frozenset({LEA})))
+        assert rooms(look, asked(LEA)) == ["salon"]
         assert look.tools() == ()
+    async with home(camera=False) as (look, _, _):
+        assert rooms(look, asked(MATHIS)) == []
 
 
 async def test_whoever_speaks_to_a_satellite_that_films_gets_what_is_in_front_of_it() -> None:

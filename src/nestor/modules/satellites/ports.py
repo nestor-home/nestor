@@ -2,6 +2,7 @@
 
 from abc import ABC, abstractmethod
 
+from nestor.modules.cognition.tools import ToolProvider
 from nestor.modules.journal import Journal
 from nestor.modules.satellites.media import MediaRelay
 from nestor.modules.satellites.service import Pairing
@@ -27,4 +28,8 @@ class SatelliteHost(ABC):
 
     def media_relay(self) -> MediaRelay | None:
         """What watching and calling through its devices go through, `None` when it relays no media."""
+        return None
+
+    def device_tools(self) -> ToolProvider | None:
+        """The tools its linked devices offer the model (`device.tools`), `None` when it offers none."""
         return None

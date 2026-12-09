@@ -350,6 +350,7 @@ class Nestor:
         # what it is made of, read online where its documentation is
         self.documentation = SiteDocumentation()
         about = AboutNestor(survey(registry, self.plugged), self.documentation)
+        rooms_on = frozenset(c.channel_id for c in self.channels if isinstance(c, SatelliteHost))
         self.toolbox = toolbox = Toolbox(
             self.journal,
             providers=[
@@ -364,18 +365,9 @@ class Nestor:
                 *offered,
                 *([self.home.tools] if self.home and self.home.tools else []),
                 *connector_tools,
+                *(t for c in self.channels if isinstance(c, SatelliteHost) and (t := c.device_tools())),
                 *([ImageTools(images)] if (images := optional(drawing, ImageModel, "images")) else []),
-                *(
-                    [
-                        LookTools(
-                            self.media,
-                            self.accounts,
-                            rooms_on=frozenset(c.channel_id for c in self.channels if isinstance(c, SatelliteHost)),
-                        )
-                    ]
-                    if self.media
-                    else []
-                ),
+                *([LookTools(self.media, self.accounts, rooms_on=rooms_on)] if self.media else []),
             ],
             in_writing=self.confirmations,
             results=(results := Results(self.journal, self.blobs, budget=config.agent.tool_result_chars)),

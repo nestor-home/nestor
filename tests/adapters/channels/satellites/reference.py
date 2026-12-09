@@ -8,7 +8,8 @@ observation, types what it is asked to (`type`) when allowed, reports a newer ve
 update (and installs only that one), opens a media session only when asked (its camera when it films, for a call
 its microphone while its voice steps aside) and ends it when told and at its time, sends a picture when asked,
 listens for the household's wake word as keywords and says so, keeps keywords for a model in a format it has no
-engine for (it has none) and says why, reconnects when the core closes its link, and pairs again when its token is
+engine for (it has none) and says why, answers a call of a tool it declares with an output and of any other with an
+error, reconnects when the core closes its link, and pairs again when its token is
 refused. Its faults can be switched on to prove the conformance suite catches them.
 """
 
@@ -81,6 +82,8 @@ class Faults:
     follows_wake_word: bool = True  # listens for the word intent.wake_word gives (W7)
     fetches_unreadable: bool = False  # fetches a model in a format it has no engine for (W7)
     names_format: bool = True  # says it keeps keywords for want of an engine for the model's format (W7)
+    answers_tools: bool = True  # answers each tool call (D1)
+    refuses_unknown_tools: bool = True  # answers a call of a tool it never declared with an error (D2)
 
 
 class ReferenceSatellite:
@@ -188,9 +191,8 @@ class ReferenceSatellite:
 
             if self.faults.says_hello:
                 device = self.manifest.device if self.faults.honest_hello else Device("someone-else", "x", "salon")
-                hello = Manifest(
-                    device, self.manifest.capabilities, self.manifest.pairing_methods, software=self.manifest.software
-                )
+                hello = Manifest(device, self.manifest.capabilities, self.manifest.pairing_methods,
+                                 software=self.manifest.software, tools=self.manifest.tools)  # fmt: skip
                 await send(wire.Hello(manifest=hello, token=token))
             else:
                 await send(wire.SpeechActivityObservation(active=True))
@@ -248,6 +250,8 @@ class ReferenceSatellite:
                     if isinstance(message, wire.WakeWordIntent):
                         word = message.word if self.faults.follows_wake_word else "Ancien mot"
                         await self._wake_word(http, token, send, word, message.model)
+                    if isinstance(message, wire.ToolCallIntent) and self.faults.answers_tools:
+                        await send(self._tool_result(message))
                     if isinstance(message, wire.SnapshotIntent):
                         await send(wire.SnapshotReport(of=envelope.id, jpeg=base64.b64encode(PICTURE).decode()))
                     if self.observe and message == wire.BehaviorIntent(behavior=Behavior.IDLE):
@@ -264,6 +268,11 @@ class ReferenceSatellite:
                     with contextlib.suppress(asyncio.CancelledError):
                         await audio
             return link.close_code
+
+    def _tool_result(self, call: wire.ToolCallIntent) -> wire.ToolResult:
+        if any(t.name == call.name for t in self.manifest.tools) or not self.faults.refuses_unknown_tools:
+            return wire.ToolResult(call_id=call.call_id, output=f"{call.name} done")
+        return wire.ToolResult(call_id=call.call_id, error=f"no tool named {call.name}")
 
     async def _wake_word(
         self,

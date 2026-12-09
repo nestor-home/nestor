@@ -8,19 +8,22 @@ from referencing import Registry, Resource
 from nestor.core import Capability, ContractError
 from nestor.modules.behavior import Behavior, Expression
 from nestor.modules.satellites import (
+    TOOLS,
     Device,
+    DeviceTool,
     Manifest,
     PairingMethod,
     PairingState,
     PairingStatus,
     PairingTicket,
     SleepReason,
+    ToolRisk,
     UpdateState,
     Wake,
     WakeEngine,
     wire,
 )
-from nestor.modules.satellites.types import DeclaredCapability
+from nestor.modules.satellites.types import MAX_TOOL_PARAMETERS, DeclaredCapability
 from nestor.testing.satellites import SOFTWARE
 
 MANIFEST = Manifest(
@@ -30,6 +33,11 @@ MANIFEST = Manifest(
 )
 DIGEST = "a3f1" * 16
 MODEL = wire.WakeModelFile(format="livekit-v2", sha256=DIGEST, size=7_000_000)
+NOD = DeviceTool(name="nod", description="Nod the head once.", parameters={"type": "object", "properties": {}},
+                 risk=ToolRisk.WRITE)  # fmt: skip
+TOOLED = Manifest(
+    Device("reachy-salon", "reachy-mini", "salon"), (DeclaredCapability(TOOLS),), software=SOFTWARE, tools=(NOD,)
+)
 KEYWORDS = wire.WakeSettings(word="Richie", variants=("Ritchie", "Richi"), sensitivity=0.5)
 
 
@@ -40,6 +48,11 @@ def _intent(**changes: Any) -> wire.WakeWordIntent:
 
 MESSAGES: list[wire.Message] = [
     wire.Hello(manifest=MANIFEST, token="nst1_test"),
+    wire.Hello(manifest=TOOLED, token="nst1_test"),
+    wire.ToolCallIntent(call_id="c-1", name="look_toward", arguments={"direction": "left", "speed": 0.5}),
+    wire.ToolResult(call_id="c-1", output="turned left"),
+    wire.ToolResult(call_id="c-1", output=""),
+    wire.ToolResult(call_id="c-1", error="unknown direction 'behind'"),
     wire.Ack(of="intent-1"),
     wire.PersonObservation(count=2, confidence=0.9),
     wire.SpeechActivityObservation(active=True),
@@ -129,6 +142,17 @@ def _manifest(**changes: Any) -> dict[str, Any]:
     return data
 
 
+def _tools(*tools: dict[str, Any]) -> dict[str, Any]:
+    """The hello of TOOLED, declaring `tools` instead of its own."""
+    data = wire.encode(wire.Hello(manifest=TOOLED, token="nst1_test"))
+    data["payload"]["manifest"]["tools"] = list(tools)
+    return data
+
+
+def _nod(**changes: Any) -> dict[str, Any]:
+    return {**NOD.to_json(), **changes}
+
+
 OFF_CONTRACT = {
     "empty typed text": _with(wire.TextInput(text="x"), text=""),
     "too long typed text": _with(wire.TextInput(text="x"), text="x" * 4001),
@@ -199,6 +223,18 @@ OFF_CONTRACT = {
     "a device sleeping for a reason of its own": _with(
         wire.SleepIntent(reason=SleepReason.ANSWERED), reason="cancelled"
     ),
+    "a tool result with an output and an error": _with(wire.ToolResult(call_id="c", output="ok"), error="failed"),
+    "a tool result with neither": _with(wire.ToolResult(call_id="c", output="ok"), output=None),
+    "a tool call whose arguments are not an object": _with(
+        wire.ToolCallIntent(call_id="c", name="nod", arguments={}), arguments=["left"]
+    ),
+    "a tool call with no id": _with(wire.ToolCallIntent(call_id="c", name="nod", arguments={}), call_id=""),
+    "a tool named in capitals": _tools(_nod(name="Nod")),
+    "a sensitive tool": _tools(_nod(risk="sensitive")),
+    "a tool whose parameters are not an object's": _tools(_nod(parameters={"type": "string"})),
+    "a tool with no description": _tools(_nod(description="")),
+    "a tool with a key of its own": _tools(_nod(title="Nod")),
+    "too many tools": _tools(*(_nod(name=f"t{i}") for i in range(21))),
     "brand that is not a slug": _manifest(
         device={"id": "d", "model": "m", "room": "salon", "brand": "Pollen Robotics"}
     ),
@@ -245,6 +281,36 @@ def test_malformed_envelopes_are_refused(data: object) -> None:
 def test_invalid_manifests_are_refused(manifest: dict[str, Any]) -> None:
     with pytest.raises(ContractError):
         Manifest.from_json(manifest)
+
+
+def test_a_device_declares_tools_once_each_and_only_with_their_capability() -> None:
+    Manifest.from_json(_tools(_nod(), _nod(name="shake_head"))["payload"]["manifest"])
+    with pytest.raises(ContractError, match="twice"):
+        Manifest.from_json(_tools(_nod(), _nod())["payload"]["manifest"])
+    without = {**_tools(_nod())["payload"]["manifest"], "capabilities": []}
+    with pytest.raises(ContractError, match=r"device\.tools"):
+        Manifest.from_json(without)
+
+
+def test_the_schema_refuses_a_tool_whose_parameters_are_not_a_json_schema() -> None:
+    malformed = _tools(_nod(parameters={"type": "object", "properties": {"direction": {"type": "text"}}}))
+    assert not validator("hello").is_valid(malformed)
+
+
+def test_a_tool_s_parameters_are_bounded_where_no_schema_can_say_it() -> None:
+    def described(size: int) -> dict[str, Any]:
+        parameters = {"type": "object", "description": ""}
+        parameters["description"] = "x" * (size - len(json.dumps(parameters, separators=(",", ":"))))
+        return _tools(_nod(parameters=parameters))["payload"]["manifest"]
+
+    Manifest.from_json(described(MAX_TOOL_PARAMETERS))
+    with pytest.raises(ContractError, match="characters"):
+        Manifest.from_json(described(MAX_TOOL_PARAMETERS + 1))
+
+
+def test_a_message_schema_s_title_is_never_cut_mid_sentence() -> None:
+    titles = {name: wire.schemas()[f"{name}.json"]["title"] for name in wire.Message.types()}
+    assert {name: title for name, title in titles.items() if not title.endswith(".")} == {}
 
 
 def test_the_committed_schemas_are_up_to_date() -> None:

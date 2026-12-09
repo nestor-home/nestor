@@ -16841,6 +16841,29 @@
         ],
         "title": "DeviceOut"
       },
+      "DeviceToolOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/Risk"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "risk"
+        ],
+        "title": "DeviceToolOut",
+        "description": "A tool the device offers the model, as it declares it."
+      },
       "DiffOut": {
         "properties": {
           "added": {
@@ -20448,6 +20471,20 @@
               }
             ]
           },
+          "tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DeviceToolOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tools"
+          },
           "paired_at": {
             "type": "string",
             "format": "date-time",
@@ -20525,6 +20562,7 @@
           "can_identify",
           "can_update",
           "update",
+          "tools",
           "paired_at",
           "last_seen_at",
           "approved_by",
