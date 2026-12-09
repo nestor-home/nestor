@@ -109,7 +109,7 @@ async def test_an_awake_satellite_comes_first_until_it_sleeps_again(world: World
     publish = world.journal.publish
     assert await world.changed(lambda: publish(woke())) is Activity.LISTENING
     assert world.monitor.current().listening_rooms == ("salon",)
-    assert await world.changed(lambda: publish(slept(Sleep.ANSWERED))) is Activity.IDLE
+    assert await world.changed(lambda: publish(slept(Sleep.ENDED))) is Activity.IDLE
     await world.changed(lambda: publish(woke()))
     assert await world.changed(lambda: publish(slept(Sleep.LOST))) is Activity.IDLE, "a device that leaves hears no one"
 

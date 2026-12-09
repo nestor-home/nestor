@@ -84,11 +84,11 @@ const TITLES: [RegExp, (m: RegExpMatchArray) => Message][] = [
     (m) => msg("journal-satellite-woke", { by: "word", device: m[1] ?? "", room: m[2] ?? "" }),
   ],
   [
-    /^(\S+) stopped listening \(room “(.+)”\): (answered|nobody spoke)$/,
+    /^(\S+) stopped listening \(room “(.+)”\): (the conversation was closed|nobody spoke)$/,
     (m) =>
       msg("journal-satellite-slept", {
-        reason: m[3] === "answered" ? "answered" : "no_speech",
-        turn: m[3] === "answered" ? "yes" : "no",
+        reason: m[3] === "nobody spoke" ? "no_speech" : "ended",
+        turn: m[3] === "nobody spoke" ? "no" : "yes",
         device: m[1] ?? "",
         room: m[2] ?? "",
       }),

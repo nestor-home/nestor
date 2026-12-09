@@ -7,6 +7,7 @@ tools it calls, round after round. Everything observable goes to the journal.
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -46,6 +47,7 @@ from nestor.modules.conversation.persona import (
     ALREADY_TOLD,
     FILES_GO,
     MUST_TELL,
+    OVERHEARD,
     VOICE_ANSWER,
     Instructions,
     Persona,
@@ -65,6 +67,8 @@ from nestor.modules.household import Household, Person
 from nestor.modules.identity import Heard, Speaker
 from nestor.modules.journal import FileRef, Journal
 from nestor.modules.usage import CallPurpose, attribute, attributed
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,6 +198,7 @@ class Agent(Assistant):
         self.attachments = attachments
         self.settings = settings or AgentSettings()
         self.replies = LiveReplies()  # what it is answering right now
+        self._anticipating: set[asyncio.Task[None]] = set()
 
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         person = self.household.identify(address.channel, sender)
@@ -201,6 +206,28 @@ class Agent(Assistant):
 
     def respond(self, message: InboundMessage) -> Reply:
         return AgentReply(self, message.address, message.medium, message)
+
+    def anticipate(self, message: InboundMessage) -> None:
+        """What the turn of `message` will look things up with is known before its speaker: the modules start on it."""
+        task = asyncio.create_task(self._anticipate(message), name=f"anticipate {message.address}")
+        self._anticipating.add(task)
+        task.add_done_callback(self._anticipating.discard)
+
+    async def _anticipate(self, message: InboundMessage) -> None:
+        address = message.address
+        with attributed(purpose=CallPurpose.TURN, channel=address.channel, session=address.session):
+            try:
+                conversation = await self.conversations.current(address, message.medium)
+                earlier = await self.conversations.opened(address, conversation, limit=SAID_MESSAGES)
+                said = " ".join([*earlier, message.text.strip()][-SAID_MESSAGES:])
+                if said:
+                    await asyncio.gather(*(p.anticipate(said) for p in self._context))
+            except Exception:  # only a head start: the turn does it all again if need be
+                logger.exception("could not anticipate the turn in %s", address)
+
+    async def said(self, address: Address, conversation: str | None) -> str | None:
+        """What a turn looks things up with: the words that opened the conversation's latest turns."""
+        return " ".join(await self.conversations.opened(address, conversation, limit=SAID_MESSAGES)) or None
 
     @property
     def voice_wait_s(self) -> float | None:
@@ -307,8 +334,10 @@ class AgentReply(Reply):
         opening: InboundMessage | Notification,
         *,
         person: Person | None = None,
+        turn: Turn | None = None,
     ) -> None:
-        """`person`: whom a notification is for (who sent a message is found when the turn starts)."""
+        """`person`: whom a notification is for (who sent a message is found when the turn starts); `turn`: the turn
+        a message goes on with, the person not having been done when it was answered (`continued`)."""
         self._agent, self._address, self._person, self._medium = agent, address, person, medium
         self._speaker = Speaker.account(person.id) if person else Speaker.unknown()
         self._opening = opening
@@ -322,7 +351,15 @@ class AgentReply(Reply):
         self._worker: asyncio.Task[None] | None = None
         self._interrupted = False
         self._over = False
-        self._turn: Turn | None = None  # the turn this reply writes in, once a message opened it
+        self._turn: Turn | None = turn  # the turn this reply writes in, once a message opened it
+        self._opened = turn is not None  # its opening words are in the journal
+        self._writing: asyncio.Future[UserTurn] | None = None  # its opening words on their way to the journal
+        self._acted = False  # it called tools: what they did stands
+        # what is heard aside may not be said to it: the answer may be `SILENT`, so its first words wait (here) until
+        # they show it is not; what follows `SILENT` is the reason
+        self._may_keep_silent = isinstance(opening, InboundMessage) and opening.aside
+        self._waiting: str | None = "" if self._may_keep_silent else None
+        self._silence: str | None = None
 
     async def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
         if self._worker is not None:
@@ -359,6 +396,30 @@ class AgentReply(Reply):
         self._message.clear()
         self._end_turn()
         self._chunks.put_nowait(None)
+
+    async def continued(self, message: InboundMessage) -> Reply | None:
+        if self._interrupted or self._acted or not isinstance(self._opening, InboundMessage):
+            return None
+        self._interrupted = True
+        if self._worker is not None and not self._worker.done():
+            self._worker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._worker
+        if self._writing is not None:  # whether cut or not, they are written: what follows goes on in their turn
+            await self._writing
+            self._opened = True
+        if self._turn is not None:
+            for _, answer in self._ended:  # written, never heard
+                if answer is not None:
+                    await self._turn.cut(answer, "")
+        self._message.clear()
+        self._chunks.put_nowait(None)
+        if self._opened:
+            return AgentReply(self._agent, self._address, self._medium, message, turn=self._turn)
+        opening = self._opening  # nothing in the journal yet: one message, said in two goes
+        whole = replace(message, text=f"{opening.text.strip()} {message.text.strip()}".strip(),
+                        attachments=(*opening.attachments, *message.attachments))  # fmt: skip
+        return AgentReply(self._agent, self._address, self._medium, whole)
 
     async def _produce(self) -> None:
         agent = self._agent
@@ -435,9 +496,12 @@ class AgentReply(Reply):
         heard = (a.transcript for a in kept if a.kind is AttachmentKind.VOICE and a.transcript)
         words = "\n".join(part for part in (message.text.strip(), *heard) if part)
         self._mentions = agent.mentions.named(words, self._person)
-        self._turn = await agent.conversations.turn(self._address, self._medium)
+        if self._turn is None:
+            self._turn = await agent.conversations.turn(self._address, self._medium)
         self._attribute()  # in which turn
-        said = await self._turn.said(words, self._medium, self._speaker, kept, self._mentions)
+        self._writing = asyncio.ensure_future(self._turn.said(words, self._medium, self._speaker, kept, self._mentions))
+        said = await asyncio.shield(self._writing)
+        self._opened = True
         agent.speakers.remember(message, said)
         if phrase := await agent.speakers.enrolling(message):  # a phrase of a voice being recorded
             self._say(phrase)
@@ -448,27 +512,37 @@ class AgentReply(Reply):
     async def _answer(self, conversation: str | None) -> None:
         agent = self._agent
         model = agent.models.of(self._medium)
-        history = await agent.conversations.history(
-            self._address,
-            conversation,
-            max_events=agent.settings.history_events,
-            names=agent.speakers.name_of,
-            look=agent.attachments.shown,
-            sees=model.vision,
-            reads=model.reads,
-            document_pages=model.document_pages,
-        )
         opening = self._opening
+        shared = isinstance(opening, InboundMessage) and opening.sender is None
+
+        async def instructed() -> Instructions:
+            said = await agent.said(self._address, conversation)
+            if isinstance(opening, Notification):  # not in the journal yet
+                said = " ".join(p for p in (said, opening.text) if p)
+            return await agent.instructions(
+                self._address, self._speaker, self._medium, said, shared=shared, mentions=self._mentions
+            )
+
+        history, instructions = await asyncio.gather(
+            agent.conversations.history(
+                self._address,
+                conversation,
+                max_events=agent.settings.history_events,
+                names=agent.speakers.name_of,
+                look=agent.attachments.shown,
+                sees=model.vision,
+                reads=model.reads,
+                document_pages=model.document_pages,
+            ),
+            instructed(),
+        )
         if isinstance(opening, Notification):  # not in the journal yet: read as it will be once delivered
             earlier = list(history)
             shown = await self._look(opening.seen, model, earlier)
             history = (*earlier, notification_message(opening, shown, model.vision))
-        shared = isinstance(opening, InboundMessage) and opening.sender is None
-        said = self._said(history)
-        instructions = await agent.instructions(
-            self._address, self._speaker, self._medium, said, shared=shared, mentions=self._mentions
-        )
         rules = [instructions.turn]
+        if self._may_keep_silent:
+            rules.append(OVERHEARD)
         if isinstance(opening, Notification):
             if opening.must_tell:
                 rules.append(MUST_TELL)
@@ -492,12 +566,18 @@ class AgentReply(Reply):
                     raise
                 await self._fall_back(FallbackReason.MODEL_UNAVAILABLE)
                 return
+            if self._silence is not None and not calls:  # not said to it: nothing is said
+                if self._turn is not None:
+                    await self._turn.withheld(self._silence)
+                return
+            self._let_through()
             await self._end_message(last=not calls)
             if not calls:
                 self._final = text.strip()
                 return
             messages.append(Message(role=Role.ASSISTANT, content=text, tool_calls=calls))
             agent.replies.set(self, ReplyPhase.THINKING)
+            self._acted = True
             done = await asyncio.gather(*(agent.toolbox.call(call, context, wait_s=wait_s) for call in calls))
             self._made += [file for called in done for file in called.files]
             shown = await self._look([f for called in done for f in called.seen], model, messages)
@@ -521,12 +601,6 @@ class AgentReply(Reply):
             for a in await self._agent.conversations.told(thread)
         )
 
-    def _said(self, history: Sequence[Message]) -> str | None:
-        """What a module looks up for this turn: the last messages that opened turns of the conversation (a
-        person's, Nestor's notifications), so that a follow-up ("and for her?") keeps its subject."""
-        said = [m.content for m in history if m.role is Role.USER][-SAID_MESSAGES:]
-        return " ".join(said) or None
-
     async def _round(self, messages: list[Message]) -> tuple[str, tuple[ToolCall, ...]]:
         """One model call: stream its text out, collect its tool calls."""
         agent = self._agent
@@ -539,7 +613,12 @@ class AgentReply(Reply):
         stream = model.stream(request)
         spoken = self._medium is Medium.SPOKEN
         draft = isinstance(opening, Notification)  # sent once written: a filler would go out with it
-        filler = self._slow_filler() if spoken and not draft and not self._message and not self._ended else None
+        # no filler for what may not be said to it
+        filler = (
+            self._slow_filler()
+            if spoken and not draft and not self._may_keep_silent and not self._message and not self._ended
+            else None
+        )
         try:
             async for output in stream:
                 if isinstance(output, TextDelta) and output.text:
@@ -550,7 +629,7 @@ class AgentReply(Reply):
                     if not text and self._message and not self._message[-1][-1:].isspace() and not chunk[:1].isspace():
                         chunk = f" {chunk}"  # after a filler: keep the first word apart
                     text.append(chunk)
-                    self._say(chunk)
+                    self._pass(chunk)
                 elif isinstance(output, ToolCallRequested):
                     calls.append(output.call)  # the calls asked for are the signal, whatever reason it finishes with
         finally:
@@ -558,6 +637,27 @@ class AgentReply(Reply):
                 filler.cancel()
             await stream.aclose()
         return "".join(text), tuple(calls)
+
+    def _pass(self, chunk: str) -> None:
+        """Say `chunk`, unless the answer may still be `SILENT`: its first words wait until they show it is not."""
+        if self._waiting is None:
+            self._say(chunk)
+            return
+        self._waiting += chunk
+        start = self._waiting.lstrip()
+        if start[: len(SILENT)].upper() == SILENT:  # kept silent: the rest is why
+            self._silence = start[len(SILENT) :].strip()
+        elif not SILENT.startswith(start.upper()):
+            words, self._waiting = self._waiting, None
+            self._say(words)
+
+    def _let_through(self) -> None:
+        """A round ended without keeping silent: what waited is said, and the next round may still keep silent when
+        nothing was said yet."""
+        waiting, self._silence = self._waiting, None
+        if waiting and waiting.lstrip()[: len(SILENT)].upper() != SILENT:
+            self._say(waiting)
+        self._waiting = "" if self._may_keep_silent and not (self._message or self._ended) else None
 
     def _slow_filler(self) -> asyncio.Task[None]:
         async def wait_then_say() -> None:

@@ -56,6 +56,7 @@ from nestor.modules.conversation import (
     About,
     AnswerAttached,
     AnswerCut,
+    AnswerWithheld,
     AssistantTurn,
     Attached,
     ConversationTitled,
@@ -167,6 +168,7 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         AnswerAttached,
         FallbackSpoken,
         AnswerCut,
+        AnswerWithheld,
         ConversationTitled,
         ModelFellBack,
     ),
@@ -334,6 +336,12 @@ class EventDescriber:
                     assistant=self.assistant,
                 ),
                 detail=e.text,
+                channels=[e.address],
+            ),
+            AnswerWithheld: lambda e: self._line(
+                e,
+                Message.of("journal-answer-withheld", assistant=self.assistant),
+                detail=e.reason,
                 channels=[e.address],
             ),
             FallbackSpoken: lambda e: self._line(

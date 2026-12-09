@@ -22,6 +22,7 @@ log = logging.getLogger("nestor.memory")
 BATCH = 64  # items embedded and stored together: a failure loses at most one batch
 RRF_K = 60  # the usual constant of reciprocal rank fusion: how much the first ranks weigh over the next
 CANDIDATES = 30  # how deep each list is read before fusing
+QUERIES = 16  # questions whose vector is kept, the latest: one asked ahead of its turn is found again
 
 
 class Searchable(Protocol):
@@ -56,6 +57,7 @@ class SearchIndex[T: Searchable](Component):
         self.name = f"{kind}-index"
         self.query_timeout_s = query_timeout_s  # a turn waits this long for the question's vector, then words only
         self._changed: set[str] = set()  # items to embed again or drop
+        self._queries: dict[str, asyncio.Task[Vector | None]] = {}  # the latest questions' vectors, by their text
         self._everything = False  # a full reconciliation is due
         self._dirty = asyncio.Event()
         self._idle = asyncio.Event()
@@ -71,6 +73,9 @@ class SearchIndex[T: Searchable](Component):
             with contextlib.suppress(asyncio.CancelledError):
                 await self._worker
             self._worker = None
+        for asked in self._queries.values():
+            asked.cancel()
+        self._queries.clear()
 
     def refresh(self, item: str | None = None) -> None:
         """An item changed (written, corrected, removed), or with none, any may have: catch up soon, once for
@@ -104,7 +109,26 @@ class SearchIndex[T: Searchable](Component):
         return await self._embed(present)
 
     async def query(self, text: str) -> Vector | None:
-        """The vector of a question; none when the embedder cannot answer in time (search by words only)."""
+        """The vector of a question; none when the embedder cannot answer in time (search by words only). The same
+        question asked again shortly after, or ahead of its turn (`ask`), is embedded once."""
+        return await asyncio.shield(self.ask(text))
+
+    def ask(self, text: str) -> asyncio.Task[Vector | None]:
+        """Start embedding a question, or find it started: its vector once ready, for `query`."""
+        if (asked := self._queries.pop(text, None)) is None:
+            asked = asyncio.create_task(self._query(text), name=f"{self.kind} query")
+            asked.add_done_callback(lambda done: self._forget(text, done))
+        self._queries[text] = asked  # the latest last
+        while len(self._queries) > QUERIES:
+            del self._queries[next(iter(self._queries))]
+        return asked
+
+    def _forget(self, text: str, done: asyncio.Task[Vector | None]) -> None:
+        """A question with no vector (the embedder down, too slow) is not kept: asked again, it is embedded again."""
+        if self._queries.get(text) is done and (done.cancelled() or done.exception() or done.result() is None):
+            del self._queries[text]
+
+    async def _query(self, text: str) -> Vector | None:
         try:
             return await asyncio.wait_for(self.embedder.embed_query(text), self.query_timeout_s)
         except TimeoutError:

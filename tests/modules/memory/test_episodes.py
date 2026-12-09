@@ -12,6 +12,7 @@ from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolContex
 from nestor.modules.conversation import (
     About,
     AnswerCut,
+    AnswerWithheld,
     AssistantTurn,
     Layer,
     NotificationTurn,
@@ -319,6 +320,37 @@ async def test_an_answer_cut_short_is_summarized_as_it_was_heard() -> None:
     transcript = home.model.requests[0].messages[-1].content
     assert "Richie: Il était" in transcript and "dragon" not in transcript
     assert "Someone: Raconte" in transcript, "an unknown speaker is no one of the household"
+
+
+async def test_talk_kept_silent_on_is_no_part_of_the_episode() -> None:
+    """Overheard in the room and not said to the assistant: neither its words nor its speaker make the episode."""
+    home = Home(SUMMARY)
+    async with home.consolidator:
+        await home.exchange("c1", "Quelle heure est-il ?", "Il est midi.", at=START, address=SALON)
+        aside = Exchange(conversation_id="c1", turn_id=new_id())
+        await home.journal.publish(
+            UserTurn(
+                source="t",
+                session=SALON.session,
+                address=SALON,
+                text="Tu as vu le match ?",
+                medium=Medium.SPOKEN,
+                speaker=Speaker.account(HUGO.id),
+                exchange=aside,
+                at=START,
+            )
+        )
+        await home.journal.publish(
+            AnswerWithheld(source="t", address=SALON, reason="they talk", exchange=aside, at=START)
+        )
+        home.clock.now = START + timedelta(hours=2)
+        assert await home.consolidator.consolidate_due() == 1
+
+    transcript = home.model.requests[0].messages[-1].content
+    assert "Quelle heure" in transcript and "match" not in transcript
+    kept = await home.episodes.find("c1")
+    assert kept is not None
+    assert kept.participants == (LEA.id,)
 
 
 def tools(home: Home, recall: RecallSettings | None = None) -> MemoryTools:

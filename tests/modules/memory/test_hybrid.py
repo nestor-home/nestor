@@ -144,3 +144,44 @@ async def test_an_unexpected_failure_never_stops_the_index_from_keeping_up(tmp_p
         assert memories.index is not None
         indexed = await memories.index.vectors.fingerprints(embedder.space, "memory")
     assert first.id not in indexed and len(indexed) == 1, "the failed one waits for the next start"
+
+
+class _Counting(ConceptEmbedder):
+    def __init__(self, concepts: dict[str, str]) -> None:
+        super().__init__(concepts)
+        self.queries: list[str] = []
+
+    async def embed_query(self, text: str) -> Vector:
+        self.queries.append(text)
+        return await super().embed_query(text)
+
+
+async def test_a_question_asked_ahead_of_its_turn_is_embedded_once(tmp_path: Path) -> None:
+    """A turn's words are embedded while its speaker is recognised: the turn finds the vector ready."""
+    embedder = _Counting(CONCEPTS)
+    async with embedder, open_memories(tmp_path, embedder) as (memories, _):
+        ids = await remembered(memories)
+        memories.ask("Je mets du jambon ?")
+        found = await recall(memories, "Je mets du jambon ?", limit=1)
+        await recall(memories, "Le code ?", limit=1)
+    assert [m.id for m in found] == [ids["est"]]
+    assert embedder.queries == ["Je mets du jambon ?", "Le code ?"]
+
+
+async def test_a_question_whose_vector_failed_is_embedded_again_when_asked_again(tmp_path: Path) -> None:
+    """A provider down for a moment leaves a question to its words once, not until it falls out of the latest."""
+
+    class Down(_Counting):
+        async def embed_query(self, text: str) -> Vector:
+            if not self.queries:
+                self.queries.append(text)
+                raise ProviderError("embedder", "down", transient=True)
+            return await super().embed_query(text)
+
+    embedder = Down(CONCEPTS)
+    async with embedder, open_memories(tmp_path, embedder) as (memories, _):
+        ids = await remembered(memories)
+        await recall(memories, "Je mets du jambon ?", limit=1)
+        found = await recall(memories, "Je mets du jambon ?", limit=1)
+    assert [m.id for m in found] == [ids["est"]], "found by meaning the second time"
+    assert embedder.queries == ["Je mets du jambon ?", "Je mets du jambon ?"]

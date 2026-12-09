@@ -7843,8 +7843,32 @@
                     "suggest_keys": null,
                     "suggest_values": null,
                     "variants": null,
-                    "title": "Listening after a wake or a question (seconds)",
+                    "title": "Listening after a wake (seconds)",
                     "help": "Nobody speaks within it: the satellite goes back to sleep."
+                  }
+                },
+                "idle_s": {
+                  "default": 10.0,
+                  "exclusiveMinimum": 0,
+                  "title": "Idle S",
+                  "type": "number",
+                  "x-nestor": {
+                    "field": "idle_s",
+                    "title_id": "config-channel-satellites-voicesettings-idle_s",
+                    "help_id": "config-channel-satellites-voicesettings-idle_s-help",
+                    "fallback_title_id": "config-field-idle_s",
+                    "secret": false,
+                    "secret_values": false,
+                    "advanced": false,
+                    "group": "channel-satellites-voicesettings",
+                    "reference": null,
+                    "model_type": null,
+                    "brands": null,
+                    "suggest_keys": null,
+                    "suggest_values": null,
+                    "variants": null,
+                    "title": "Conversation kept open after an answer (seconds)",
+                    "help": "Nothing said to the assistant within it: the satellite goes back to sleep. A conversation also ends when the person closes it."
                   }
                 }
               },

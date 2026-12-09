@@ -1,15 +1,14 @@
 """When does the user's turn start and end, and when does their speech cut the assistant off?
 
-Measured on recordings (see the voice proof of concept): Silero VAD detects speech, Smart Turn v3
-decides after each pause whether the sentence is complete, and gives the turn anyway after 1.5 s of
-silence when it judges it incomplete (as many hesitations kept as with Pipecat's 3 s default, 1.5 s
-faster). An acknowledgement ("mmh", "ouais", "yeah", `acknowledgements.py`) while the assistant speaks does not cut it
-off; a real reply ("attends", "non", a question) does. VAD alone cannot tell them apart: the first
-transcribed words, or speech that lasts, decide.
+Measured on recordings by the `turns` bench (`bench.py`): Silero VAD detects speech and reports a pause after 0.3 s
+of silence, Smart Turn v3 then decides whether the sentence is complete, and gives the turn anyway after 1.5 s of
+silence when it judges it incomplete. Asked after 0.2 s, Smart Turn took a hesitation for an end and cut one sentence
+with pauses in eight in two turns; after 0.3 s, none, for 0.1 s more before an answer. An acknowledgement ("mmh",
+"ouais", "yeah", `acknowledgements.py`) while the assistant speaks does not cut it off; a real reply ("attends",
+"non", a question) does. VAD alone cannot tell them apart: the first transcribed words, or speech that lasts, decide.
 """
 
 import asyncio
-from dataclasses import dataclass
 
 from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
@@ -31,18 +30,8 @@ from pipecat.turns.user_start.base_user_turn_start_strategy import BaseUserTurnS
 from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
+from nestor.adapters.channels.satellites.settings import TurnSettings
 from nestor.modules.channels.acknowledgements import is_acknowledgement
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class TurnSettings:
-    """Turn detection tuning; the defaults are the measured ones."""
-
-    vad_start_s: float = 0.15
-    vad_stop_s: float = 0.2
-    incomplete_stop_s: float = 1.5  # silence after which a turn Smart Turn judges incomplete is given anyway
-    stop_timeout_s: float = 5.0  # a turn that no strategy ends is ended after this silence
-    long_speech_s: float = 1.2  # speech this long over the assistant cuts it off, even mistranscribed
 
 
 class BackchannelAwareStart(BaseUserTurnStartStrategy):

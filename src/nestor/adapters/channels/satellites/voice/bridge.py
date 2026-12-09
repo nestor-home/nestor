@@ -4,14 +4,15 @@ The assistant is not a Pipecat service: it lives behind the `Assistant` port. `A
 takes its place in the pipeline. For each user turn it streams the assistant's reply as LLM text
 frames, so that the synthesis and the eager sentence flush work as with a language model; when the
 user cuts in, it tells the reply what was actually heard, as reported by `PlayedText` behind the
-speaker. Turns only reach the assistant while the device is awake (`WakeGate`), and announcements wait until it
-sleeps and nobody speaks near it.
+speaker; cut before anything of it was heard, the reply waits for what the user says next, which goes on with it in
+the same turn (a sentence said in two goes). Turns only reach the assistant while the device is awake (`WakeGate`),
+and announcements wait until it sleeps and nobody speaks near it.
 """
 
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
@@ -27,6 +28,7 @@ from pipecat.frames.frames import (
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor, FrameProcessorSetup
 
+from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.core import ProviderError
@@ -88,7 +90,9 @@ class AssistantBridge(FrameProcessor):
     - Whoever speaks to the awake device is answered: a satellite is a place. `listener`, when voices are
       recognised, says who it was.
     - One reply at a time: a new turn or the user cutting in drops the current one, and a reply cut
-      before its end is interrupted with the text played so far.
+      before its end is interrupted with the text played so far; one cut before a word of it was heard is `held`
+      until the next turn, which continues it (`Reply.continued`).
+    - What a turn will look things up with starts while its voice is recognised (`Assistant.anticipate`).
     - `announce` speaks an unprompted message once the device has been asleep, with nobody speaking near it
       and nothing playing, for `quiet_s`.
     - `shown`, when given, receives the words of each reply and announcement as they go to the
@@ -114,6 +118,7 @@ class AssistantBridge(FrameProcessor):
         self._gate = gate
         self._quiet_s = quiet_s
         self._answer: _Answer | None = None
+        self._held: _Answer | None = None  # cut before a word of it was heard: the next turn may go on with it
         self._bot_speaking = False
         self._speaking = asyncio.Lock()  # a response's frames are never interleaved with another's
         self._announcements: asyncio.Queue[tuple[str, bool, asyncio.Future[None]]] = asyncio.Queue()
@@ -134,10 +139,16 @@ class AssistantBridge(FrameProcessor):
         if isinstance(frame, InterruptionFrame):
             answer = await self._drop()  # before the interruption goes on, so no text follows it
             await self.push_frame(frame, direction)
-            await self._tell_heard(answer)
+            if answer is not None and not self._bot_speaking and self._unheard(answer):
+                await self._tell_heard(self._held)
+                self._held = answer
+            else:
+                await self._tell_heard(answer)
             return
-        elif isinstance(frame, BotStartedSpeakingFrame | BotStoppedSpeakingFrame):
+        if isinstance(frame, BotStartedSpeakingFrame | BotStoppedSpeakingFrame):
             self._bot_speaking = isinstance(frame, BotStartedSpeakingFrame)
+        elif isinstance(frame, WakeFrame) and not frame.awake:
+            await self._tell_heard(self._release())  # asleep: no turn goes on with it
         await self.push_frame(frame, direction)
 
     async def setup(self, setup: FrameProcessorSetup) -> None:
@@ -154,16 +165,28 @@ class AssistantBridge(FrameProcessor):
     async def _on_turn(self, context: LLMContext) -> None:
         text = _last_user_text(context)
         context.set_messages([])  # the conversation lives in the assistant, not in the pipeline
+        previous = await self._drop()
+        if previous is None or not self._unheard(previous):
+            await self._tell_heard(previous)
+            previous = self._release()
+        else:
+            await self._tell_heard(self._release())
         if not text or not self._gate.awake:  # asleep: the person cut the listening before the turn ended
+            await self._tell_heard(previous)
             return
-        await self._cut()
         start = LLMFullResponseStartFrame()
         await self._gate.answering(start.id)
-        wait_s = self._assistant.voice_wait_s
-        heard = await self._listener.heard(wait_s) if self._listener is not None and wait_s else None
-        reply = self._assistant.respond(
-            InboundMessage(address=self._address, sender=None, text=text, medium=Medium.SPOKEN, heard=heard)
+        message = InboundMessage(
+            address=self._address, sender=None, text=text, medium=Medium.SPOKEN, aside=self._gate.answered
         )
+        self._assistant.anticipate(message)  # meanwhile: who spoke, what was said before
+        wait_s = self._assistant.voice_wait_s
+        if self._listener is not None and wait_s:
+            message = replace(message, heard=await self._listener.heard(wait_s))
+        reply = await previous.reply.continued(message) if previous is not None else None
+        if reply is None:
+            await self._tell_heard(previous)
+            reply = self._assistant.respond(message)
         self._answer = _Answer(reply, start, self.create_task(self._stream(reply, start)))
 
     async def _stream(self, reply: Reply, start: LLMFullResponseStartFrame) -> None:
@@ -181,6 +204,15 @@ class AssistantBridge(FrameProcessor):
 
     async def _cut(self) -> None:
         await self._tell_heard(await self._drop())
+        await self._tell_heard(self._release())
+
+    def _release(self) -> _Answer | None:
+        held, self._held = self._held, None
+        return held
+
+    def _unheard(self, answer: _Answer) -> bool:
+        """Whether nothing of `answer` reached the user yet."""
+        return not (self._played.finished(answer.start.id) or self._played.heard(answer.start.id))
 
     async def _drop(self) -> _Answer | None:
         """Stop streaming the current reply."""

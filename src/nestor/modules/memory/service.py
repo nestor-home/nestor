@@ -126,6 +126,11 @@ class Memories:
         """The vector of a question, to recall by meaning; none without an index or in time."""
         return await self.index.query(text) if self.index else None
 
+    def ask(self, text: str) -> None:
+        """Start embedding a question ahead of its turn, so that `query` finds it ready; nothing without an index."""
+        if self.index:
+            self.index.ask(text)
+
     async def recall(
         self,
         query: str,

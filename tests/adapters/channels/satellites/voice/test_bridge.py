@@ -48,7 +48,7 @@ async def woken(
     await wake.audio(True)
     if awake:
         await wake.wake(Wake.MANUAL)
-    gate = WakeGate(wake, listen_s=60)
+    gate = WakeGate(wake, listen_s=60, idle_s=60)
     return AssistantBridge(assistant, address=ROOM, played=PlayedText(gate.played), gate=gate, quiet_s=quiet_s), wake
 
 
@@ -142,6 +142,72 @@ async def test_a_new_turn_drops_the_unfinished_reply_which_was_not_heard() -> No
     assert spoken(down).endswith("Réponse à deux, avec beaucoup de mots.")
 
 
+class _Going(Reply):
+    """Answers slowly; the next words of the person go on with it."""
+
+    def __init__(self, text: str, *, went_on: list[str]) -> None:
+        self.text, self._went_on = text, went_on
+        self.heard: str | None = None
+
+    async def __aiter__(self) -> AsyncIterator[str]:
+        await asyncio.sleep(0.2)
+        yield f"Réponse à {self.text}."
+
+    async def interrupt(self, heard: str) -> None:
+        self.heard = heard
+
+    async def continued(self, message: InboundMessage) -> Reply:
+        self._went_on.append(message.text)
+        return _Going(f"{self.text} {message.text}", went_on=self._went_on)
+
+
+class _Patient(Assistant):
+    def __init__(self) -> None:
+        self.went_on: list[str] = []
+        self.replies: list[_Going] = []
+
+    def identify(self, address: Address, sender: Sender) -> PersonId | None:
+        return None
+
+    def respond(self, message: InboundMessage) -> Reply:
+        self.replies.append(_Going(message.text, went_on=self.went_on))
+        return self.replies[-1]
+
+
+async def test_words_said_before_the_reply_is_heard_go_on_with_its_turn() -> None:
+    """A sentence said in two goes is one turn: the reply nothing of which was heard is not interrupted, the next
+    words continue it, and only the reply to both is spoken."""
+    assistant = _Patient()
+    down = await run(
+        await bridge_for(assistant),
+        [turn("Allume la lumière du"), SleepFrame(0.05), InterruptionFrame(), turn("salon"), SleepFrame(0.5)],
+    )
+
+    [first] = assistant.replies
+    assert assistant.went_on == ["salon"]
+    assert first.heard is None, "interrupted as if it had been cut"
+    assert spoken(down) == "Réponse à Allume la lumière du salon."
+
+
+async def test_once_part_of_the_reply_was_heard_the_next_words_open_their_own_turn() -> None:
+    assistant = _Patient()
+    await run(
+        await bridge_for(assistant),
+        [
+            turn("Quelle heure est-il"),
+            SleepFrame(0.1),
+            TTSTextFrame("Réponse", "word"),  # played behind the speaker
+            SleepFrame(0.05),
+            InterruptionFrame(),
+            turn("et demain"),
+            SleepFrame(0.5),
+        ],
+    )
+
+    first, second = assistant.replies
+    assert (first.heard, second.text, assistant.went_on) == ("Réponse", "et demain", [])
+
+
 class _Stuck(Reply):
     async def __aiter__(self) -> AsyncIterator[str]:
         yield "Je réfléchis"
@@ -221,7 +287,7 @@ async def test_an_announcement_ending_as_the_device_wakes_leaves_it_listening() 
     does not put it back to sleep."""
     wake = FakeLink().wake
     await wake.audio(True)
-    gate = WakeGate(wake, listen_s=60)
+    gate = WakeGate(wake, listen_s=60, idle_s=60)
     announced = LLMFullResponseStartFrame()  # the bridge started it while the device slept
     await wake.wake(Wake.WORD, word="hey jarvis", score=0.9)
     await gate.played(announced.id, "Ta lessive est terminée.")

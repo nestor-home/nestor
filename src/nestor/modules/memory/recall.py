@@ -78,5 +78,15 @@ async def for_turn(
     return TurnMemories(shown, found, latest, found_episodes)
 
 
+async def anticipate(memories: Memories, said: str, settings: RecallSettings) -> None:
+    """Embed `said` ahead of its turn when that turn will search the memories with it (`for_turn`), so that it does
+    not wait for the embedding then. The person's episodes are left to the turn: who speaks is not known yet."""
+    if settings.strategy is Strategy.RECENT or not settings.found:
+        return
+    if settings.strategy is Strategy.BOTH and len(await memories.recent(limit=settings.recent)) < settings.recent:
+        return  # every memory is shown: nothing is searched
+    memories.ask(said)
+
+
 async def _nothing() -> list:
     return []

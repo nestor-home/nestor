@@ -61,6 +61,15 @@ class AssistantTurn(Event, event_type="conversation.turn.assistant"):
     exchange: Exchange | None = None  # None outside a turn: composed, or cut before its turn began
 
 
+class AnswerWithheld(Event, event_type="conversation.turn.withheld"):
+    """The assistant kept silent: what it heard in the room was not said to it (people talking to each other).
+    `reason` says why, in its words."""
+
+    address: Address
+    reason: str = ""
+    exchange: Exchange
+
+
 class FallbackSpoken(Event, event_type="conversation.fallback"):
     """A provider failed or stalled and the assistant said so instead of staying silent."""
 

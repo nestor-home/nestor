@@ -4,12 +4,12 @@ A device is asleep from its welcome: whatever audio it sends is dropped before t
 wakes when it says so (`observation.wake`): its word, a person's action on it, or `intent.listen` it took to hear the
 answer to the question the core just said (a device ignores one it may not take, W5: unconfirmed, nothing opens). A
 wake while its audio is down opens nothing: the core could not hear it, so the device is told to sleep again. It
-sleeps when the core says so (`intent.sleep`: answered, or nobody spoke), when the person cuts it
-(`observation.wake.cancelled`), or when its link or its audio goes down. Every change is journaled (`satellite.woke`,
-`satellite.slept`, `satellite.audio.*`), so a false wake reads directly in the journal.
+sleeps when the core says so (`intent.sleep`: the conversation was closed, or nothing was said to the assistant),
+when the person cuts it (`observation.wake.cancelled`), or when its link or its audio goes down. Every change is
+journaled (`satellite.woke`, `satellite.slept`, `satellite.audio.*`), so a false wake reads directly in the journal.
 
-The voice session of the device (`listener`) follows the changes: it shows them on the body, times the silence after
-a wake, and cuts a reply when the person cut the listening.
+The voice session of the device (`listener`) follows the changes: it shows them on the body, decides when the
+conversation ends, and cuts a reply when the person cut the listening.
 """
 
 import logging
@@ -66,7 +66,7 @@ class Wakefulness:
         self._hears = hears
         self._awaits_answers = awaits_answers
         self.awake = False
-        self.talking = False  # someone speaks near it, as it reports while asleep (`observation.speech.activity`, W6)
+        self.talking = False  # someone speaks near it, as it reports (`observation.speech.activity`, W6)
         self.listener: WakeListener | None = None
         self._turn = False  # someone spoke to the assistant since it woke
         self._confirm_by: float | None = None  # until when a device may confirm the `intent.listen` sent (monotonic)
@@ -96,7 +96,7 @@ class Wakefulness:
             self._send(wire.SleepIntent(reason=SleepReason.NO_SPEECH))
             return
         self.awake, self._turn = True, False
-        self.talking = False  # awake, the core hears the room itself; asleep again, the device reports anew (W6)
+        self.talking = False  # what it reported before its wake is stale: it reports anew (W6)
         satellite = self._satellite
         await self._journal.publish(SatelliteWoke(source=SOURCE, device_id=satellite.id, room=satellite.room, by=by,
                                                   word=word, score=score))  # fmt: skip
@@ -104,11 +104,11 @@ class Wakefulness:
             await self.listener.woke(by)
 
     async def sleep(self, reason: Sleep) -> None:
-        """The microphone closes; the device is told when the core decided it (answered, nobody spoke)."""
+        """The microphone closes; the device is told when the core decided it (closed, nothing said to it)."""
         if not self.awake:
             return
         self.awake = False
-        if reason in (Sleep.ANSWERED, Sleep.NO_SPEECH):
+        if reason in (Sleep.ENDED, Sleep.NO_SPEECH):
             self._send(wire.SleepIntent(reason=SleepReason(reason.value)))
         satellite = self._satellite
         await self._journal.publish(SatelliteSlept(source=SOURCE, device_id=satellite.id, room=satellite.room,

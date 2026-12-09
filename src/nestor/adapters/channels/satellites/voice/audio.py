@@ -94,6 +94,14 @@ class SatelliteVoice(AudioOffers):
     def reachable(self, to: Address) -> bool:
         return any(s.address == to for s in self._sessions.values())
 
+    def listening(self, at: Address) -> bool:
+        """Whether a conversation is open aloud at `at`: a device of that room is awake."""
+        return any(s.address == at and s.wake.awake for s in self._sessions.values())
+
+    async def end(self, at: Address) -> None:
+        """Close the conversation open aloud at `at`: each awake device of the room sleeps once its reply is played."""
+        await asyncio.gather(*(s.end() for s in self._sessions.values() if s.address == at))
+
     async def say(self, to: Address, text: str, timeout_s: float, *, listen: bool = False) -> None:
         """Speak an unprompted message in a room once nobody is speaking there; `listen`: said to the person known to
         be there, who may answer a question it ends with without waking the device."""

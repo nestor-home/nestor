@@ -31,6 +31,7 @@ from nestor.modules.cognition.tools import ToolCompleted
 from nestor.modules.conversation.events import (
     AnswerAttached,
     AnswerCut,
+    AnswerWithheld,
     AssistantTurn,
     FallbackSpoken,
     NotificationTurn,
@@ -41,6 +42,7 @@ from nestor.modules.conversation.history import (
     IMAGE_BYTES,
     Names,
     Shown,
+    addressed,
     in_conversation,
     seen_attached,
     to_messages,
@@ -116,6 +118,14 @@ class Turn:
                 text=text,
                 interrupted=interrupted,
                 exchange=self.exchange,
+            )
+        )
+
+    async def withheld(self, reason: str) -> AnswerWithheld:
+        """The assistant kept silent: what opened the turn was not said to it."""
+        return await self._publish(
+            AnswerWithheld(
+                source=SOURCE, session=self.address.session, address=self.address, reason=reason, exchange=self.exchange
             )
         )
 
@@ -237,7 +247,7 @@ class Conversations:
         events = await self.journal.history(
             *HISTORY_EVENTS, session=address.session, newest_first=True, limit=max_events
         )
-        events = in_conversation(reversed(events), conversation)
+        events = addressed(in_conversation(reversed(events), conversation))
         sent = [a for e in events for a in _files(e)]
         wanted = to_show(sent, sees, reads, document_pages)
         shown = await look(wanted) if look is not None and wanted else {}
@@ -254,6 +264,17 @@ class Conversations:
             if said.person == person:
                 return said
         return None
+
+    async def opened(self, address: Address, conversation: str | None, *, limit: int) -> list[str]:
+        """The words that opened the latest turns of `conversation`, at most `limit`, oldest first: a person's, the
+        text of a notification of Nestor's. What a turn looks things up with, so that a follow-up keeps its subject."""
+        if conversation is None:
+            return []
+        latest = await self.journal.history(
+            UserTurn, NotificationTurn, AnswerWithheld, session=address.session, newest_first=True, limit=2 * limit
+        )
+        opening = (e for e in addressed(reversed(latest)) if isinstance(e, UserTurn | NotificationTurn))
+        return [e.text for e in opening if e.exchange.conversation_id == conversation and e.text.strip()][-limit:]
 
     async def told(self, thread: str, *, limit: int = TOLD) -> list[AssistantTurn]:
         """What was answered to the last `limit` notifications of `thread`, oldest first, wherever they went: what the

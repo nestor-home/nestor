@@ -140,8 +140,9 @@ class Attachment:
 class InboundMessage:
     """A message to the assistant. `sender` is the account the channel authenticated; `None` on a shared device (a
     satellite), which vouches for the place only: whoever is there may speak. `heard` is what their voice told,
-    when it was said and voices are recognised. `text` may be empty when `attachments` carry the message (a photo
-    without a caption, a voice message)."""
+    when it was said and voices are recognised. `aside`: heard in a room where the conversation stayed open after an
+    answer, it may be people talking to each other rather than to the assistant. `text` may be empty when
+    `attachments` carry the message (a photo without a caption, a voice message)."""
 
     address: Address
     sender: Sender | None
@@ -149,6 +150,7 @@ class InboundMessage:
     medium: Medium = Medium.WRITTEN  # typed or said: the answer takes the same way
     attachments: tuple[Attachment, ...] = ()
     heard: Heard | None = None
+    aside: bool = False
     id: str = field(default_factory=new_id)
     at: datetime = field(default_factory=utc_now)
 

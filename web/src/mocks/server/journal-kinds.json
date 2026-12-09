@@ -5,6 +5,7 @@
   "conversation.turn.attached": "conversation",
   "conversation.fallback": "conversation",
   "conversation.turn.cut": "conversation",
+  "conversation.turn.withheld": "conversation",
   "conversation.titled": "conversation",
   "model.fell-back": "conversation",
   "initiative.considered": "delivery",
