@@ -7348,6 +7348,108 @@
         }
       }
     },
+    "/api/v1/media/ice": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Media Ice",
+        "description": "The ICE servers the caller's browser gathers with for its next session, with credentials of its own (R2): asked\njust before each offer, as they expire.",
+        "operationId": "mediaIce",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaIceOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/satellites/{device_id}/media/sessions": {
       "post": {
         "tags": [
@@ -17040,6 +17142,7 @@
               "media_off",
               "media_offline",
               "media_unable",
+              "media_unreachable",
               "last_owner",
               "memory_shared",
               "memory_unknown",
@@ -17640,6 +17743,55 @@
           "confirmed_when"
         ],
         "title": "HomeToolOut"
+      },
+      "IceRelay": {
+        "type": "string",
+        "enum": [
+          "none",
+          "secret",
+          "fixed"
+        ],
+        "title": "IceRelay",
+        "description": "Whether a TURN server relays connections that have no direct path, and with which credentials."
+      },
+      "IceServerOut": {
+        "properties": {
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Urls"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential"
+          }
+        },
+        "type": "object",
+        "required": [
+          "urls"
+        ],
+        "title": "IceServerOut",
+        "description": "A STUN or TURN server, as the browser's `RTCIceServer` takes it: a TURN server with its credentials."
       },
       "InitiativeOut": {
         "properties": {
@@ -18714,6 +18866,23 @@
           "devices"
         ],
         "title": "MediaDevicesOut"
+      },
+      "MediaIceOut": {
+        "properties": {
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/IceServerOut"
+            },
+            "type": "array",
+            "title": "Servers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "servers"
+        ],
+        "title": "MediaIceOut",
+        "description": "The ICE servers the browser gathers with; none when the core has none: it must reach the core directly."
       },
       "MediaOfferIn": {
         "properties": {
@@ -21114,6 +21283,9 @@
             "type": "array",
             "title": "Pending Changes"
           },
+          "relay": {
+            "$ref": "#/components/schemas/IceRelay"
+          },
           "components": {
             "items": {
               "$ref": "#/components/schemas/ComponentOut"
@@ -21128,6 +21300,7 @@
           "agent",
           "restart_required",
           "pending_changes",
+          "relay",
           "components"
         ],
         "title": "SystemOut"

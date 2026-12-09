@@ -8,6 +8,7 @@ from nestor.modules.satellites import (
     VIDEO_CAPTURE,
     DeclaredCapability,
     Device,
+    IceServers,
     Manifest,
     MediaEnd,
     MediaSessionClosed,
@@ -45,6 +46,19 @@ async def test_a_member_watches_only_the_cameras_listing_them_an_owner_every_one
         assert listed.status_code == 200
         picture = await member.post("/api/v1/satellites/camera-entree/media/snapshot")
         assert picture.content == JPEG and "entree-" in picture.headers["content-disposition"]
+
+
+async def test_a_browser_gathers_with_the_core_s_servers_and_credentials_of_its_own(tmp_path: Path) -> None:
+    """R2, the browser's side: whoever may open a session asks for them before each offer; a guest may not."""
+    async with Harness(tmp_path) as admin:
+        stun, turn = "stun:turn.example.org:3478", "turn:turn.example.org:3478?transport=udp"
+        admin.nestor.ice = IceServers(stun=stun, turn=(turn,), secret="shared")
+        lucie = await admin.account("lucie", Role.MEMBER, person="lucie")
+        await admin.account("mathilde", Role.GUEST, person="mathilde")
+        direct, relay = (await (await admin.api("lucie")).get("/api/v1/media/ice")).json()["servers"]
+        assert direct == {"urls": [stun]}, "a STUN server goes without credentials, not with nulls"
+        assert relay["urls"] == [turn] and relay["username"].endswith(f":{lucie.id}") and relay["credential"]
+        assert (await (await admin.api("mathilde")).get("/api/v1/media/ice")).status_code == 403
 
 
 async def test_what_someone_watches_ends_when_they_sign_out(tmp_path: Path) -> None:

@@ -24,6 +24,21 @@ describe("the system page", () => {
     expect(within(wrong).getByRole("button", { name: /google/ })).toHaveTextContent("1 account to authorise again");
   });
 
+  it("says whether a relay carries live connections, and where to read about it", async () => {
+    const { unmount } = renderApp("/system");
+    const live = await part(/^Live connections/);
+    expect(within(live).getByText("Relay configured")).toBeVisible();
+    expect(within(live).getByText(/short-lived credentials for each device and browser/)).toBeVisible();
+    expect(within(live).getByRole("link", { name: /Reaching Nestor live/ })).toHaveAttribute(
+      "href",
+      "https://nestorhome.dev/docs/satellites/reach-live/",
+    );
+    unmount();
+    db.system.relay = "none";
+    renderApp("/system");
+    expect(await within(await part(/^Live connections/)).findByText("Direct only")).toBeVisible();
+  });
+
   it("says all is well when every component answers", async () => {
     for (const c of db.system.components) c.health = "started";
     renderApp("/system");

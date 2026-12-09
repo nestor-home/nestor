@@ -80,6 +80,7 @@ error-media-forbidden = Vous n'avez pas le droit de regarder cet appareil ni d'a
 error-media-off = Regarder et appeler demandent l'extra media sur ce serveur.
 error-media-offline = Cet appareil n'est pas connecté, ou il n'a pas répondu.
 error-media-unable = Cet appareil ne peut pas faire ça : il ne filme pas, ou il ne peut pas à la fois entendre et jouer du son.
+error-media-unreachable = Cet appareil a répondu, mais ne joint pas Nestor en direct depuis son réseau : il faut un relais (TURN) entre eux.
 error-cross-origin = Requête refusée : elle ne vient pas de cette admin.
 error-person-unknown = Cette personne ne fait pas partie du foyer.
 error-config-unavailable = Nestor n'a pas été lancé avec un fichier de configuration : rien à modifier.

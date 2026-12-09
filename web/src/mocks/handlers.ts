@@ -944,6 +944,7 @@ export const handlers = [
         agent: { name: db.system.agent.name, status: "started" },
         restart_required: db.config.restart_required,
         pending_changes: db.config.pending_changes,
+        relay: db.system.relay,
         components: db.system.components,
       } satisfies In<"SystemOut">),
   ),
@@ -1281,6 +1282,13 @@ export const handlers = [
       ];
     });
     return json({ available: true, devices } satisfies In<"MediaDevicesOut">);
+  }),
+
+  http.get(`${API}/media/ice`, ({ request }) => {
+    const refused = guard(request) ?? mediaRefused();
+    if (refused) return refused;
+    // the mock's peer reaches nothing: no server to gather with
+    return json({ servers: [] } satisfies In<"MediaIceOut">);
   }),
 
   http.post(`${API}/satellites/:id/media/sessions`, async ({ request, params }) => {

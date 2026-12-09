@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from nestor.admin.api.v1.shared import Clock, People, PersonRef
 from nestor.core import Day, PersonId
-from nestor.modules.satellites import WEEK, LiveSession, MediaAccess, Off, Offer, Privacy, Purpose, QuietHours
+from nestor.modules.satellites import WEEK, LiveSession, MediaAccess, Off, Offer, Privacy, Purpose, QuietHours, wire
 
 
 class MediaDeviceOut(BaseModel):
@@ -37,6 +37,26 @@ class MediaDeviceOut(BaseModel):
 class MediaDevicesOut(BaseModel):
     available: bool  # media can be relayed here (the `media` extra)
     devices: list[MediaDeviceOut]
+
+
+class IceServerOut(BaseModel):
+    """A STUN or TURN server, as the browser's `RTCIceServer` takes it: a TURN server with its credentials."""
+
+    urls: list[str]
+    username: str | None = None
+    credential: str | None = None
+
+
+class MediaIceOut(BaseModel):
+    """The ICE servers the browser gathers with; none when the core has none: it must reach the core directly."""
+
+    servers: list[IceServerOut]
+
+    @classmethod
+    def of(cls, servers: tuple[wire.IceServer, ...]) -> "MediaIceOut":
+        return cls(
+            servers=[IceServerOut(urls=list(s.urls), username=s.username, credential=s.credential) for s in servers]
+        )
 
 
 class MediaOfferIn(BaseModel):

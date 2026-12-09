@@ -196,6 +196,8 @@ export const api = {
   removeWakeModel: () => unwrap(client.DELETE("/api/v1/wake-word/model")),
   // watching and calling through satellites
   mediaDevices: () => unwrap(client.GET("/api/v1/media/devices")),
+  /** The ICE servers this browser gathers with, credentials of its own included: asked before each offer. */
+  mediaIce: () => unwrap(client.GET("/api/v1/media/ice")),
   /** Watches or calls through a device from the browser's WebRTC offer; answers the session and its answer. */
   openMediaSession: (device: string, purpose: MediaPurpose, offer: string) =>
     unwrap(

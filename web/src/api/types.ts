@@ -97,6 +97,7 @@ export type MediaPurpose = S["Purpose"];
 export type MediaDevice = S["MediaDeviceOut"];
 export type MediaDevices = S["MediaDevicesOut"];
 export type MediaSession = S["MediaSessionOut"];
+export type MediaIce = S["MediaIceOut"];
 export type MediaAccess = S["MediaAccessOut"];
 export type MediaAccessChange = S["MediaAccessIn"];
 export type Privacy = S["PrivacyOut"];

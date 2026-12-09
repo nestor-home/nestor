@@ -12,6 +12,7 @@ import {
   RadioTower,
   RotateCw,
   Server,
+  Waypoints,
   Workflow,
   Wrench,
 } from "lucide-react";
@@ -121,6 +122,9 @@ export function SystemView() {
           ) : null}
           <Section title={t("sys-instance")}>
             <Instance system={system.data} />
+          </Section>
+          <Section title={t("sys-live")}>
+            <Relay relay={system.data.relay} />
           </Section>
           {GROUPS.map((group) => {
             const list = components.filter(group.has);
@@ -324,6 +328,30 @@ function Instance({ system }: { system: SystemInfo }) {
         ) : null}
       </div>
       <UpdateAvailable compact={false} />
+    </div>
+  );
+}
+
+/** Whether a relay carries live connections that have no direct path to Nestor, and the page that explains it. */
+function Relay({ relay }: { relay: SystemInfo["relay"] }) {
+  const t = useT();
+  const { locale } = useLocale();
+  return (
+    <div className="surface flex flex-wrap items-center gap-x-4 gap-y-4 p-5">
+      <IconTile icon={Waypoints} tone={relay === "none" ? "ink" : "sage"} size="lg" />
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="title-card text-ink">{t("sys-relay-title", { relay })}</p>
+        <p className="mt-1 text-body text-ink-muted">{t("sys-relay", { relay })}</p>
+      </div>
+      <a
+        href={docsUrl("satellites/reach-live", locale)}
+        target="_blank"
+        rel="noreferrer"
+        className={buttonVariants({ variant: "ghost" })}
+      >
+        {t("sys-relay-docs")}
+        <ExternalLink className="size-4" aria-hidden="true" />
+      </a>
     </div>
   );
 }
