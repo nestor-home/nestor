@@ -148,15 +148,16 @@ class TurnServer(asyncio.DatagramProtocol):
                     allocation.relay.close()
                     del self._allocations[client]
                 attributes = {"LIFETIME": min(lifetime, LIFETIME_S)}
-            case stun.Method.CREATE_PERMISSION:
-                allocation.permitted.add(request.attributes["XOR-PEER-ADDRESS"][0])
-                attributes = {}
-            case stun.Method.CHANNEL_BIND:
-                peer = request.attributes["XOR-PEER-ADDRESS"]
-                allocation.channels[request.attributes["CHANNEL-NUMBER"]] = peer
+            case stun.Method.CREATE_PERMISSION if peer := request.attributes.get("XOR-PEER-ADDRESS"):
                 allocation.permitted.add(peer[0])
                 attributes = {}
-            case _:
+            case stun.Method.CHANNEL_BIND if (peer := request.attributes.get("XOR-PEER-ADDRESS")) and (
+                number := request.attributes.get("CHANNEL-NUMBER")
+            ):
+                allocation.channels[number] = peer
+                allocation.permitted.add(peer[0])
+                attributes = {}
+            case _:  # an unknown method, or one missing what it needs
                 attributes = {"ERROR-CODE": (400, "Bad Request")}
         self._answer(request, client, attributes, key)
 
