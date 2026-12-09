@@ -13,9 +13,11 @@ from nestor.runtime.plugins import AdapterSettings, Services
 class SherpaOnnxSpeakerSettings(AdapterSettings):
     """A voice model run by sherpa-onnx."""
 
-    # a catalogue name, or an `.onnx` path; the admin shows the mark of whoever published a catalogue model
+    # a catalogue name, or an `.onnx` path; the admin shows the mark of whoever published a catalogue model. CAM++
+    # by default: on the `speaker-id` bench, it is the one that best tells voices apart through a far microphone
     model: str = Field(
-        json_schema_extra={"examples": list(SPEAKERS), "brands": {name: m.brand for name, m in SPEAKERS.items()}}
+        default="3dspeaker-campplus-zh-en",
+        json_schema_extra={"examples": list(SPEAKERS), "brands": {name: m.brand for name, m in SPEAKERS.items()}},
     )
     # CPU threads of one voiceprint: a Raspberry Pi has 4 cores, and the voice pipeline needs the others
     threads: PositiveInt = Field(default=1, le=16, json_schema_extra={"advanced": True})

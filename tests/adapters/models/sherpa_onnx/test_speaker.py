@@ -51,13 +51,13 @@ def releases() -> Iterator[respx.MockRouter]:
 
 
 def test_a_catalogued_model_brings_its_space_and_calibrated_threshold(tmp_path: Path) -> None:
-    voices = speaker.create({"model": "titanet-small"}, "voice", services(tmp_path))
+    voices = speaker.create({}, "voice", services(tmp_path))  # CAM++ unless told otherwise: the best when far
     assert isinstance(voices, SherpaOnnxSpeaker)
-    model = SPEAKERS["titanet-small"]
-    assert voices.space.dimensions == model.dimensions and voices.space.model == "titanet-small"
+    model = SPEAKERS["3dspeaker-campplus-zh-en"]
+    assert voices.space.dimensions == model.dimensions and voices.space.model == "3dspeaker-campplus-zh-en"
     assert voices.threshold == model.threshold
     assert voices.path == tmp_path / SPEAKER_FOLDER / model.file
-    assert voices.details()["model"] == "titanet-small" and voices.details()["threads"] == "1"
+    assert voices.details()["model"] == "3dspeaker-campplus-zh-en" and voices.details()["threads"] == "1"
     assert speaker.create({"model": "titanet-small", "threshold": 0.6}, "v", services(tmp_path)).threshold == 0.6
 
 
