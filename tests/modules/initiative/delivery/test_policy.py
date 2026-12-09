@@ -120,8 +120,8 @@ def test_an_answer_goes_back_where_the_conversation_goes_on_as_it_was_asked_what
 
 
 def test_an_answer_never_follows_presence_once_its_conversation_is_over() -> None:
-    """Asked in writing, it is written there; asked aloud, where the person reads (aloud there only with nowhere to
-    write); asked where no answer goes back, written to them. Wherever presence puts them meanwhile."""
+    """Asked in writing, it is written there; asked aloud, where the person reads; asked where no answer goes back,
+    written to them. Wherever presence puts them meanwhile."""
     salon, web = Address("voice", "salon"), Address("web", "x")
     in_bureau = at(Granularity.PERSON_ROOM, home=True, room="bureau")
     for presence in (None, in_bureau):
@@ -132,9 +132,31 @@ def test_an_answer_never_follows_presence_once_its_conversation_is_over() -> Non
         assert said.reason == Message.of("delivery-answer-after-conversation")
         elsewhere = plan(presence, unprompted=False)
         assert (elsewhere.spoken, elsewhere.written) == (None, TELEGRAM), presence
+
+
+def test_an_answer_for_someone_with_nowhere_to_write_finds_them_as_what_is_unprompted() -> None:
+    """Its conversation over, or asked where none goes back (the admin, a task's reminder), it goes where presence
+    places them; never aloud in the quiet hours nor where do not disturb holds."""
     grandma = Person(id=PersonId("mamie"), name="Mamie")
-    told = POLICY.plan(grandma, channels=CHANNELS, presence=None, origin=salon, now=NOON, unprompted=False)
-    assert (told.spoken, told.written) == (salon, None)
+    salon, bureau = Address("voice", "salon"), Address("voice-bureau", "bureau")
+
+    def answer(presence: Presence | None, *, now: datetime = NOON, **kwargs: Any) -> Plan:
+        return POLICY.plan(grandma, channels=CHANNELS, presence=presence, now=now, unprompted=False, **kwargs)
+
+    def where(room: str | None) -> Presence:
+        return Presence(granularity=Granularity.PERSON_ROOM, people={grandma.id: Whereabouts(home=True, room=room)})
+
+    for origin in (salon, None):
+        assert answer(where("bureau"), origin=origin).spoken == bureau, origin
+        assert answer(where(None), origin=origin).spoken == salon, f"the main satellite ({origin})"
+        night = answer(where("salon"), origin=origin, now=NIGHT)
+        assert (night.spoken, night.written, night.reason) == (None, None, Message.of("delivery-quiet-hours"))
+        hushed = answer(where("salon"), origin=origin, silenced=lambda room: room == "salon")
+        assert hushed.spoken is None and hushed.reason == Message.of(
+            "delivery-do-not-disturb", person="Mamie", room="salon"
+        ), origin
+    assert answer(None, origin=salon).spoken == salon, "nothing tells where they are: back where it was asked"
+    assert answer(None, origin=salon, silenced=lambda room: room == "salon").spoken is None
 
 
 def test_a_written_request_is_always_written() -> None:

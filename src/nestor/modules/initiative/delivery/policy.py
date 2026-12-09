@@ -3,9 +3,10 @@
 An answer (a slow tool's result, a task's, a confirmation's) goes back where it was asked, as it was asked: aloud to
 what was said aloud while the conversation goes on, whatever the hour or do not disturb (someone is talking with
 Nestor there), in writing to what was written. Once a spoken conversation is over, it is written where the person
-reads (aloud there only with nowhere to write); asked where no answer goes back (the admin), it is written to them.
-Unless they asked for it in writing. Presence decides only what is unprompted (an alert, a message passed on), spoken
-only when the home is sure, written otherwise; an unprompted message for a conversation still going on goes there:
+reads; asked where no answer goes back (the admin), it is written to them. Unless they asked for it in writing.
+Presence decides what is unprompted (an alert, a message passed on), and an answer with nowhere to be written once
+its conversation is over: spoken only when the home is sure, written otherwise; an unprompted message for a
+conversation still going on goes there:
 - the person wants it in writing, or is away → message where they read;
 - they are in a room with a satellite → said there; when the home only knows that they are home, by the
   household's main satellite; then a message if nobody reacts;
@@ -96,13 +97,12 @@ class DeliveryPolicy:
 
         if written:
             return Plan(spoken=None, written=fallback, reason=Message.of("delivery-asked-in-writing"))
-        if not unprompted:
-            return self._answer(
-                origin, reach, origin_open=origin_open, spoken=origin is not None and origin.channel in spoken_ids
-            )
+        spoken_origin = origin is not None and origin.channel in spoken_ids
+        if not unprompted and (answer := self._answer(origin, reach, origin_open=origin_open, spoken=spoken_origin)):
+            return answer
         if origin_open and origin is not None:  # an answer, not news: back where they talk, as they talk
             reason = Message.of("delivery-back-in-conversation")
-            if origin.channel in spoken_ids:
+            if spoken_origin:
                 return Plan(spoken=origin, written=reach, reason=reason, listen=True)
             return Plan(spoken=None, written=origin, reason=reason)
         if self.quiet_hours and self.quiet_hours.contains(local):
@@ -141,18 +141,19 @@ class DeliveryPolicy:
         return Plan(spoken=None, written=fallback, reason=Message.of("delivery-no-satellite", person=person.name))
 
     @staticmethod
-    def _answer(origin: Address | None, reach: Address | None, *, origin_open: bool, spoken: bool) -> Plan:
+    def _answer(origin: Address | None, reach: Address | None, *, origin_open: bool, spoken: bool) -> Plan | None:
         """Where an answer goes: where it was asked, as it was asked; once the spoken conversation is over, where the
-        person reads."""
+        person reads. `None` when it has nowhere to go back to (asked aloud, or where none goes back, by someone with
+        nowhere to write): then presence decides, as for what is unprompted, quiet hours and do not disturb with it."""
         back = Message.of("delivery-back-in-conversation")
+        if origin is not None and not spoken:
+            return Plan(spoken=None, written=origin, reason=back)
+        if origin is not None and origin_open:
+            return Plan(spoken=origin, written=reach, reason=back, listen=True)
+        if reach is None:
+            return None
         if origin is None:
             return Plan(spoken=None, written=reach, reason=Message.of("delivery-answer-asked-elsewhere"))
-        if not spoken:
-            return Plan(spoken=None, written=origin, reason=back)
-        if origin_open:
-            return Plan(spoken=origin, written=reach, reason=back, listen=True)
-        if reach is None:  # nowhere to write: said where it was asked
-            return Plan(spoken=origin, written=None, reason=back)
         return Plan(spoken=None, written=reach, reason=Message.of("delivery-answer-after-conversation"))
 
     @staticmethod
