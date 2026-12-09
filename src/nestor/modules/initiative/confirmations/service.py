@@ -158,6 +158,7 @@ class Confirmations(InWriting, ToolProvider, ContextProvider):
                     About(Source.CONFIRMATION, found.confirmation_id, "done"),
                     must_tell=True,
                 ),
+                unprompted=False,
                 origin=found.origin,
             )
         )
@@ -204,6 +205,7 @@ class Confirmations(InWriting, ToolProvider, ContextProvider):
                     About(Source.CONFIRMATION, request.confirmation_id),
                     must_tell=True,
                 ),
+                unprompted=False,
                 written=True,
             )
         )

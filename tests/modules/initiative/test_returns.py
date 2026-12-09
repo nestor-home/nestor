@@ -437,7 +437,7 @@ async def test_a_tool_slower_than_a_alert_s_turn_comes_back_in_the_alert_s_threa
     home = Home(model=model, tools=[slow_tool(done)])
     woken = Notification("Compte les mails de Mathis.", About(Source.ALERT, "a1"), thread="alert:a1")
     async with home.returns():
-        await home.courier.deliver(MATHIS, woken, origin=TELEGRAM)
+        await home.courier.deliver(MATHIS, woken, origin=TELEGRAM, unprompted=True)
         done.set()
         await until(home.journal, ToolResultDelivered)
     [returned] = await home.journal.history(NotificationTurn)

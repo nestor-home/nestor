@@ -133,6 +133,7 @@ class Returns(Component):
                 files=ended.files,
                 thread=task.thread,
             ),
+            unprompted=False,
             origin=turn.given_in,
         )
         if sent is not None and sent.said:
@@ -157,6 +158,7 @@ class Returns(Component):
                     must_tell=True,
                     thread=task.thread,
                 ),
+                unprompted=False,
                 origin=turn.given_in,
             )
             if sent is not None:
@@ -184,6 +186,7 @@ class Returns(Component):
                 thread=deferred.thread,
                 seen=returned.seen,
             ),
+            unprompted=False,
             origin=deferred.address,
         )
         if sent is not None and sent.said:

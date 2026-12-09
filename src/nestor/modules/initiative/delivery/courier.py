@@ -1,5 +1,6 @@
-"""The courier: decides where an unprompted message goes, delivers it, and follows up in writing
-when a spoken announcement gets no reaction (a closed door, the shower)."""
+"""The courier: decides where a message of Nestor's goes, delivers it, and follows up in writing when something it
+said aloud by itself gets no reaction (a closed door, the shower). An answer that comes back is never followed up: it
+answers a conversation, where the person asked."""
 
 import asyncio
 import contextlib
@@ -88,6 +89,7 @@ class Courier(Component):
         person: Person | None,
         notification: Notification,
         *,
+        unprompted: bool,
         origin: Address | None = None,
         written: bool = False,
         private: bool = False,
@@ -98,6 +100,9 @@ class Courier(Component):
         and its answer become a turn of that conversation. A notification with nothing to tell is withheld there
         (`DeliveryWithheld`, `said` false) and leaves no turn, unless it `must_tell`: then it goes on to the next
         place.
+        `unprompted`: Nestor brings it by itself (an alert, a message passed on), rather than answering what someone
+        asked (a slow tool's result, a task's, a confirmation's); only then does presence choose the place, and is
+        what was said aloud and got no reaction written after a while.
         `to` is a place asked for (a channel someone named): it is written there, whatever the policy.
         `private`: its content is the person's (a mail): aloud, others may hear, so the room only hears that something
         waits for them once the content is written; aloud in full only with nowhere to write. Files (a document a
@@ -111,6 +116,7 @@ class Courier(Component):
                 presence=self.presence.presence() if self.presence else None,
                 origin=origin,
                 now=utc_now(),
+                unprompted=unprompted,
                 written=written,
                 origin_open=await self._open(origin),
                 silenced=self.silenced,
@@ -148,7 +154,7 @@ class Courier(Component):
             and plan.spoken
             and (spoken := await self._send(person, plan.spoken, Medium.SPOKEN, notification, listen=plan.listen))
         ):
-            if plan.follow_up and spoken.said:
+            if unprompted and plan.follow_up and spoken.said:
                 self._watch_reaction(person, plan, notification)
             return spoken
         if (

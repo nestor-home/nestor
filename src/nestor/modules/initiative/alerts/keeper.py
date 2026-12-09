@@ -135,6 +135,7 @@ class AlertKeeper(Component):
             sent = await self.courier.deliver(
                 owner,
                 notification,
+                unprompted=True,
                 origin=alert.created_in,
                 private=item is not None and item.owner is not None,  # a mail is its owner's
             )

@@ -10,3 +10,5 @@ delivery-room-without-satellite = { $person } est dans une pièce sans satellite
 delivery-home-main-satellite = { $person } est à la maison, pièce inconnue : satellite principal ({ $room })
 delivery-no-satellite = aucun satellite là où { $person } peut se trouver
 delivery-do-not-disturb = ne pas déranger dans la pièce « { $room } », où est { $person } : par écrit
+delivery-answer-after-conversation = une réponse, demandée à voix haute dans une conversation finie : par écrit
+delivery-answer-asked-elsewhere = une réponse, demandée là où aucune ne revient : par écrit

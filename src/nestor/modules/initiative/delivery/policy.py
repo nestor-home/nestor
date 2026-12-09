@@ -1,8 +1,11 @@
 """Where and how to deliver a message from Nestor: a pure decision, explained in words.
 
-An answer to a conversation still going on goes back there, as it was asked: aloud to what was said aloud, in
-writing to what was written, whatever the hour or do not disturb (someone is talking with Nestor there). Unless they
-asked for it in writing. Anything else is unprompted, spoken only when the home is sure, written otherwise:
+An answer (a slow tool's result, a task's, a confirmation's) goes back where it was asked, as it was asked: aloud to
+what was said aloud while the conversation goes on, whatever the hour or do not disturb (someone is talking with
+Nestor there), in writing to what was written. Once a spoken conversation is over, it is written where the person
+reads (aloud there only with nowhere to write); asked where no answer goes back (the admin), it is written to them.
+Unless they asked for it in writing. Presence decides only what is unprompted (an alert, a message passed on), spoken
+only when the home is sure, written otherwise; an unprompted message for a conversation still going on goes there:
 - the person wants it in writing, or is away → message where they read;
 - they are in a room with a satellite → said there; when the home only knows that they are home, by the
   household's main satellite; then a message if nobody reacts;
@@ -57,7 +60,7 @@ class Plan:
 
     @property
     def follow_up(self) -> bool:
-        """Spoken first, then written if nobody reacts."""
+        """Spoken first, with somewhere to write: what is unprompted is written there if nobody reacts."""
         return self.spoken is not None and self.written is not None
 
 
@@ -75,12 +78,13 @@ class DeliveryPolicy:
         presence: Presence | None,
         origin: Address | None,
         now: datetime,
+        unprompted: bool,
         written: bool = False,
         origin_open: bool = False,
         silenced: Callable[[str], bool] = lambda _room: False,
     ) -> Plan:
-        """`origin_open`: the conversation it came from is still going on; `silenced`: whether a room is under do not
-        disturb."""
+        """`unprompted`: Nestor brings it by itself, rather than answering what someone asked; `origin_open`: the
+        conversation it came from is still going on; `silenced`: whether a room is under do not disturb."""
         channels = tuple(channels)
         spoken_ids = {c.channel_id for c in channels if c.spoken}
         heard = {room: Address(c.channel_id, room) for c in channels if c.channel_id in spoken_ids for room in c.rooms}
@@ -92,6 +96,10 @@ class DeliveryPolicy:
 
         if written:
             return Plan(spoken=None, written=fallback, reason=Message.of("delivery-asked-in-writing"))
+        if not unprompted:
+            return self._answer(
+                origin, reach, origin_open=origin_open, spoken=origin is not None and origin.channel in spoken_ids
+            )
         if origin_open and origin is not None:  # an answer, not news: back where they talk, as they talk
             reason = Message.of("delivery-back-in-conversation")
             if origin.channel in spoken_ids:
@@ -131,6 +139,21 @@ class DeliveryPolicy:
         if presence.of(person.id).home and self.main_room in quieted:
             return self._hushed(fallback, person, self.main_room)
         return Plan(spoken=None, written=fallback, reason=Message.of("delivery-no-satellite", person=person.name))
+
+    @staticmethod
+    def _answer(origin: Address | None, reach: Address | None, *, origin_open: bool, spoken: bool) -> Plan:
+        """Where an answer goes: where it was asked, as it was asked; once the spoken conversation is over, where the
+        person reads."""
+        back = Message.of("delivery-back-in-conversation")
+        if origin is None:
+            return Plan(spoken=None, written=reach, reason=Message.of("delivery-answer-asked-elsewhere"))
+        if not spoken:
+            return Plan(spoken=None, written=origin, reason=back)
+        if origin_open:
+            return Plan(spoken=origin, written=reach, reason=back, listen=True)
+        if reach is None:  # nowhere to write: said where it was asked
+            return Plan(spoken=origin, written=None, reason=back)
+        return Plan(spoken=None, written=reach, reason=Message.of("delivery-answer-after-conversation"))
 
     @staticmethod
     def _hushed(written: Address | None, person: Person, room: str) -> Plan:
