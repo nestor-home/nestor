@@ -14,7 +14,7 @@ class ElevenLabsTranscriptionSettings(AdapterSettings):
     model: str = "scribe_v2_realtime"  # the voice's, live
     file_model: str = "scribe_v2"  # recordings' (a voice message)
     # what people speak, ISO 639-1 (fr), the most heard first: none, Scribe finds each turn's language by itself;
-    # given, the first is the one it expects and the others those it may also hear (Scribe v3)
+    # given, the first is the one it expects and the others those it may also hear
     languages: tuple[Annotated[str, Field(pattern=r"^[a-z]{2}$")], ...] = ()
 
 

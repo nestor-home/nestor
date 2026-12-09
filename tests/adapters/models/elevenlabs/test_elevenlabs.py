@@ -86,10 +86,12 @@ class TestElevenLabsTranscription(TranscriptionModelContract):
         assert b'name="model_id"\r\n\r\nscribe_v2\r\n' in body, "the realtime model cannot read files"
         assert b'name="language_code"\r\n\r\nfr\r\n' in body
 
-    async def test_without_languages_scribe_finds_the_one_spoken(self) -> None:
-        async with self.model(languages=()) as model:
+    @pytest.mark.parametrize("languages", [(), ("fr", "en")])
+    async def test_unless_one_language_is_known_scribe_finds_the_one_spoken(self, languages: tuple[str, ...]) -> None:
+        async with self.model(languages=languages) as model:
             await model.transcribe(b"hello", "audio/ogg")
         assert b'name="language_code"' not in self.fake.requests[-1].content, "a language sent is a language forced"
+        assert "languages" not in model.details() or languages, "nothing to show when Scribe finds them"
 
 
 async def test_a_transcription_answer_that_is_not_json_is_a_provider_error() -> None:
