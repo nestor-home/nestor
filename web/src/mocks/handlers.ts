@@ -2147,6 +2147,7 @@ function pair(
     protocol: PROTOCOL,
     can_update: pending.capabilities.some((c) => c.name === "device.update"),
     update: null,
+    tools: has("device.tools") ? [] : null, // until it connects and says which
     access: { viewers: [], callers: [], camera: true, privacy: NO_RULE() },
     awaits_answers: true,
     wake: null, // until it says how it listens

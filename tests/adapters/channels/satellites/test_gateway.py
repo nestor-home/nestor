@@ -7,6 +7,7 @@ import json
 import socket
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -27,8 +28,10 @@ from nestor.modules.satellites import (
     AUDIO_PLAYBACK,
     TEXT_DISPLAY,
     TEXT_INPUT,
+    TOOLS,
     AttemptLimiter,
     Device,
+    DeviceTool,
     LinkEnd,
     Manifest,
     Pairing,
@@ -37,6 +40,7 @@ from nestor.modules.satellites import (
     SatelliteConnected,
     SatelliteDisconnected,
     SatelliteWakeWord,
+    ToolRisk,
     WakeEngine,
     WakeSensitivity,
     WakeWords,
@@ -117,6 +121,16 @@ async def paired(pairing: Pairing, manifest: Manifest) -> str:
 
 def link_url(url: str, device_id: str) -> str:
     return url.replace("http", "ws", 1) + f"/satellites/{device_id}/link"
+
+
+MALFORMED_TOOL = replace(
+    SCREEN,
+    capabilities=(*SCREEN.capabilities, DeclaredCapability(TOOLS)),
+    tools=(
+        DeviceTool(name="nod", description="Nod once.", risk=ToolRisk.WRITE,
+                   parameters={"type": "object", "properties": {"times": {"type": "count"}}}),
+    ),
+)  # fmt: skip
 
 
 def hello(manifest: Manifest, token: str) -> str:
@@ -281,10 +295,17 @@ async def test_without_a_voice_the_core_does_not_talk_and_audio_only_serves_call
             4400,
         ),
         (lambda token: hello(SCREEN, "nst1_guessed"), 4401),
+        (lambda token: hello(MALFORMED_TOOL, token), 4400),
         (lambda token: json.dumps(wire.encode(wire.Ack(of="x"))), 4400),
         (lambda token: "pas du JSON", 4400),
     ],
-    ids=["someone else's hello", "a guessed token", "no hello first", "not JSON"],
+    ids=[
+        "someone else's hello",
+        "a guessed token",
+        "a tool whose parameters are no JSON Schema",
+        "no hello first",
+        "not JSON",
+    ],
 )
 async def test_a_link_without_a_valid_hello_is_closed_with_its_reason(first: Callable[[str], str], code: int) -> None:
     async with home(voice=False) as (_, pairing, _, url):

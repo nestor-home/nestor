@@ -29,6 +29,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
+from jsonschema import Draft202012Validator, SchemaError
 
 from nestor.core import Capability, ContractError
 from nestor.http import file_response
@@ -193,6 +194,8 @@ class SatelliteGateway:
         if hello.manifest.device.id != device_id:
             said = f"introduced as {hello.manifest.device.id}"
             return await self._turn_away(socket, device_id, Close.OFF_CONTRACT, said)
+        if (malformed := _malformed_tool(hello.manifest)) is not None:
+            return await self._turn_away(socket, device_id, Close.OFF_CONTRACT, malformed)
         satellite = self._pairing.authenticate(device_id, hello.token)
         if satellite is None:
             return await self._turn_away(socket, device_id, Close.TOKEN_REFUSED, "token refused")
@@ -287,3 +290,14 @@ def _refusal(error: Exception) -> JSONResponse:
         case _:
             raise error
     return JSONResponse(body, status_code=wire.ERRORS[code], headers=headers)
+
+
+def _malformed_tool(manifest: Manifest) -> str | None:
+    """Why one of the tools `manifest` declares has parameters that are no JSON Schema, which every model provider
+    would refuse in each turn of its room (D4); `None` when all are."""
+    for tool in manifest.tools:
+        try:
+            Draft202012Validator.check_schema(tool.parameters)
+        except SchemaError as error:
+            return f"tool {tool.name}: parameters are not a JSON Schema: {error.message}"
+    return None

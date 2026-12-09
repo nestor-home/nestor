@@ -9,7 +9,7 @@ from nestor.adapters.i18n import FluentLocalizer, catalogue_dirs
 from nestor.core import PersonId, utc_now
 from nestor.core.i18n import Locale
 from nestor.modules.channels import Address, InboundMessage, Medium, Sender
-from nestor.modules.cognition.tools import Results, Tool, Toolbox
+from nestor.modules.cognition.tools import Results, Tool, Toolbox, ToolProvider
 from nestor.modules.conversation import (
     Agent,
     AgentSettings,
@@ -59,6 +59,7 @@ def make_agent(journal: Journal) -> MakeAgent:
         model: ScriptedModel | None = None,
         models: ModelChoice | None = None,
         tools: Iterable[Tool] = (),
+        providers: Iterable[ToolProvider] = (),
         context: Iterable[ContextProvider] = (),
         settings: AgentSettings | None = None,
         clock: Callable[[], datetime] = utc_now,
@@ -81,7 +82,9 @@ def make_agent(journal: Journal) -> MakeAgent:
             ),
             journal=journal,
             household=household or Household([MATHIS]),
-            toolbox=Toolbox(journal, tools, [speakers] if speakers else (), results=results, blobs=blobs),
+            toolbox=Toolbox(
+                journal, tools, [*providers, *([speakers] if speakers else ())], results=results, blobs=blobs
+            ),
             localizer=FluentLocalizer(catalogue_dirs(["nestor"])),
             channels=channels or {"voice": ChannelProfile(style="Use [laughs] sparingly.")},
             context=context,

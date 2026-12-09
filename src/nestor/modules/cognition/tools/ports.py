@@ -9,11 +9,17 @@ from nestor.modules.cognition.tools.types import Tool, ToolContext, ToolOutput
 
 
 class ToolProvider(Component, ABC):
-    """Contract: `tools` is cheap and reflects the current state (a connection enabled or revoked
-    changes it); tool names are unique across providers."""
+    """Contract: `tools` and `tools_for` are cheap and reflect the current state (a connection enabled or revoked
+    changes them); tool names are unique across providers, in each context."""
 
     @abstractmethod
-    def tools(self) -> Sequence[Tool]: ...
+    def tools(self) -> Sequence[Tool]:
+        """The tools offered in every conversation."""
+
+    def tools_for(self, context: ToolContext) -> Sequence[Tool]:
+        """The tools offered only where and to whom `context` says, besides `tools` (a device's own, in its room's
+        conversation): none by default."""
+        return ()
 
 
 class InWriting(ABC):

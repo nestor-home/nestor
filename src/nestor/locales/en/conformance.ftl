@@ -129,3 +129,7 @@ conformance-no-media-offer = no media offer within { $seconds } s
 conformance-no-video-frame = no video frame from the satellite
 conformance-media-still-open = the connection is still open
 conformance-no-picture = no picture from the satellite
+conformance-answers-tool = answers a call of its tool { $tool } with a result for that call within { $seconds } s (D1)
+conformance-refuses-unknown-tool = answers a call of a tool it never declared with an error (D2)
+conformance-no-tool-result = no result within { $seconds } s
+conformance-tool-output-instead = an output, not an error

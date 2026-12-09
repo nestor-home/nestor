@@ -674,6 +674,18 @@ const IDENTIFY = cap(
   fr("identify (light, motion or sound)", "se signaler (lumière, mouvement ou son)"),
 );
 const UPDATE = cap("device.update", fr("update itself", "se mettre à jour"));
+const TOOLS = cap("device.tools", fr("tools of its own", "outils à lui"));
+
+/** The tools the living room's Reachy offers the model, as the robot words them (in English, for the model). */
+const REACHY_TOOLS: NonNullable<Satellite["tools"]> = [
+  {
+    name: "emote",
+    description: "Show an emotion with the robot's head and antennas: joy, surprise, curiosity.",
+    risk: "write",
+  },
+  { name: "look_toward", description: "Turn the small robot's head toward a direction of the room.", risk: "write" },
+  { name: "nod", description: "Nod the robot's head once, to say yes.", risk: "write" },
+];
 
 /** The wire format satellites speak, and the software the Reachys run. */
 export const PROTOCOL = "nestor.satellite/1";
@@ -783,7 +795,7 @@ export function satellites(): Satellite[] {
       can_identify: true,
       model: "Reachy Mini",
       room: LIVING_ROOM,
-      capabilities: [MIC, SPEAKER, VAD, CAMERA, PEOPLE, FACE, HEAD, UPDATE],
+      capabilities: [MIC, SPEAKER, VAD, CAMERA, PEOPLE, FACE, HEAD, UPDATE, TOOLS],
       films: true,
       calls: true,
       paired_at: minutes(60 * 24 * 26),
@@ -799,6 +811,7 @@ export function satellites(): Satellite[] {
         version: "0.4.1",
         notes: "https://github.com/nestor-home/nestor-reachy/releases/tag/v0.4.1",
       },
+      tools: REACHY_TOOLS,
       access: { viewers: [ref("lea")], callers: [ref("jules"), ref("lea")], camera: true, privacy: NO_RULE() },
       awaits_answers: true,
       wake: SPOTS_KEYWORDS(),
@@ -821,6 +834,7 @@ export function satellites(): Satellite[] {
       protocol: PROTOCOL,
       can_update: false,
       update: null,
+      tools: null,
       access: { viewers: [], callers: [], camera: false, privacy: NO_RULE() },
       awaits_answers: false,
       wake: SPOTS_KEYWORDS(),
@@ -843,6 +857,7 @@ export function satellites(): Satellite[] {
       protocol: PROTOCOL,
       can_update: true,
       update: { state: "current", version: null, notes: null },
+      tools: null,
       access: { viewers: [], callers: [ref("lea")], camera: true, privacy: NO_RULE() },
       awaits_answers: true,
       wake: null, // it has not said yet

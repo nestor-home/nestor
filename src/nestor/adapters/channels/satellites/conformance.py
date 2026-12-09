@@ -30,7 +30,8 @@ proves; checks and what was seen instead are `Message`s of the `conformance.ftl`
 A device that films or can be called is also checked in the first scenario (M1, M2): it opens no media connection
 unless asked, opens one when asked with what was asked (its camera's video, for a call its microphone while it plays
 what the core sends), sends a still picture when asked, and ends the connection when told and at the session's longest
-duration.
+duration. A device that offers tools (D1, D2) answers a call of the first one it declares with one result for that call,
+in time, and a call of a tool it never declared with an error.
 
 Checking audio needs the `voice` extra (WebRTC), media the `media` extra (aiortc); the rest needs neither.
 
@@ -71,6 +72,7 @@ from nestor.modules.satellites import (
     SPEECH_ACTIVITY,
     TEXT_DISPLAY,
     TEXT_INPUT,
+    TOOLS,
     UPDATE,
     VIDEO_CAPTURE,
     AttemptLimiter,
@@ -111,6 +113,7 @@ NEW_WAKE_WORD = "Hey Nestor"  # the word the check changes to (W7)
 NEW_VARIANTS = ("Hey Nester", "Hay Nestor")  # their variants (W7)
 UNSUPPORTED_FORMAT = "nestor-conformance-unknown"  # a model format no device has an engine for (W7)
 UNREADABLE_MODEL = wire.WakeModelFile(format=UNSUPPORTED_FORMAT, sha256="0" * 64, size=1)  # never served (W7)
+UNDECLARED_TOOL = "nestor_conformance_unknown"  # a tool no device declares (D2)
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,8 +209,10 @@ class _Link(SatelliteSession, Online):
     """A device's link, as the probe sees it: the messages after its accepted `hello`. The probe sends
     the intents itself: the pairing service only learns the device is online."""
 
-    def __init__(self, socket: WebSocket, satellite: Satellite, allowed: frozenset[Capability]) -> None:
-        self.socket, self.satellite, self.allowed = socket, satellite, allowed
+    def __init__(
+        self, socket: WebSocket, satellite: Satellite, allowed: frozenset[Capability], manifest: Manifest
+    ) -> None:
+        self.socket, self.satellite, self.allowed, self.manifest = socket, satellite, allowed, manifest
         self._outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.ended = asyncio.Event()
         self.unread: list[Any] = []  # read ahead by a check, still to be judged by the probe
@@ -376,7 +381,7 @@ class _Core:
         return None
 
     async def _linked(self, connection: Connection, satellite: Satellite, manifest: Manifest) -> None:
-        link = _Link(connection.socket, satellite, connection.allowed)
+        link = _Link(connection.socket, satellite, connection.allowed, manifest)
         writer = asyncio.create_task(link.write())
         try:
             with self.pairing.online(satellite.id, link, manifest):
@@ -428,6 +433,7 @@ class FakeCore:
             await self._check_wake_word(core, first, findings)
             await self._check_audio(core, first, findings)
             await self._check_media(core, first, findings)
+            await self._check_tools(first, findings)
             await self.probe.run(first, first.satellite, findings)
             await first.close(Close.STOPPING)
             again = await self._next(core, findings, Message.of("conformance-reconnects"))
@@ -656,6 +662,23 @@ class FakeCore:
                          await _within(_picture(link), self.deadline_s),
                          Message.of("conformance-no-picture"))  # fmt: skip
 
+    async def _check_tools(self, link: _Link, findings: Findings) -> None:
+        """D1, D2: one result for each call, in time: for its first tool, and an error for a tool it never declared."""
+        if TOOLS not in link.allowed or not link.manifest.tools:
+            return
+        first = link.manifest.tools[0].name
+        for check, name in (("conformance-answers-tool", first), ("conformance-refuses-unknown-tool", UNDECLARED_TOOL)):
+            call = wire.ToolCallIntent(call_id=f"check-{name}", name=name, arguments={})
+            link.send(wire.encode(call))
+            result = await _read_until(link, set(), lambda m, c=call: _answers(m, c), wire.TOOL_WAIT_S)
+            if not isinstance(result, wire.ToolResult):
+                seen = Message.of("conformance-no-tool-result", seconds=wire.TOOL_WAIT_S)
+            elif name == UNDECLARED_TOOL and result.error is None:
+                seen = Message.of("conformance-tool-output-instead")
+            else:
+                seen = None
+            findings.add(Message.of(check, tool=name, seconds=wire.TOOL_WAIT_S), *_held(seen))
+
 
 class _Microphone:
     """Reads what a device's microphone sends, from now on, and notes when sound came through."""
@@ -748,6 +771,10 @@ async def _read_until(
         return await asyncio.wait_for(read(), deadline_s)
     except TimeoutError:
         return None
+
+
+def _answers(message: wire.Message, call: wire.ToolCallIntent) -> bool:
+    return isinstance(message, wire.ToolResult) and message.call_id == call.call_id
 
 
 def _is_wake_word_report(message: wire.Message) -> bool:

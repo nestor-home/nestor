@@ -111,6 +111,7 @@ capability-expression-emotion = expressions
 capability-motion-head = head movements
 capability-device-identify = identification (light, motion or sound)
 capability-device-update = remote updates
+capability-device-tools = tools of its own
 
 # Pairing methods (`pairing-method-<method, dots as dashes>`), and what the person does.
 pairing-method-device_code-display = Code on its screen

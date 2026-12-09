@@ -54,10 +54,12 @@ from nestor.modules.satellites.events import (
 from nestor.modules.satellites.types import (
     IDENTIFY,
     MAX_NAME,
+    TOOLS,
     UPDATE,
     Addition,
     AdditionStatus,
     Device,
+    DeviceTool,
     Manifest,
     MediaAccess,
     PairingMethod,
@@ -203,6 +205,7 @@ class Pairing(Component):
         self._additions: dict[str, Addition] = {}
         self._online: dict[str, Online] = {}
         self._updates: dict[str, UpdateStatus] = {}  # what each online device last reported about its software
+        self._tools: dict[str, tuple[DeviceTool, ...]] = {}  # the tools each online device declares
         self._wakes: dict[str, WakeWordReport] = {}  # how each paired device last said it listens for the wake word
         self._seen: dict[str, datetime] = {}  # when each device last connected or disconnected
 
@@ -541,6 +544,11 @@ class Pairing(Component):
         """How the device last said it listens for the household's wake word; `None` before it said."""
         return self._wakes.get(device_id)
 
+    def tools(self, device_id: str) -> tuple[DeviceTool, ...]:
+        """The tools the device offers the model, while its link is up and it is allowed `device.tools`."""
+        satellite = self._satellites.get(device_id)
+        return self._tools.get(device_id, ()) if satellite is not None and TOOLS in satellite.capabilities else ()
+
     def last_seen(self, device_id: str) -> datetime | None:
         """When the device last connected or disconnected; `None` when never since it was paired."""
         return self._seen.get(device_id)
@@ -550,6 +558,7 @@ class Pairing(Component):
         """While a host holds a paired device's link: how to reach it. The software it declared in
         `manifest` becomes the one known for it (its `SatelliteConnected` keeps it across restarts)."""
         self._online[device_id] = online
+        self._tools[device_id] = manifest.tools
         self._declared(device_id, manifest.software, manifest.protocol)
         self._seen[device_id] = self._clock()
         try:
@@ -558,6 +567,7 @@ class Pairing(Component):
             if self._online.get(device_id) is online:
                 del self._online[device_id]
                 self._updates.pop(device_id, None)
+                self._tools.pop(device_id, None)
                 self._seen[device_id] = self._clock()
 
     def authenticate(self, device_id: str, token: str) -> Satellite | None:

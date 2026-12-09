@@ -3,7 +3,8 @@
 Everything the device says is checked against the wire contract and attributed to the *paired* device and room, never
 to what the message claims. Observations become journal events (speech activity is only state: it changes every few
 seconds), typed text becomes turns of the room's conversation, intents go out (through `RemoteBody` for the body) and
-are acknowledged by id. What the device reports about itself goes to `reported` (the pairing service keeps it): its
+are acknowledged by id. A tool it offers (`device.tools`) runs on it when the model calls it (`call_tool`), its result
+told back. What the device reports about itself goes to `reported` (the pairing service keeps it): its
 software, and how it listens for the household's wake word, which `welcome` gives it. Its wake state (`wake`) follows
 what it says (`observation.wake`, `observation.wake.cancelled`, `observation.speech.activity`) and sleeps when the link
 or the audio goes down. What the device was not allowed is ignored.
@@ -20,8 +21,9 @@ from typing import Any
 
 from nestor.adapters.channels.satellites.gateway import Close, Connection
 from nestor.adapters.channels.satellites.wake import SOURCE, Wakefulness
-from nestor.core import Capabilities, ContractError, ProviderError
+from nestor.core import Capabilities, ContractError, ProviderError, new_id
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION, Behavior, Body, Expression
+from nestor.modules.cognition.tools import ToolFailed
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
     AUDIO_CAPTURE,
@@ -85,6 +87,7 @@ class SatelliteLink(Online):
         self._outbox: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
         self._typed: asyncio.Queue[str | None] = asyncio.Queue()
         self._pictures: dict[str, asyncio.Future[bytes]] = {}  # by the id of the intent that asked for each
+        self._calls: dict[str, asyncio.Future[str]] = {}  # tool calls waiting for their result, by call id
         self._closed = asyncio.Event()
         self.ended = asyncio.Event()  # its end is journaled: asleep, disconnected
         self.wake = Wakefulness(satellite, journal, self.send, hears=voice and AUDIO_CAPTURE in self.allowed,
@@ -130,6 +133,19 @@ class SatelliteLink(Online):
         finally:
             self._pictures.pop(asked, None)
 
+    async def call_tool(self, name: str, arguments: wire.Arguments) -> str:
+        """Run the device's tool `name` (it was allowed `device.tools`): what it gives the model. `ToolFailed` when it
+        reports an error or leaves; the caller bounds the wait (`TOOL_WAIT_S`)."""
+        if self._closed.is_set():
+            raise ToolFailed(f"{self.satellite.id} is not connected")
+        call_id = new_id()
+        result = self._calls[call_id] = asyncio.get_running_loop().create_future()
+        try:
+            self.send(wire.ToolCallIntent(call_id=call_id, name=name, arguments=arguments))
+            return await result
+        finally:
+            self._calls.pop(call_id, None)
+
     def show(self, text: str, *, final: bool = True) -> None:
         """The assistant's words, to show: in as many `intent.text` as the protocol's size needs, cut
         between words when it can (T4). `final`: the turn ends with this message (T2), marked on its
@@ -163,6 +179,9 @@ class SatelliteLink(Online):
             for picture in self._pictures.values():  # asked, never to come
                 if not picture.done():
                     picture.set_exception(ProviderError(SOURCE, f"{satellite.id} left", transient=True))
+            for call in self._calls.values():
+                if not call.done():
+                    call.set_exception(ToolFailed(f"{satellite.id} left before answering"))
             self._outbox.put_nowait(None)
             self._typed.put_nowait(None)
             answering.cancel()
@@ -204,10 +223,15 @@ class SatelliteLink(Online):
                 logger.exception("satellite %s: the typed turn failed", self.satellite.id)
 
     async def _received(self, text: str | None) -> None:
+        data: object = None
         try:
-            message = wire.decode(json.loads(text) if text is not None else None).message
+            data = json.loads(text) if text is not None else None
+            message = wire.decode(data).message
         except (ContractError, ValueError) as error:
             logger.warning("satellite %s sent an off-contract message: %s", self.satellite.id, error)
+            call = self._calls.get(call_id) if (call_id := _tool_call_id(data)) else None
+            if call is not None and not call.done():  # a result it cannot take: the call fails now, not at its end
+                call.set_exception(ToolFailed(f"{self.satellite.id} answered off contract: {error}"))
             return
         if message.direction is not wire.Direction.TO_CORE:
             logger.warning("satellite %s sent %s, which only the core sends", self.satellite.id, message.message_type)
@@ -247,6 +271,14 @@ class SatelliteLink(Online):
                         picture.set_exception(refused)
                 else:
                     logger.warning("satellite %s sent a picture nobody asked for: ignored", satellite.id)
+            case wire.ToolResult(call_id=call_id, output=output, error=error):
+                call = self._calls.get(call_id)
+                if call is None or call.done():  # too late, answered twice, or never asked
+                    logger.warning("satellite %s answered tool call %s, which waits for nothing", satellite.id, call_id)
+                elif error is not None:
+                    call.set_exception(ToolFailed(f"{satellite.id}: {error}"))
+                else:
+                    call.set_result(output or "")
 
     def _forget_overdue(self) -> None:
         deadline = time.monotonic() - self._ack_timeout_s
@@ -293,3 +325,12 @@ class RemoteBody(Body):
             self._link.send(message)
         except Exception:  # a lost device must never break the conversation
             logger.exception("could not send %s to satellite %s", message.message_type, self._link.satellite.id)
+
+
+def _tool_call_id(data: object) -> str | None:
+    """The call an off-contract `observation.tool.result` answers, read from what it holds: `None` for anything else."""
+    if isinstance(data, dict) and data.get("type") == wire.ToolResult.message_type:
+        payload = data.get("payload")
+        call_id = payload.get("call_id") if isinstance(payload, dict) else None
+        return call_id if isinstance(call_id, str) else None
+    return None

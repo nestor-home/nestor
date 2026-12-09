@@ -108,6 +108,7 @@ export const CAPABILITY_ICON: Record<string, LucideIcon> = {
   "motion.head": Move3d,
   "device.identify": Lightbulb,
   "device.update": CircleArrowUp,
+  "device.tools": Wrench,
 };
 
 /**

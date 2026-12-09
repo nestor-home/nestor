@@ -8,7 +8,7 @@ import pytest
 from nestor.adapters.channels.satellites.conformance import Launch, check_satellite
 from nestor.adapters.i18n import FluentLocalizer, catalogue_dirs
 from nestor.core import Capability
-from nestor.modules.satellites import Device, Manifest, PairingMethod, WakeEngine
+from nestor.modules.satellites import Device, DeviceTool, Manifest, PairingMethod, ToolRisk, WakeEngine
 from nestor.modules.satellites.types import DeclaredCapability
 from nestor.testing.satellites import SOFTWARE, Finding
 
@@ -27,10 +27,12 @@ MANIFEST = Manifest(
             "device.identify",
             "device.update",
             "text.display",
+            "device.tools",
         )
     ),
     (PairingMethod.DISPLAY, PairingMethod.PROVISIONING),
     software=SOFTWARE,
+    tools=(DeviceTool(name="nod", description="Nod once.", parameters={"type": "object"}, risk=ToolRisk.WRITE),),
 )
 
 
@@ -94,6 +96,8 @@ async def test_the_reference_satellite_conforms() -> None:
         "says how it listens for the household's wake word once welcomed (W7)",
         "acknowledges intent.wake_word and listens for the new word (W7)",
         "names the format in its error and never fetches a model in a format no device reads (W7)",
+        "answers a call of its tool nod with a result for that call within 10 s (D1)",
+        "answers a call of a tool it never declared with an error (D2)",
     } <= checks
     assert driver.identified >= 2  # once pending, once paired
 
@@ -106,6 +110,7 @@ async def test_a_device_is_only_checked_on_what_it_declared(manifest: Manifest) 
     assert "acknowledges intent.expression within 1 s" not in checks
     assert not {"acknowledges intent.identify within 1 s", "keeps polling after a pending identify (I1)"} & checks
     assert "reports where its software stands (U1)" not in checks
+    assert "answers a call of a tool it never declared with an error (D2)" not in checks
     assert ("receives the core's audio (A1, A2)" in checks) is (manifest is SPEAKER)
     assert ("sends only silence again once told to sleep (W4)" in checks) is (manifest is SPEAKER)
     assert ("says how it listens for the household's wake word once welcomed (W7)" in checks) is (manifest is SPEAKER)
@@ -161,6 +166,8 @@ async def test_a_driver_program_that_exits_is_reported() -> None:
             Faults(names_format=False),
             "names the format in its error and never fetches a model in a format no device reads (W7)",
         ),
+        (Faults(answers_tools=False), "answers a call of its tool nod with a result for that call within 10 s (D1)"),
+        (Faults(refuses_unknown_tools=False), "answers a call of a tool it never declared with an error (D2)"),
         (
             Faults(confirms_listen=False),
             "confirms intent.listen right after the core's voice and sends its microphone audio (A1, W5)",
@@ -192,6 +199,8 @@ async def test_a_driver_program_that_exits_is_reported() -> None:
         "keeps its old wake word",
         "fetches a model it cannot read",
         "silent about the unread format",
+        "never answers a tool call",
+        "runs a tool it never declared",
         "never confirms a listening",
     ],
 )

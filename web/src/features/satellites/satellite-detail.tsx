@@ -9,7 +9,8 @@ import { Confirm } from "@/components/confirm";
 import { type Crumb, Crumbs } from "@/components/crumbs";
 import { IconTile } from "@/components/marks";
 import { useNotify } from "@/components/notices";
-import { Fact, Facts, Lead, PageHeader, Panel, Section } from "@/components/page";
+import { Fact, Facts, Lead, PageHeader, Panel, RowList, Section } from "@/components/page";
+import { RiskTag } from "@/components/risk-tag";
 import { Empty, Failure, Loading } from "@/components/states";
 import { TabNav } from "@/components/tab-nav";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ const MEANS: Record<string, string> = {
   "expression.emotion": "sat-means-expression-emotion",
   "motion.head": "sat-means-motion-head",
   "device.update": "sat-means-device-update",
+  "device.tools": "sat-means-device-tools",
 };
 
 function means(capability: string): string | null {
@@ -171,24 +173,54 @@ export function SatelliteOverview({ satellite: s }: { satellite: Satellite }) {
   );
 }
 
-/** What the device was granted, one card each: what it is called and what it lets the assistant do. */
+/** What the device was granted, one card each: what it is called and what it lets the assistant do; then the tools
+ * it offers, when it may. */
 export function SatelliteCapabilities({ satellite: s }: { satellite: Satellite }) {
   const t = useT();
   if (s.capabilities.length === 0) return <Empty>{t("sat-capabilities-empty")}</Empty>;
   return (
-    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {s.capabilities.map((c) => (
-        <li key={c.name} className="surface p-4">
-          <CardHead
-            mark={<IconTile icon={CAPABILITY_ICON[c.name] ?? RadioTower} />}
-            title={c.label}
-            line={means(c.name)}
-          >
-            <code className="font-mono text-micro text-ink-faint">{c.name}</code>
-          </CardHead>
-        </li>
-      ))}
-    </ul>
+    <div className="grid gap-8">
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {s.capabilities.map((c) => (
+          <li key={c.name} className="surface p-4">
+            <CardHead
+              mark={<IconTile icon={CAPABILITY_ICON[c.name] ?? RadioTower} />}
+              title={c.label}
+              line={means(c.name)}
+            >
+              <code className="font-mono text-micro text-ink-faint">{c.name}</code>
+            </CardHead>
+          </li>
+        ))}
+      </ul>
+      {s.tools ? <DeviceTools tools={s.tools} /> : null}
+    </div>
+  );
+}
+
+/** The tools a connected device offers the assistant in its room, each with its risk. */
+function DeviceTools({ tools }: { tools: NonNullable<Satellite["tools"]> }) {
+  const t = useT();
+  return (
+    <Section level={3} title={t("sat-tools")} count={tools.length}>
+      {tools.length ? (
+        <RowList>
+          {tools.map((tool) => (
+            <li key={tool.name} className="grid gap-2 px-4 py-3">
+              <span className="min-w-0">
+                <span className="block font-mono text-meta text-ink">{tool.name}</span>
+                <span className="block text-body text-ink-muted">{tool.description}</span>
+              </span>
+              <span className="flex flex-wrap gap-1.5">
+                <RiskTag risk={tool.risk} />
+              </span>
+            </li>
+          ))}
+        </RowList>
+      ) : (
+        <Empty hint={t("sat-tools-empty-hint")}>{t("sat-tools-empty")}</Empty>
+      )}
+    </Section>
   );
 }
 

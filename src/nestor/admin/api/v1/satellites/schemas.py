@@ -10,14 +10,17 @@ from nestor.admin.api.v1.shared import Input, People, PersonRef
 from nestor.admin.presentation import Phrasebook
 from nestor.core import Capability, utc_now
 from nestor.core.i18n import Message
+from nestor.modules.cognition.tools import Risk
 from nestor.modules.satellites import (
     AUDIO,
     IDENTIFY,
     RECOMMENDED,
+    TOOLS,
     UPDATE,
     VIDEO_CAPTURE,
     Addition,
     AdditionStatus,
+    DeviceTool,
     Pairing,
     PairingMethod,
     PendingPairing,
@@ -83,6 +86,18 @@ class SoftwareOut(BaseModel):
         return cls(name=software.name, version=software.version)
 
 
+class DeviceToolOut(BaseModel):
+    """A tool the device offers the model, as it declares it."""
+
+    name: str  # its name on the device; the model calls it `device_<name>`
+    description: str  # what the device tells the model it does
+    risk: Risk  # read or write
+
+    @classmethod
+    def of(cls, tool: DeviceTool) -> "DeviceToolOut":
+        return cls(name=tool.name, description=tool.description, risk=Risk(tool.risk.value))
+
+
 class UpdateOut(BaseModel):
     """What a connected device last reported about its software."""
 
@@ -143,6 +158,7 @@ class SatelliteOut(BaseModel):
     can_identify: bool  # allowed device.identify: `POST /satellites/{device_id}/identify` while connected
     can_update: bool  # allowed device.update: `POST /satellites/{device_id}/update` once it reports a version
     update: UpdateOut | None  # what it reported about its software; None while offline or before it reports
+    tools: list[DeviceToolOut] | None  # the tools it offers the model while connected; None unless allowed device.tools
     paired_at: datetime
     last_seen_at: datetime | None  # when it last connected or disconnected; None: never since pairing
     approved_by: PersonRef | None
@@ -178,6 +194,9 @@ class SatelliteOut(BaseModel):
             can_identify=IDENTIFY in satellite.capabilities,
             can_update=UPDATE in satellite.capabilities,
             update=UpdateOut(state=status.state, version=status.version, notes=status.notes) if status else None,
+            tools=[DeviceToolOut.of(t) for t in pairing.tools(satellite.id)]
+            if TOOLS in satellite.capabilities
+            else None,
             paired_at=satellite.paired_at,
             last_seen_at=pairing.last_seen(satellite.id),
             approved_by=approved_by,

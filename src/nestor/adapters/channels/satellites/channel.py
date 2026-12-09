@@ -6,6 +6,7 @@ speaks through the voice (`voice`, only when configured). A device's conversatio
 place, not an account: whoever is there may speak, and who it is comes from their voice or their words.
 
 - A typed turn is answered in writing on a device allowed `text.display`, otherwise aloud (T3).
+- A device's own tools (`device.tools`) are offered in its room's conversation (`tools`).
 - An unprompted message in writing goes to every device of the room that shows text; aloud, to the
   most recent voice session of the room.
 """
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING
 from nestor.adapters.channels.satellites.gateway import Connection, SatelliteGateway
 from nestor.adapters.channels.satellites.link import SatelliteLink
 from nestor.adapters.channels.satellites.server import DeviceServer
+from nestor.adapters.channels.satellites.tools import DeviceTools
 from nestor.core import Capability, ContractError, ProviderError
 from nestor.modules.channels import Address, Assistant, Attachment, Channel, InboundMessage, Medium, MessageEnd
 from nestor.modules.journal import Journal, Subscription
@@ -75,6 +77,7 @@ class SatellitesChannel(Channel, SatelliteHost):
         self._hosting: tuple[Pairing, Journal, WakeWords] | None = None
         self._links: dict[str, SatelliteLink] = {}  # device id → its current link
         self._media = _media(self._links, voice)
+        self._tools = DeviceTools(channel_id, self._links)
         self._gateway: SatelliteGateway | None = None
         self._server: DeviceServer | None = None
         self._closed = asyncio.Event()
@@ -97,6 +100,9 @@ class SatellitesChannel(Channel, SatelliteHost):
         served = {VIDEO_CAPTURE: bool(self._media), MEDIA_INDICATOR: bool(self._media)}
         served |= dict.fromkeys(AUDIO, bool(self._voice or self._media))
         return frozenset(c for c in satellite.capabilities if served.get(c, True))
+
+    def device_tools(self) -> DeviceTools:
+        return self._tools
 
     async def serve(self, assistant: Assistant) -> None:
         if self._hosting is None:

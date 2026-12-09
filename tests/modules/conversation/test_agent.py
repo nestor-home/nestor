@@ -19,7 +19,7 @@ from nestor.modules.cognition.model import (
     ToolCallRequested,
     ToolSpec,
 )
-from nestor.modules.cognition.tools import Tool, ToolCalled, ToolCompleted, ToolContext, ToolFailed
+from nestor.modules.cognition.tools import Tool, ToolCalled, ToolCompleted, ToolContext, ToolFailed, ToolProvider
 from nestor.modules.conversation import (
     SILENT,
     About,
@@ -146,6 +146,41 @@ async def test_a_tool_that_takes_pictures_is_only_for_a_model_that_sees_them(mak
     assert [s.name for s in spoken.requests[0].tools] == [] and taken == []
     await agent.respond(message("Et maintenant ?")).collect()
     assert [s.name for s in written.requests[0].tools] == ["look"] and len(taken) == 1
+
+
+class InTheLivingRoom(ToolProvider):
+    """A tool offered only in the living room's conversation, as a device there offers its own."""
+
+    name = "living-room"
+
+    def tools(self) -> tuple[Tool, ...]:
+        return ()
+
+    def tools_for(self, context: ToolContext) -> tuple[Tool, ...]:
+        return (tool("device_wave", light_on), tool("device_nod", light_on)) if context.address == VOICE else ()
+
+
+class Everywhere(ToolProvider):
+    name = "everywhere"
+
+    def tools(self) -> tuple[Tool, ...]:
+        return (tool("light_on", light_on),)
+
+
+async def test_a_tool_offered_in_one_conversation_is_offered_after_the_others_and_runs_there_only(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    model = ScriptedModel(ToolCall("c1", "device_nod"), "Voilà.", ToolCall("c2", "device_nod"), "Je ne peux pas.")
+    agent = make_agent(model=model, providers=[InTheLivingRoom(), Everywhere()])
+
+    await agent.respond(message("Fais oui de la tête", VOICE)).collect()
+    await agent.respond(message("Fais oui de la tête")).collect()
+
+    offered = [[spec.name for spec in request.tools] for request in model.requests]
+    here = ["light_on", "device_nod", "device_wave"]  # the cached prefix first, the room's own after, by name
+    assert offered == [here, here, ["light_on"], ["light_on"]]
+    there, elsewhere = await journal.history(ToolCompleted)
+    assert there.ok and not elsewhere.ok and "unknown tool" in elsewhere.output
 
 
 class Announcing(ScriptedModel):
