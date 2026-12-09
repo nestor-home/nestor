@@ -157,7 +157,7 @@ async def test_saying_who_speaks_takes_back_what_a_mistaken_voice_taught(journal
     heard = await voices.hear(tagged("mathis", take=4))
     turn = await Conversations(journal, ends_after_s=lambda a, m: 300).turn(VOICE, Medium.SPOKEN)
     said = await turn.said("Coucou", Medium.SPOKEN, Speaker(MATHIS.id, Identified.VOICE, heard.score))
-    found.heard(heard, said)
+    found.remember(heard, said)
     await found.close()
     assert voices.status(MATHIS.id).learned == 1
     [tool] = [t for t in found.tools() if t.name == "speaker_is"]

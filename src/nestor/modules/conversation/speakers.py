@@ -79,7 +79,7 @@ class Speakers(ContextProvider, ToolProvider):
         declared = await self._declared(message.address, conversation, heard)
         return Speaker(declared, Identified.SAID) if declared else Speaker.unknown()
 
-    def heard(self, heard: Heard | None, turn: UserTurn) -> None:
+    def remember(self, heard: Heard | None, turn: UserTurn) -> None:
         """Keep the voice of a turn for a name said in it; learn it, in the background (the answer does not wait),
         only when it recognised who spoke: a name said is never learned."""
         if self.voices is None:
