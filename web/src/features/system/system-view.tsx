@@ -4,7 +4,6 @@ import {
   AudioLines,
   Brain,
   Download,
-  ExternalLink,
   House,
   type LucideIcon,
   MessagesSquare,
@@ -12,6 +11,7 @@ import {
   RadioTower,
   RotateCw,
   Server,
+  Waypoints,
   Workflow,
   Wrench,
 } from "lucide-react";
@@ -20,6 +20,7 @@ import { type Component, type Health, type SystemInfo, systemQuery } from "@/api
 import { TILE_CARD, TileCard } from "@/components/card";
 import { ConfirmFrame } from "@/components/confirm";
 import { type Crumb, Crumbs } from "@/components/crumbs";
+import { DocsLink } from "@/components/docs-link";
 import { BrandTile, IconTile, type TileTone } from "@/components/marks";
 import { SheetPanel, SideSheet } from "@/components/overlay-form";
 import { Fact, Facts, PageHeader, Section } from "@/components/page";
@@ -27,9 +28,9 @@ import { Failure, FormError, Loading } from "@/components/states";
 import { HealthStatus, Status } from "@/components/status";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Restarting, useRestart } from "@/features/config/restart";
-import { useLocale, useT } from "@/i18n";
+import { useT } from "@/i18n";
 import { brandName, brandOf } from "@/lib/brands";
-import { docsUrl } from "@/lib/docs";
+import { REACH_LIVE } from "@/lib/docs";
 import { modelTypeLabel } from "@/lib/labels";
 import { useCan, useMe } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -122,6 +123,9 @@ export function SystemView() {
           <Section title={t("sys-instance")}>
             <Instance system={system.data} />
           </Section>
+          <Section title={t("sys-live")}>
+            <Relay relay={system.data.relay} />
+          </Section>
           {GROUPS.map((group) => {
             const list = components.filter(group.has);
             if (!list.length) return null;
@@ -210,16 +214,10 @@ function ComponentCard({
 /** A component, opened: everything it tells about itself, and the way to its settings. */
 function ComponentSheet({ component: c }: { component: Component }) {
   const t = useT();
-  const { locale } = useLocale();
   const canConfigure = useCan("config:manage");
   const group = groupOf(c);
   const brand = brandOf(c.brand);
-  const docs = c.docs ? (
-    <a href={docsUrl(c.docs, locale)} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "ghost" })}>
-      {t("sys-docs")}
-      <ExternalLink className="size-4" aria-hidden="true" />
-    </a>
-  ) : null;
+  const docs = c.docs ? <DocsLink page={c.docs}>{t("sys-docs")}</DocsLink> : null;
   const configure =
     canConfigure && group.config ? (
       <Link to="/config/$section" params={{ section: group.config }} className={buttonVariants({ variant: "outline" })}>
@@ -324,6 +322,21 @@ function Instance({ system }: { system: SystemInfo }) {
         ) : null}
       </div>
       <UpdateAvailable compact={false} />
+    </div>
+  );
+}
+
+/** Whether a relay carries live connections that have no direct path to Nestor, and the page that explains it. */
+function Relay({ relay }: { relay: SystemInfo["relay"] }) {
+  const t = useT();
+  return (
+    <div className="surface flex flex-wrap items-center gap-x-4 gap-y-4 p-5">
+      <IconTile icon={Waypoints} tone={relay === "none" ? "ink" : "sage"} size="lg" />
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="title-card text-ink">{t("sys-relay-title", { relay })}</p>
+        <p className="mt-1 text-body text-ink-muted">{t("sys-relay", { relay })}</p>
+      </div>
+      <DocsLink page={REACH_LIVE}>{t("sys-relay-docs")}</DocsLink>
     </div>
   );
 }

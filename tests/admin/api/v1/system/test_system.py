@@ -44,6 +44,7 @@ async def test_the_system_lists_every_plugged_component_and_paired_satellite(tmp
         api = await admin.api()
         system = (await api.get("/api/v1/system")).json()
         assert system["nestor"] == {"version": metadata.version("nestor-home")}
+        assert system["relay"] == "none", "peers must reach it directly: no relay configured"
         by_name = {(c["slot"], c["name"]): c for c in system["components"]}
         assert {"model", "executor", "channel", "home", "connector"} <= {f for f, _ in by_name}
         assert by_name[("channel", "telegram")]["health"] == "started"

@@ -78,6 +78,7 @@ ErrorCode = Literal[
     "media_off",
     "media_offline",
     "media_unable",
+    "media_unreachable",
     "last_owner",
     "memory_shared",
     "memory_unknown",

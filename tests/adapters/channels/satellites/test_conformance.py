@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from nestor.adapters.channels.satellites import server
 from nestor.adapters.channels.satellites.conformance import Launch, check_satellite
 from nestor.adapters.i18n import FluentLocalizer, catalogue_dirs
 from nestor.core import Capability
@@ -45,6 +46,8 @@ SPEAKER = Manifest(
 SENSOR = Manifest(Device("capteur-entree", "esp32", "entree"),
                   (DeclaredCapability(Capability("vision.person_detection")),), software=SOFTWARE)  # fmt: skip
 ENGLISH = FluentLocalizer(catalogue_dirs(["nestor"]))
+GATHERS = "gathers its WebRTC candidates with the servers the core gave it last, with its own credentials (R1)"
+RENEWS = "makes its voice again with the servers of intent.ice while it rests (R1)"
 
 
 def named(findings: list[Finding]) -> set[str]:
@@ -56,6 +59,13 @@ async def test_a_confirmation_of_intent_listen_may_come_after_the_sound_it_opene
     """W3: the microphone goes at once; its confirmation by the link may lag behind its first sound."""
     driver = ReferenceSatellite("", MANIFEST, faults=Faults(confirms_after_s=0.4))
     findings = await check_satellite(driver, deadline_s=10)
+    assert findings.passed, findings.failures()
+
+
+async def test_the_suite_hears_pings_answered_while_no_check_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """L4 on the suite's side: a device whose messages wait for a check still answers the core's pings in time."""
+    monkeypatch.setattr(server, "PING_INTERVAL_S", 0.5)
+    findings = await check_satellite(ReferenceSatellite("", MANIFEST), deadline_s=10)
     assert findings.passed, findings.failures()
 
 
@@ -100,6 +110,8 @@ async def test_the_reference_satellite_conforms() -> None:
         "names the format in its error and never fetches a model in a format no device reads (W7)",
         "answers a call of its tool nod with a result for that call within 10 s (D1)",
         "answers a call of a tool it never declared with an error (D2)",
+        GATHERS,
+        RENEWS,
     } <= checks
     assert driver.identified >= 2  # once pending, once paired
 
@@ -174,6 +186,9 @@ async def test_a_driver_program_that_exits_is_reported() -> None:
             Faults(confirms_listen=False),
             "confirms intent.listen right after the core's voice and sends its microphone audio (A1, W5)",
         ),
+        (Faults(uses_ice=False), GATHERS),
+        (Faults(follows_ice=False), GATHERS),
+        (Faults(renews_voice=False), RENEWS),
     ],
     ids=[
         "no acks",
@@ -204,6 +219,9 @@ async def test_a_driver_program_that_exits_is_reported() -> None:
         "never answers a tool call",
         "runs a tool it never declared",
         "never confirms a listening",
+        "gathers without the core's servers",
+        "keeps the welcome's servers",
+        "keeps its voice on old servers",
     ],
 )
 async def test_a_broken_satellite_is_caught(faults: Faults, failing: str) -> None:

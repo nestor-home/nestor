@@ -12,7 +12,7 @@ from nestor.admin.presentation import Phrasebook
 from nestor.core import Component, Health, Model, ModelType
 from nestor.core.i18n import Message
 from nestor.modules.connectors import Connector
-from nestor.modules.satellites import Satellite
+from nestor.modules.satellites import IceRelay, Satellite
 from nestor.modules.system import ChangeKind, InstallKind, Release
 from nestor.runtime import Nestor, Plugged
 from nestor.runtime.plugins import Family
@@ -86,6 +86,7 @@ class SystemOut(BaseModel):
     agent: AgentOut
     restart_required: bool  # the configuration was written since it started: a restart applies it
     pending_changes: list[str]
+    relay: IceRelay  # whether a TURN server relays live connections that have no direct path to Nestor
     components: list[ComponentOut]
 
 

@@ -114,6 +114,10 @@ type Arguments = Mapping[str, Any]  # a JSON object
 TOOL_OUTPUT_MAX = 8000  # characters of what a device's tool tells the model
 TOOL_WAIT_S = 10.0  # a device answers a tool call within this, or the call fails
 type ToolOutput = Annotated[str, Size(0, TOOL_OUTPUT_MAX)]
+type IceUrl = Annotated[str, Size(6, 512, r"^(stun|stuns|turn|turns):\S+$")]  # a STUN or TURN server, WebRTC-style
+TURN_URL = "^turns?:"  # an `IceUrl` of a TURN server: it takes credentials
+type IceSecret = Annotated[str, Size(1, 512)]  # a TURN username, or its credential
+ESTABLISH_S = 15.0  # a WebRTC connection is up within this once its offer is answered, or its peers cannot reach
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -144,6 +148,34 @@ class WakeSettings:
         return cls(word=wake.word, variants=wake.variants, sensitivity=wake.sensitivity.level, model=file)
 
 
+@dataclass(frozen=True, kw_only=True)
+class IceServer:
+    """A STUN or TURN server a WebRTC connection gathers its candidates with, as WebRTC's `RTCIceServer` names it: a
+    TURN server (any `turn:` or `turns:` URL) with the `username` and `credential` the core made for this peer (R2), a
+    STUN server without: a relay takes credentials, and a WebRTC stack refuses one without."""
+
+    urls: Annotated[tuple[IceUrl, ...], Items(1, 8)]
+    username: IceSecret | None = None
+    credential: IceSecret | None = None
+    rules: ClassVar[dict[str, Any]] = {
+        "if": {"properties": {"urls": {"contains": {"pattern": TURN_URL}}}},
+        "then": {"required": ["username", "credential"]},
+        "else": {"properties": {"username": False, "credential": False}},
+    }
+
+    @property
+    def relays(self) -> bool:
+        """Whether it is a TURN server."""
+        return any(re.match(TURN_URL, url) for url in self.urls)
+
+    def __post_init__(self) -> None:
+        if (self.username is not None, self.credential is not None) != (self.relays, self.relays):
+            raise ContractError("a TURN server has a username and a credential, a STUN server neither")
+
+
+type IceList = Annotated[tuple[IceServer, ...], Items(0, 4)]  # the servers a peer gathers with
+
+
 class Direction(StrEnum):
     TO_CORE = "to_core"
     TO_SATELLITE = "to_satellite"
@@ -154,7 +186,7 @@ class Direction(StrEnum):
 class Message:
     message_type: ClassVar[str] = ""
     direction: ClassVar[Direction]
-    payload_rules: ClassVar[dict[str, Any]] = {}  # the payload schema's rules across fields (`__post_init__` checks)
+    rules: ClassVar[dict[str, Any]] = {}  # the payload schema's rules across fields (`__post_init__` checks)
     _registry: ClassVar[dict[str, type["Message"]]] = {}
 
     def __init_subclass__(cls, *, message_type: str, direction: Direction, **kwargs: Any) -> None:
@@ -203,7 +235,7 @@ class WakeObservation(Message, message_type="observation.wake", direction=Direct
     by: Wake
     word: Word | None = None
     score: Unit | None = None
-    payload_rules: ClassVar[dict[str, Any]] = {
+    rules: ClassVar[dict[str, Any]] = {
         "if": {"properties": {"by": {"const": Wake.WORD.value}}},
         "then": {"required": ["word", "score"]},
         "else": {"properties": {"word": False, "score": False}},
@@ -241,7 +273,7 @@ class UpdateStatusReport(Message, message_type="update.status", direction=Direct
     state: UpdateState
     version: Version | None = None  # the newer version; required for every state but `current`
     notes: Link | None = None  # what that version changes, found at the same source; never fetched by the core
-    payload_rules: ClassVar[dict[str, Any]] = {
+    rules: ClassVar[dict[str, Any]] = {
         "if": {"properties": {"state": {"const": UpdateState.CURRENT.value}}},
         "then": {"properties": {"version": False, "notes": False}},
         "else": {"required": ["version"]},
@@ -262,6 +294,7 @@ class Welcome(Message, message_type="welcome", direction=Direction.TO_SATELLITE)
     capabilities: tuple[str, ...]
     voice: bool = True
     wake: WakeSettings | None = None  # the household's wake word, to a device allowed `audio.capture` (W7)
+    ice: IceList | None = None  # what its WebRTC connections gather with (R1); absent when the core has none
 
 
 class BehaviorIntent(Message, message_type="intent.behavior", direction=Direction.TO_SATELLITE):
@@ -320,6 +353,14 @@ class AcknowledgeIntent(Message, message_type="intent.acknowledge", direction=Di
     never speech. Sent only to a device allowed `device.acknowledge`."""
 
 
+class IceIntent(Message, message_type="intent.ice", direction=Direction.TO_SATELLITE):
+    """The ICE servers to use from now on: every new WebRTC connection takes the last ones received; a connection
+    already up keeps its own, but the voice is made again with them as soon as the device is asleep and nothing engages
+    it, never during a conversation (R1). Sent when they change, and halfway through their credentials' life."""
+
+    servers: IceList
+
+
 class MediaOpenIntent(Message, message_type="intent.media.open", direction=Direction.TO_SATELLITE):
     """A person opened a session: offer it at once (`POST /satellites/{device_id}/media`), the camera's video when
     `video`, the microphone and the speaker both ways when `audio` (a call); show it while it lasts, end it at
@@ -365,7 +406,7 @@ class ToolResult(Message, message_type="observation.tool.result", direction=Dire
     call_id: CallId
     output: ToolOutput | None = None
     error: Why | None = None
-    payload_rules: ClassVar[dict[str, Any]] = {"oneOf": [{"required": ["output"]}, {"required": ["error"]}]}
+    rules: ClassVar[dict[str, Any]] = {"oneOf": [{"required": ["output"]}, {"required": ["error"]}]}
 
     def __post_init__(self) -> None:
         if (self.output is None) == (self.error is None):
@@ -573,7 +614,7 @@ def schemas() -> dict[str, dict[str, Any]]:
                 "type": {"const": message_type},
                 "id": {"type": "string", "minLength": 1, "maxLength": 64},
                 "at": {"type": "string", "format": "date-time"},
-                "payload": {**_object_schema(cls), **cls.payload_rules},
+                "payload": _object_schema(cls),
             },
             "required": ["type", "id", "at", "payload"],
             "additionalProperties": False,
@@ -616,6 +657,8 @@ def _encode(value: object) -> Any:
         return value.to_json()
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return _encode_object(value)
+    if isinstance(value, tuple):  # items encoded alike: an object's unset fields absent
+        return [_encode(item) for item in value]
     return codec.encode(value)
 
 
@@ -631,12 +674,14 @@ def _decode_object(value: object, cls: Any, where: str) -> Any:
 
 
 def _object_schema(cls: Any) -> dict[str, Any]:
+    """An object's schema: its fields, and its rules across them (`rules`, which its `__post_init__` checks)."""
     fields, hints = _shape(cls)
     return {
         "type": "object",
         "properties": {f.name: _schema(hints[f.name]) for f in fields},
         "required": [f.name for f in fields if _required(f)],
         "additionalProperties": False,
+        **getattr(cls, "rules", {}),
     }
 
 

@@ -19,6 +19,7 @@ from collections.abc import Callable
 
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
+    AudioEnd,
     Satellite,
     SatelliteAudioConnected,
     SatelliteAudioDisconnected,
@@ -127,12 +128,23 @@ class Wakefulness:
     async def audio(self, up: bool) -> None:
         """Its audio connection came up, or went down: the device sleeps then (W4)."""
         self._audio = up
-        satellite = self._satellite
-        event = SatelliteAudioConnected if up else SatelliteAudioDisconnected
-        await self._journal.publish(event(source=SOURCE, device_id=satellite.id, room=satellite.room))
-        if not up:
-            self._confirm_by = None  # a listening asked of the audio that went down is not taken by the next
-            await self.sleep(Sleep.LOST)
+        device, room = self._satellite.id, self._satellite.room
+        if up:
+            await self._journal.publish(SatelliteAudioConnected(source=SOURCE, device_id=device, room=room))
+            return
+        await self._journal.publish(
+            SatelliteAudioDisconnected(source=SOURCE, device_id=device, room=room, reason=AudioEnd.CLOSED)
+        )
+        self._confirm_by = None  # a listening asked of the audio that went down is not taken by the next
+        await self.sleep(Sleep.LOST)
+
+    async def unreachable(self) -> None:
+        """A new audio connection of the device did not come up in time: journaled, nothing else changes (an earlier
+        one may still carry its audio)."""
+        device, room = self._satellite.id, self._satellite.room
+        await self._journal.publish(
+            SatelliteAudioDisconnected(source=SOURCE, device_id=device, room=room, reason=AudioEnd.UNREACHABLE)
+        )
 
     def opened(self) -> None:
         """Someone started speaking to the assistant while the microphone is open."""

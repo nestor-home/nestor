@@ -1,6 +1,8 @@
 import type { Locale } from "@/i18n/catalog";
 
 const SITE = "https://nestorhome.dev";
+/** The page that says what to set up when a peer cannot reach Nestor live. */
+export const REACH_LIVE = "satellites/reach-live";
 
 /**
  * A page of Nestor's documentation, from its slug (`tools#search`), in the reader's language. The section is kept in

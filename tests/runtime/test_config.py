@@ -170,6 +170,14 @@ def test_a_household_that_says_nothing_is_english_speaking_on_utc() -> None:
     assert (persona.locale, persona.language, persona.timezone) == ("en", "English", "UTC")
 
 
+def test_live_peers_reach_nestor_directly_unless_a_relay_is_configured() -> None:
+    assert parse_config(VALID, ENV).ice.servers().servers("salon") == ()
+    relayed = "ice: {stun: 'stun:r.example.org:3478', turn: ['turn:r.example.org:3478?transport=udp'], secret: s}\n"
+    stun, turn = parse_config(VALID + relayed, ENV).ice.servers().servers("salon")
+    assert stun.urls == ("stun:r.example.org:3478",) and stun.username is None
+    assert turn.urls == ("turn:r.example.org:3478?transport=udp",) and turn.username and turn.credential
+
+
 def test_a_missing_secret_is_named() -> None:
     with pytest.raises(ConfigError, match="TELEGRAM_TOKEN is not set"):
         parse_config(VALID, {"OPENROUTER_API_KEY": "sk"})
@@ -244,6 +252,14 @@ def test_a_line_the_dot_env_cannot_parse_is_skipped_with_its_line_named(
         (VALID + "memory: {upkeep_at: 23:15}\n", 'memory.upkeep_at: .*quoted: "03:30"'),
         (VALID.replace("  name: Richie", f"  name: {'R' * 65}"), "persona.name: String should have at most 64"),
         (VALID.replace("  name: Richie", "  name: ' '"), "persona.name: String should match"),
+        (VALID + "ice: {turn: ['turn:relay.example.org']}\n", "ice: .*shared secret, or a username"),
+        (VALID + "ice: {turn: ['turn:r.example.org'], secret: s, username: u, credential: c}\n", "ice: .*one of"),
+        (VALID + "ice: {secret: s}\n", "ice: .*need a TURN server"),
+        (VALID + "ice: {turn: ['turn:r.example.org'], username: u}\n", "ice: .*go together"),
+        (VALID + "ice: {stun: 'turn:r.example.org'}\n", "ice.stun: String should match"),
+        (VALID + "ice: {turn: ['turn:r.example.org?transport=tls'], secret: s}\n", "ice.turn.0: String should match"),
+        (VALID + "ice: {stun: 'stuns:r.example.org:5349'}\n", "ice.stun: String should match"),
+        (VALID + "ice: {turn: ['turns:r.example.org:5349?transport=udp'], secret: s}\n", "ice.turn.0: String should"),
     ],
     ids=[
         "yaml",
@@ -256,6 +272,14 @@ def test_a_line_the_dot_env_cannot_parse_is_skipped_with_its_line_named(
         "unquoted-time",
         "name-too-long",
         "blank-name",
+        "relay-without-credentials",
+        "relay-with-both-credentials",
+        "secret-without-relay",
+        "username-without-password",
+        "stun-named-turn",
+        "transport-webrtc-cannot-use",
+        "stun-over-tls-the-core-drops",
+        "tls-relay-over-udp",
     ],
 )
 def test_an_invalid_file_says_where_and_why(text: str, reason: str) -> None:

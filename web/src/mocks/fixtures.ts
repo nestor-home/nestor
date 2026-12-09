@@ -1920,12 +1920,19 @@ export function components(doc: ConfigDocument, running: Running): Component[] {
   return [...configured, ...paired];
 }
 
+/** Whether the configuration's `ice` section names a relay, and with which credentials, as the server says. */
+function relayOf(ice: unknown): SystemInfo["relay"] {
+  if (!isRecord(ice) || !Array.isArray(ice.turn) || ice.turn.length === 0) return "none";
+  return ice.secret ? "secret" : "fixed";
+}
+
 export function system(doc: ConfigDocument, running: Running): SystemInfo {
   return {
     nestor: { version: updates().running },
     agent: { name: ASSISTANT, status: "started" },
     restart_required: false,
     pending_changes: [],
+    relay: relayOf(doc.ice),
     components: components(doc, running),
   };
 }

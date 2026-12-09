@@ -29,5 +29,7 @@ cam-hang-up = Hang up
 cam-again = Try again
 cam-unsupported = This browser cannot receive video. Use a recent Chrome, Firefox or Safari.
 cam-failed = The connection could not be set up.
+cam-unreachable = Your browser cannot reach Nestor live from this network: it needs a relay (TURN) both can reach.
+cam-unreachable-docs = What to set up
 cam-view-note = What it films in “{ $room }”, until you close.
 cam-call-note = “{ $room }” hears you until you hang up.

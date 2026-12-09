@@ -2,6 +2,7 @@ import { Mic, MicOff, PhoneOff, RotateCw } from "lucide-react";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { ApiError, type MediaDevice, type MediaPurpose, messageOf } from "@/api";
 import { AgentFigure } from "@/components/agent-figure";
+import { DocsLink } from "@/components/docs-link";
 import { FormActions } from "@/components/form-actions";
 import { FormDialog } from "@/components/overlay-form";
 import { Notice } from "@/components/states";
@@ -12,6 +13,7 @@ import { useT } from "@/i18n";
 import { tr } from "@/i18n/runtime";
 import { MicrophoneError } from "@/lib/audio/microphone";
 import { remaining } from "@/lib/dates";
+import { REACH_LIVE } from "@/lib/docs";
 import { deviceName } from "@/lib/labels";
 import { connect, type Live, Unsupported } from "./peer";
 
@@ -19,7 +21,15 @@ type State =
   | { status: "connecting" }
   | { status: "live"; live: Live; until: number }
   | { status: "ended" }
+  | { status: "unreachable"; why: string }
   | { status: "failed"; error: unknown };
+
+/** Where a failure leaves the session: a device Nestor cannot reach live is said apart, with what to do. */
+function failed(error: unknown): State {
+  if (error instanceof ApiError && error.code === "media_unreachable")
+    return { status: "unreachable", why: messageOf(error) };
+  return { status: "failed", error };
+}
 
 /** What went wrong, in words: the API's refusal, the microphone, or the browser. */
 function problem(error: unknown): string {
@@ -76,7 +86,10 @@ function Session({ device, purpose, close }: { device: MediaDevice; purpose: Med
     const start = setTimeout(() => {
       connect(device.id, purpose, {
         video: purpose === "view" || device.can_view,
-        onEnd: () => setState({ status: "ended" }),
+        onEnd: (ending) =>
+          setState(
+            ending === "unreachable" ? { status: "unreachable", why: t("cam-unreachable") } : { status: "ended" },
+          ),
       }).then(
         (opened) => {
           if (gone) return opened.close();
@@ -84,7 +97,7 @@ function Session({ device, purpose, close }: { device: MediaDevice; purpose: Med
           setState({ status: "live", live: opened, until: Date.now() + opened.session.max_s * 1000 });
         },
         (error: unknown) => {
-          if (!gone) setState({ status: "failed", error });
+          if (!gone) setState(failed(error));
         },
       );
     });
@@ -139,6 +152,7 @@ function Session({ device, purpose, close }: { device: MediaDevice; purpose: Med
         )}
       </div>
       {state.status === "failed" ? <Notice>{problem(state.error)}</Notice> : null}
+      {state.status === "unreachable" ? <Unreachable why={state.why} /> : null}
       <FormActions
         hint={
           state.status === "live" ? (
@@ -158,12 +172,12 @@ function Session({ device, purpose, close }: { device: MediaDevice; purpose: Med
             {muted ? <MicOff /> : <Mic />} {muted ? t("cam-unmute") : t("cam-mute")}
           </Button>
         ) : null}
-        {state.status === "failed" || state.status === "ended" ? (
+        {state.status === "failed" || state.status === "ended" || state.status === "unreachable" ? (
           <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
             <RotateCw /> {t("cam-again")}
           </Button>
         ) : null}
-        {purpose === "call" && state.status !== "failed" && state.status !== "ended" ? (
+        {purpose === "call" && (state.status === "connecting" || state.status === "live") ? (
           <Button variant="destructive" onClick={close}>
             <PhoneOff /> {t("cam-hang-up")}
           </Button>
@@ -172,5 +186,18 @@ function Session({ device, purpose, close }: { device: MediaDevice; purpose: Med
         )}
       </FormActions>
     </div>
+  );
+}
+
+/** No live path between Nestor and the browser or the device: why, and the page that says what to set up. */
+function Unreachable({ why }: { why: string }) {
+  const t = useT();
+  return (
+    <Notice tone="attention" className="grid gap-2">
+      <p>{why}</p>
+      <DocsLink page={REACH_LIVE} size="sm" className="justify-self-start">
+        {t("cam-unreachable-docs")}
+      </DocsLink>
+    </Notice>
   );
 }

@@ -79,7 +79,7 @@ export interface Db {
 }
 
 /** Bumped when the shape changes; the stress fixture keeps its own copy. */
-const KEY = () => (stressed() ? "nestor.mock.db.v27.stress" : "nestor.mock.db.v27");
+const KEY = () => (stressed() ? "nestor.mock.db.v28.stress" : "nestor.mock.db.v28");
 
 export function fresh(): Db {
   const settings = config.fresh();

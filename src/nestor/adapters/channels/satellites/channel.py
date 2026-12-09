@@ -28,9 +28,11 @@ from nestor.modules.satellites import (
     ACKNOWLEDGE,
     AUDIO,
     AUDIO_CAPTURE,
+    DIRECT,
     MEDIA_INDICATOR,
     TEXT_DISPLAY,
     VIDEO_CAPTURE,
+    IceServers,
     Manifest,
     Pairing,
     Satellite,
@@ -66,6 +68,7 @@ class SatellitesChannel(Channel, SatelliteHost):
         port: int,
         public_url: str | None = None,
         voice: "SatelliteVoice | None" = None,
+        ice: IceServers = DIRECT,
         style: str = "",
         send_timeout_s: float = 30.0,
         conversation_ends_after_s: float | None = None,
@@ -75,11 +78,12 @@ class SatellitesChannel(Channel, SatelliteHost):
         self.style = style
         self._host, self._port, self._public_url = host, port, public_url
         self._voice = voice
+        self._ice = ice
         self._send_timeout_s = send_timeout_s
         self._assistant: Assistant | None = None
         self._hosting: tuple[Pairing, Journal, WakeWords] | None = None
         self._links: dict[str, SatelliteLink] = {}  # device id → its current link
-        self._media = _media(self._links, voice)
+        self._media = _media(self._links, voice, ice)
         self._tools = DeviceTools(channel_id, self._links)
         self._gateway: SatelliteGateway | None = None
         self._server: DeviceServer | None = None
@@ -116,7 +120,8 @@ class SatellitesChannel(Channel, SatelliteHost):
             raise ContractError("the runtime hosts satellites before serving the channel")
         self._assistant = assistant
         if self._voice is not None:
-            self._voice.serve(assistant, self._links, calling=self._media.calling if self._media else None)
+            calling = self._media.calling if self._media else None
+            self._voice.serve(assistant, self._links, ice=self._ice, calling=calling)
         if self._closed.is_set():
             return
         offer = self._media.device_offer if self._media else None
@@ -208,6 +213,7 @@ class SatellitesChannel(Channel, SatelliteHost):
             journal,
             wake_words=wake_words,
             voice=self._voice is not None,
+            ice=self._ice,
             reported=lambda status: pairing.reported(satellite.id, status),
             awaits_answers=lambda: (pairing.satellite(satellite.id) or satellite).awaits_answers,
         )
@@ -248,11 +254,11 @@ class SatellitesChannel(Channel, SatelliteHost):
                 link.show(message, final=part.last)
 
 
-def _media(links: dict[str, SatelliteLink], voice: "SatelliteVoice | None") -> "SatelliteMedia | None":
+def _media(links: dict[str, SatelliteLink], voice: "SatelliteVoice | None", ice: IceServers) -> "SatelliteMedia | None":
     """The media relay, when aiortc is installed (the `media` extra); a call ends the device's voice session."""
     try:
         from nestor.adapters.channels.satellites.media import SatelliteMedia
     except ImportError:
         logger.info("satellites: install the media extra to watch and call through devices")
         return None
-    return SatelliteMedia(links, on_call=voice.hang_up if voice else None)
+    return SatelliteMedia(links, ice=ice, on_call=voice.hang_up if voice else None)

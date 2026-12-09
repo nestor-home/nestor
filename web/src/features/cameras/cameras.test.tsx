@@ -196,6 +196,77 @@ describe("watching and calling through a device", () => {
     expect(await within(dialog).findByText(/s left/)).toBeVisible();
   });
 
+  it("gathers with the servers Nestor gives just before, credentials of its own included", async () => {
+    const configs: (RTCConfiguration | undefined)[] = [];
+    vi.stubGlobal(
+      "RTCPeerConnection",
+      class extends MockPeer {
+        constructor(config?: RTCConfiguration) {
+          super();
+          configs.push(config);
+        }
+      },
+    );
+    const turn = { urls: ["turn:turn.martin.family:3478?transport=udp"], username: "1796909043:a-1", credential: "c2" };
+    server.use(
+      http.get("/api/v1/media/ice", () =>
+        HttpResponse.json({ servers: [{ urls: ["stun:s:3478"] }, turn], establish_s: 15 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/house");
+    await user.click(within(await deviceRow("Living room Reachy")).getByRole("button", { name: /View/ }));
+    expect(await within(await screen.findByRole("dialog")).findByText(/s left/)).toBeVisible();
+    expect(configs).toEqual([{ iceServers: [{ urls: ["stun:s:3478"] }, turn] }]);
+  });
+
+  it("says the browser cannot reach Nestor live from its network, and where to read what to set up", async () => {
+    vi.stubGlobal(
+      "RTCPeerConnection",
+      class extends MockPeer {
+        override async setRemoteDescription(): Promise<void> {
+          setTimeout(() => {
+            this.connectionState = "failed"; // no path: the checks never get through
+            this.dispatchEvent(new Event("connectionstatechange"));
+          });
+        }
+      },
+    );
+    const user = userEvent.setup();
+    renderApp("/house");
+    await user.click(within(await deviceRow("Living room Reachy")).getByRole("button", { name: /View/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Your browser cannot reach Nestor live");
+    expect(within(dialog).getByRole("link", { name: /What to set up/ })).toHaveAttribute(
+      "href",
+      "https://nestorhome.dev/docs/satellites/reach-live/",
+    );
+    expect(within(dialog).queryByText("The session ended.")).not.toBeInTheDocument();
+  });
+
+  it("says when the device answered but cannot reach Nestor live, with the same page", async () => {
+    const message = "This device answered, but cannot reach Nestor live from its network.";
+    server.use(
+      http.post(
+        "/api/v1/satellites/:id/media/sessions",
+        () =>
+          HttpResponse.json(
+            { error: { code: "media_unreachable", message_id: "error-media-unreachable", args: {}, message } },
+            { status: 409 },
+          ),
+        { once: true },
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/house");
+    await user.click(within(await deviceRow("Living room Reachy")).getByRole("button", { name: /View/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("cannot reach Nestor live from its network");
+    expect(within(dialog).getByRole("link", { name: /What to set up/ })).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(await within(dialog).findByText(/s left/)).toBeVisible();
+  });
+
   it("ends a session at its longest duration", async () => {
     server.use(
       http.post("/api/v1/satellites/:id/media/sessions", () =>

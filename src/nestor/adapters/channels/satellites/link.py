@@ -5,7 +5,10 @@ to what the message claims. Observations become journal events (speech activity 
 seconds), typed text becomes turns of the room's conversation, intents go out (through `RemoteBody` for the body) and
 are acknowledged by id. A tool it offers (`device.tools`) runs on it when the model calls it (`call_tool`), its result
 told back. What the device reports about itself goes to `reported` (the pairing service keeps it): its
-software, and how it listens for the household's wake word, which `welcome` gives it. Its wake state (`wake`) follows
+software, and how it listens for the household's wake word, which `welcome` gives it. A device that may open WebRTC
+(audio, or filming) is given the ICE servers to gather with in `welcome`, and fresh ones halfway through their
+credentials' life (`intent.ice`, R1): its new connections take them, and it makes its voice again with them once it
+rests. Its wake state (`wake`) follows
 what it says (`observation.wake`, `observation.wake.cancelled`, `observation.speech.activity`) and sleeps when the link
 or the audio goes down. What the device was not allowed is ignored.
 """
@@ -27,6 +30,9 @@ from nestor.modules.cognition.tools import ToolFailed
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
     AUDIO_CAPTURE,
+    DIRECT,
+    WEBRTC,
+    IceServers,
     LinkEnd,
     Manifest,
     Online,
@@ -45,6 +51,10 @@ logger = logging.getLogger(__name__)
 
 CLOSED = {Close.REPLACED: LinkEnd.REPLACED, Close.STOPPING: LinkEnd.STOPPED}  # why the core closed a link
 LEFT = frozenset({1000, 1001})  # close codes of a device that closed its link itself
+LOST = {  # why a link was lost, by its close code, for whoever reads the logs
+    1006: "the connection dropped without a closing handshake",
+    1011: "the device did not answer the core's ping in time (L4), or an error on either side",
+}
 
 
 type Typed = Callable[["SatelliteLink", str], Awaitable[None]]
@@ -69,16 +79,18 @@ class SatelliteLink(Online):
         wake_words: WakeWords,
         reported: Reported,
         voice: bool = True,
+        ice: IceServers = DIRECT,
         awaits_answers: Callable[[], bool] = lambda: True,
         ack_timeout_s: float = 2.0,
     ) -> None:
-        """`awaits_answers` says, when asked, whether the household lets the core listen on the device for the answer
-        to a question it said there unprompted."""
+        """`ice`: the servers the device's WebRTC connections gather with; `awaits_answers` says, when asked, whether
+        the household lets the core listen on the device for the answer to a question it said there unprompted."""
         self.satellite = satellite
         self.manifest = manifest
         self.allowed = connection.allowed  # what `welcome` grants: the pairing's capabilities the core serves
         self.voice = voice  # the core talks with it (`welcome`): it offers its voice when allowed audio
         self._reported = reported
+        self._ice = ice if self.allowed & WEBRTC else DIRECT  # only for whoever opens WebRTC
         self._wake_words = wake_words
         self._connection = connection
         self._journal = journal
@@ -170,12 +182,14 @@ class SatelliteLink(Online):
         allowed = tuple(sorted(self.allowed))
         wake = wire.WakeSettings.of(self._wake_words.current) if AUDIO_CAPTURE in self.allowed else None
         self.send(wire.Welcome(device_id=satellite.id, room=satellite.room, capabilities=allowed, voice=self.voice,
-                               wake=wake))  # fmt: skip
+                               wake=wake, ice=self._ice.servers(satellite.id) or None))  # fmt: skip
         software, protocol = self.manifest.software, self.manifest.protocol
         await self._journal.publish(SatelliteConnected(source=SOURCE, device_id=satellite.id, room=satellite.room,
                                                        software=software, protocol=protocol))  # fmt: skip
         writer = asyncio.create_task(self._write(), name=f"satellite {satellite.id} out")
-        answering = asyncio.create_task(self._answer(typed), name=f"satellite {satellite.id} text")
+        tasks = [asyncio.create_task(self._answer(typed), name=f"satellite {satellite.id} text")]
+        if (every := self._ice.renew_s) is not None:
+            tasks.append(asyncio.create_task(self._renew_ice(every), name=f"satellite {satellite.id} ice"))
         ended = LinkEnd.LOST
         try:
             ended = await self._read()
@@ -189,9 +203,10 @@ class SatelliteLink(Online):
                     call.set_exception(ToolFailed(f"{satellite.id} left before answering"))
             self._outbox.put_nowait(None)
             self._typed.put_nowait(None)
-            answering.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await answering
+            for task in tasks:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
             await writer
             await self.wake.sleep(Sleep.LOST)
             await self._journal.publish(
@@ -209,7 +224,10 @@ class SatelliteLink(Online):
             if received["type"] == "websocket.disconnect":
                 if (closer := self._connection.closed_by) is not None:
                     return CLOSED[closer]
-                return LinkEnd.LEFT if received.get("code", 1000) in LEFT else LinkEnd.LOST
+                if (code := received.get("code", 1000)) in LEFT:
+                    return LinkEnd.LEFT
+                logger.warning("satellite %s: link lost (%d: %s)", self.satellite.id, code, LOST.get(code, "unknown"))
+                return LinkEnd.LOST
             await self._received(received.get("text"))
 
     async def _write(self) -> None:
@@ -284,6 +302,13 @@ class SatelliteLink(Online):
                     call.set_exception(ToolFailed(f"{satellite.id}: {error}"))
                 else:
                     call.set_result(output or "")
+
+    async def _renew_ice(self, every: float) -> None:
+        """Fresh credentials halfway through their life, for the connections it opens from then on, and for its voice
+        once it rests (R1)."""
+        while True:
+            await asyncio.sleep(every)
+            self.send(wire.IceIntent(servers=self._ice.servers(self.satellite.id)))
 
     def _forget_overdue(self) -> None:
         deadline = time.monotonic() - self._ack_timeout_s

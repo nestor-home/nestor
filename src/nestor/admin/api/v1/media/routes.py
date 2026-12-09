@@ -1,5 +1,5 @@
-"""Watching and calling through the satellites: the devices the caller may use, a session opened from the browser's
-WebRTC offer and ended, a still picture, and who may (`media.access`).
+"""Watching and calling through the satellites: the devices the caller may use, the ICE servers their browser gathers
+with, a session opened from the browser's WebRTC offer and ended, a still picture, and who may (`media.access`).
 
 Watching needs `media.view` and the device listing the caller's person (`MediaAccess`), or `media.view.all`; calling
 `media.call`, or `media.call.all`. Setting who may needs `satellites.manage`. A session ends at its longest duration,
@@ -17,6 +17,7 @@ from nestor.admin.api.v1.media.schemas import (
     MediaAccessOut,
     MediaDeviceOut,
     MediaDevicesOut,
+    MediaIceOut,
     MediaOfferIn,
     MediaSessionOut,
 )
@@ -36,6 +37,7 @@ REFUSED: dict[Refusal, tuple[int, ErrorCode]] = {
     Refusal.CAMERA_OFF: (409, "media_camera_off"),
     Refusal.UNABLE: (409, "media_unable"),
     Refusal.OFFLINE: (409, "media_offline"),
+    Refusal.UNREACHABLE: (409, "media_unreachable"),
 }
 
 
@@ -48,6 +50,13 @@ async def list_media_devices(request: Request, caller: Watcher) -> MediaDevicesO
     return MediaDevicesOut(
         available=True, devices=[MediaDeviceOut.of(o) for o in media.offers(_viewer(request, caller))]
     )
+
+
+@router.get("/media/ice", response_model_exclude_none=True)
+async def media_ice(request: Request, caller: Watcher) -> MediaIceOut:
+    """The ICE servers the caller's browser gathers with for its next session, with credentials of its own (R2): asked
+    just before each offer, as they expire."""
+    return MediaIceOut.of(state(request).nestor.ice.servers(caller.account_id or "admin"))
 
 
 @router.post("/satellites/{device_id}/media/sessions")

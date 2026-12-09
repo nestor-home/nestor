@@ -30,6 +30,13 @@ def test_a_named_models_secret_is_kept_under_its_name() -> None:
     assert ("models", "local", "api_key") not in found, "a key left out is no secret to keep"
 
 
+def test_a_section_s_secret_is_kept_under_its_name_too() -> None:
+    """The relay's shared secret is the core's, not a plugin's: it goes to the vault all the same."""
+    found = ConfigSchema(Registry.installed()).secrets_of({**DOCUMENT, "ice": {"turn": ["turn:r"], "secret": "s"}})
+    assert found[("ice", "secret")] == "ice.secret"
+    assert ("ice", "credential") not in found
+
+
 def test_a_plugins_settings_embedded_elsewhere_keep_their_words_and_a_choice_of_forms_is_named() -> None:
     """The home's actions server takes any MCP server's settings: their message ids stay the MCP plugin's."""
     home = ConfigSchema(Registry.installed()).slots()["home"]["kinds"]["home-assistant"]

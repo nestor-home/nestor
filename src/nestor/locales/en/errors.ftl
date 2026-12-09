@@ -80,6 +80,7 @@ error-media-forbidden = You are not allowed to watch this device or call through
 error-media-off = Watching and calling need the media extra on this server.
 error-media-offline = This device is not connected, or it did not answer.
 error-media-unable = This device cannot do that: it does not film, or it cannot both hear and play sound.
+error-media-unreachable = This device answered, but cannot reach Nestor live from its network: it needs a relay (TURN) both can reach.
 error-cross-origin = Request refused: it does not come from this admin.
 error-person-unknown = This person is not part of the household.
 error-config-unavailable = Nestor was not started with a configuration file: nothing to edit.

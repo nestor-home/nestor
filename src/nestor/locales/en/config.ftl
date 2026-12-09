@@ -402,3 +402,16 @@ config-field-characters = Per million characters spoken
 config-field-audio_minutes = Per minute heard
 config-field-images = Per picture
 config-field-requests = Per call
+
+config-section-ice = Live connections
+config-ice-stun = STUN server
+config-ice-stun-help = Tells each device and browser its public address, as stun:host:3478. Not enough behind Docker or a strict NAT: add a relay.
+config-ice-turn = Relay (TURN) addresses
+config-ice-turn-help = One TURN server, by every address it answers at, as turn:host:3478?transport=udp. It carries voice, cameras and calls when there is no direct path to Nestor.
+config-ice-secret = Shared secret
+config-ice-secret-help = The relay's static-auth-secret: Nestor makes short-lived credentials for each device and browser from it.
+config-ice-username = Fixed username
+config-ice-username-help = Only for a relay that takes no shared secret: every device and browser gets the same credentials.
+config-ice-credential = Fixed password
+config-ice-ttl_s = Credentials lifetime (seconds)
+config-ice-ttl_s-help = Devices get fresh ones halfway through.

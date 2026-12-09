@@ -39,6 +39,7 @@ export const SECRETS = {
   "tools.recipes.token": ["eyJhbGciOiJIUzI1NiJ9.recipes", 60 * 24 * 12],
   "inbound.webhooks.washing-machine.secret": ["whsec_washing_h5e0", 60 * 24 * 20],
   "home.token": ["eyJhbGciOiJIUzI1NiJ9.home", 60 * 24 * 12],
+  "ice.secret": ["static-auth-4a91c7e2", 60 * 24 * 9],
   // kept from a server nobody plugs in any more: the one secret nothing uses
   "github.token": ["ghp_unused0000", 60 * 24 * 40],
 } as const satisfies Record<string, readonly [string, number]>;
@@ -133,6 +134,11 @@ export function document(): ConfigDocument {
     },
     agent: { spoken: "haiku", written: "sonnet" },
     alerts: { model: "haiku" },
+    // a relay on the household's server: the cameras are watched from phones away from home
+    ice: {
+      turn: ["turn:turn.martin.family:3478?transport=udp", "turns:turn.martin.family:5349?transport=tcp"],
+      secret: vault("ice.secret"),
+    },
     channels: [
       {
         kind: "satellites",

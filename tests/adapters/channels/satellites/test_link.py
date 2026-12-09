@@ -16,12 +16,15 @@ from nestor.core import Capability, Event, utc_now
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION, Behavior, Body, Expression
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
+    AUDIO,
     PERSON_DETECTION,
     PROTOCOL,
     SPEECH_ACTIVITY,
     TEXT_INPUT,
     UPDATE,
+    VIDEO_CAPTURE,
     Device,
+    IceServers,
     LinkEnd,
     Manifest,
     PersonDetected,
@@ -158,6 +161,32 @@ async def test_the_device_is_welcomed_with_its_paired_room_and_what_it_may_do(jo
     assert isinstance(connected, SatelliteConnected) and isinstance(disconnected, SatelliteDisconnected)
     assert (connected.room, disconnected.room) == ("cuisine", "cuisine")
     assert (connected.software, connected.protocol) == (MANIFEST.software, "nestor.satellite/1")
+
+
+TURN = IceServers(turn=("turn:turn.example.org:3478?transport=udp",), secret="shared", ttl_s=2)
+
+
+@pytest.mark.parametrize(
+    ("allowed", "given"),
+    [(frozenset({Capability("audio.capture")}), True), (frozenset({VIDEO_CAPTURE}), True), (ALLOWED - AUDIO, False)],
+    ids=["hears", "films", "neither"],
+)
+async def test_a_device_that_opens_webrtc_gathers_with_credentials_of_its_own_renewed_halfway(
+    journal: Journal, allowed: frozenset[Capability], given: bool
+) -> None:
+    """R1: its welcome names the core's servers, made for it; fresh ones follow halfway through their life."""
+    async with linked(journal, allowed, ice=TURN) as (_, socket):
+        await asyncio.sleep(1.5)
+    welcome, *after = socket.messages()
+    assert isinstance(welcome, wire.Welcome)
+    if not given:
+        assert welcome.ice is None and not any(isinstance(m, wire.IceIntent) for m in after)
+        return
+    assert welcome.ice is not None
+    [server] = welcome.ice
+    assert server.urls == TURN.turn and server.username and server.username.endswith(f":{CUISINE.id}")
+    [renewed] = [m for m in after if isinstance(m, wire.IceIntent)]
+    assert renewed.servers[0].username != server.username, "credentials that expire later"
 
 
 async def test_a_second_hello_on_a_link_is_ignored(journal: Journal) -> None:
@@ -358,15 +387,19 @@ async def test_a_device_not_allowed_its_microphone_never_wakes(journal: Journal)
     assert not await logged(journal, SatelliteWoke)
 
 
-async def test_a_link_that_breaks_is_told_apart_from_a_device_leaving(journal: Journal) -> None:
+async def test_a_link_that_breaks_is_told_apart_from_a_device_leaving_and_says_why(
+    journal: Journal, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A link the server closed for a ping left unanswered (1011) reads as such in the logs, not as nothing."""
     socket = Socket()
     link = _link(journal, socket)
     running = asyncio.create_task(link.run(lambda _link, _text: asyncio.sleep(0)))
     await settle()
-    socket.leave(1006)
+    socket.leave(1011)
     await asyncio.wait_for(running, 5)
     [ended] = await logged(journal, SatelliteDisconnected)
     assert isinstance(ended, SatelliteDisconnected) and ended.reason is LinkEnd.LOST
+    assert "link lost (1011: the device did not answer the core's ping in time" in caplog.text
 
 
 async def test_a_device_whose_audio_only_serves_calls_never_wakes(journal: Journal) -> None:

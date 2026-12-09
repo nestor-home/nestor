@@ -3,6 +3,7 @@ receive intents. The wire protocol (`wire`) is transport-agnostic and published 
 
 from nestor.modules.satellites.codes import group, normalize_enrollment_code, pairing_uri, parse_pairing_uri
 from nestor.modules.satellites.events import (
+    AudioEnd,
     MediaEnd,
     MediaSessionClosed,
     MediaSessionOpened,
@@ -32,6 +33,7 @@ from nestor.modules.satellites.events import (
     WakeModelRemoved,
     WakeWordSet,
 )
+from nestor.modules.satellites.ice import CORE_PEER, DIRECT, IceRelay, IceServers, turn_credential
 from nestor.modules.satellites.look import LookTools
 from nestor.modules.satellites.media import (
     SNAPSHOT_DAYS,
@@ -39,6 +41,7 @@ from nestor.modules.satellites.media import (
     MediaRefused,
     MediaRelay,
     MediaSessions,
+    MediaUnreachable,
     Off,
     Offer,
     Refusal,
@@ -74,6 +77,7 @@ from nestor.modules.satellites.types import (
     TOOLS,
     UPDATE,
     VIDEO_CAPTURE,
+    WEBRTC,
     WEEK,
     Addition,
     AdditionStatus,
@@ -117,6 +121,8 @@ __all__ = [
     "AUDIO",
     "AUDIO_CAPTURE",
     "AUDIO_PLAYBACK",
+    "CORE_PEER",
+    "DIRECT",
     "IDENTIFY",
     "MEDIA_INDICATOR",
     "PERSON_DETECTION",
@@ -130,15 +136,19 @@ __all__ = [
     "TOOLS",
     "UPDATE",
     "VIDEO_CAPTURE",
+    "WEBRTC",
     "WEEK",
     "Addition",
     "AdditionStatus",
     "AttemptLimiter",
+    "AudioEnd",
     "DeclaredCapability",
     "Device",
     "DeviceTool",
     "DeviceUnavailable",
     "EnrollmentRefused",
+    "IceRelay",
+    "IceServers",
     "LinkEnd",
     "LiveSession",
     "LookTools",
@@ -150,6 +160,7 @@ __all__ = [
     "MediaSessionClosed",
     "MediaSessionOpened",
     "MediaSessions",
+    "MediaUnreachable",
     "NotPending",
     "Off",
     "Offer",
@@ -218,4 +229,5 @@ __all__ = [
     "parse_pairing_uri",
     "recommended",
     "same_word",
+    "turn_credential",
 ]

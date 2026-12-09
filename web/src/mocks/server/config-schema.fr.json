@@ -1164,6 +1164,192 @@
       "title": "PricesConfig",
       "type": "object"
     },
+    "ice": {
+      "additionalProperties": false,
+      "description": "How every peer reaches Nestor live (a satellite's voice, watching and calling through it, the admin's browser):\nthe STUN and TURN servers the core gives them and uses itself. Without, they must reach it directly, on the same\nnetwork: not from another network, nor to a core in a container's bridge network.",
+      "properties": {
+        "stun": {
+          "anyOf": [
+            {
+              "pattern": "^stun:[^?:\\s]+(:[0-9]{1,5})?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stun",
+          "x-nestor": {
+            "field": "stun",
+            "title_id": "config-ice-stun",
+            "help_id": "config-ice-stun-help",
+            "fallback_title_id": "config-field-stun",
+            "secret": false,
+            "secret_values": false,
+            "advanced": false,
+            "group": "ice",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Serveur STUN",
+            "help": "Donne à chaque appareil et navigateur son adresse publique, sous la forme stun:hôte:3478. Ne suffit pas derrière Docker ou un NAT strict : ajoutez un relais."
+          }
+        },
+        "turn": {
+          "default": [],
+          "items": {
+            "pattern": "^(turn:[^?:\\s]+(:[0-9]{1,5})?(\\?transport=(udp|tcp))?|turns:[^?:\\s]+(:[0-9]{1,5})?(\\?transport=tcp)?)$",
+            "type": "string"
+          },
+          "maxItems": 7,
+          "title": "Turn",
+          "type": "array",
+          "x-nestor": {
+            "field": "turn",
+            "title_id": "config-ice-turn",
+            "help_id": "config-ice-turn-help",
+            "fallback_title_id": "config-field-turn",
+            "secret": false,
+            "secret_values": false,
+            "advanced": false,
+            "group": "ice",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Adresses du relais (TURN)",
+            "help": "Un serveur TURN, par chaque adresse où il répond, sous la forme turn:hôte:3478?transport=udp. Il porte la voix, les caméras et les appels quand aucun chemin direct ne mène à Nestor."
+          }
+        },
+        "secret": {
+          "anyOf": [
+            {
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Secret",
+          "x-nestor": {
+            "field": "secret",
+            "title_id": "config-ice-secret",
+            "help_id": "config-ice-secret-help",
+            "fallback_title_id": "config-field-secret",
+            "secret": true,
+            "secret_values": false,
+            "advanced": false,
+            "group": "ice",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Secret partagé",
+            "help": "Le static-auth-secret du relais : Nestor en tire des identifiants de courte durée pour chaque appareil et navigateur."
+          }
+        },
+        "username": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username",
+          "x-nestor": {
+            "field": "username",
+            "title_id": "config-ice-username",
+            "help_id": "config-ice-username-help",
+            "fallback_title_id": "config-field-username",
+            "secret": false,
+            "secret_values": false,
+            "advanced": true,
+            "group": "ice",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Identifiant fixe",
+            "help": "Seulement pour un relais sans secret partagé : tous les appareils et navigateurs reçoivent les mêmes identifiants."
+          }
+        },
+        "credential": {
+          "anyOf": [
+            {
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Credential",
+          "x-nestor": {
+            "field": "credential",
+            "title_id": "config-ice-credential",
+            "help_id": "config-ice-credential-help",
+            "fallback_title_id": "config-field-credential",
+            "secret": true,
+            "secret_values": false,
+            "advanced": true,
+            "group": "ice",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Mot de passe fixe",
+            "help": null
+          }
+        },
+        "ttl_s": {
+          "default": 86400,
+          "maximum": 2592000,
+          "minimum": 600,
+          "title": "Ttl S",
+          "type": "integer",
+          "x-nestor": {
+            "field": "ttl_s",
+            "title_id": "config-ice-ttl_s",
+            "help_id": "config-ice-ttl_s-help",
+            "fallback_title_id": "config-field-ttl_s",
+            "secret": false,
+            "secret_values": false,
+            "advanced": true,
+            "group": "ice",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Durée des identifiants (secondes)",
+            "help": "Les appareils en reçoivent de nouveaux à mi-parcours."
+          }
+        }
+      },
+      "title": "IceConfig",
+      "type": "object"
+    },
     "data_dir": {
       "type": "object",
       "properties": {
@@ -1204,6 +1390,7 @@
     "admin": "Administration",
     "updates": "Mises à jour",
     "prices": "Prix",
+    "ice": "Connexions en direct",
     "data_dir": "Données"
   },
   "slots": {

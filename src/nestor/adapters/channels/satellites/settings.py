@@ -101,6 +101,7 @@ def build(settings: SatellitesSettings, name: str, services: Services) -> Compon
         port=settings.port,
         public_url=settings.public_url,
         voice=voice,
+        ice=services.ice,
         style=settings.voice.style if settings.voice else "",
         send_timeout_s=settings.send_timeout_s,
         conversation_ends_after_s=settings.conversation_ends_after_s,

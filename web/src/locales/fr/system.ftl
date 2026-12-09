@@ -109,6 +109,17 @@ sys-fact-adapter = adaptateur
 sys-fact-version = version
 sys-fact-can = sait
 sys-runs = Fait tourner { $agent }.
+sys-live = Connexions en direct
+sys-relay = { $relay ->
+    [secret] Un relais (TURN) porte la voix, les caméras et les appels quand aucun chemin direct ne mène à Nestor, avec des identifiants de courte durée pour chaque appareil et navigateur.
+    [fixed] Un relais (TURN) porte la voix, les caméras et les appels quand aucun chemin direct ne mène à Nestor, avec les mêmes identifiants pour tous.
+   *[none] Aucun relais : appareils et navigateurs doivent joindre Nestor directement, sur son réseau.
+}
+sys-relay-title = { $relay ->
+    [none] Direct seulement
+   *[other] Relais configuré
+}
+sys-relay-docs = Joindre Nestor en direct
 sys-restart-waiting = { $count ->
     [0] Un redémarrage est attendu.
     [one] 1 changement attend un redémarrage.

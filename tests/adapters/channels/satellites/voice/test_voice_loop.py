@@ -28,6 +28,7 @@ from nestor.modules.identity import Heard
 from nestor.modules.satellites import (
     AUDIO_CAPTURE,
     AUDIO_PLAYBACK,
+    DIRECT,
     TEXT_DISPLAY,
     SatelliteAudioConnected,
     SatelliteAudioDisconnected,
@@ -109,7 +110,7 @@ async def serving(
     send_timeout_s: float = 30.0,
 ) -> AsyncGenerator[Room]:
     voice = voice_of(stt, tts, quiet_s=quiet_s, listen_s=listen_s, idle_s=idle_s, question_s=question_s, clips=clips)
-    voice.serve(assistant, {})
+    voice.serve(assistant, {}, ice=DIRECT)
     room = Room(voice, send_timeout_s)
     try:
         yield room
@@ -681,7 +682,7 @@ async def test_hanging_up_a_replaced_link_ends_its_session_only() -> None:
     speech = FakeSpeech(lambda: ScriptedSTT(transport, []), lambda: ToneTTS(transport.clock))
     voice = SatelliteVoice("satellites", speech=speech, settings=SessionSettings(stt_phrase=STT_PHRASE))
     old_link, new_link = FakeLink(), FakeLink()
-    voice.serve(FakeAssistant([]), {new_link.satellite.id: cast(SatelliteLink, new_link)})
+    voice.serve(FakeAssistant([]), {new_link.satellite.id: cast(SatelliteLink, new_link)}, ice=DIRECT)
     room = Room(voice, 30.0)
     try:
         old = asyncio.create_task(room.attach(transport, old_link))
