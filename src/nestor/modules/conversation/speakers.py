@@ -2,9 +2,11 @@
 someone said, or someone of the household nobody knows.
 
 A satellite is a place: anyone at home may talk to it. When nothing tells who speaks and the answer depends on it,
-the agent asks, then records the answer (`speaker_is`); it holds for the conversation, unless a recognised voice
-says otherwise. A recognised voice is learned a little more with each clear turn, and a correction takes back
-what the conversation taught. None of this authorises anything: sensitive actions are confirmed in writing.
+the agent asks, then records the answer (`speaker_is`). The name said sticks to the voice that said it: a later turn
+of the conversation is theirs only when its voice is the same, anyone else is unknown again (without a voice model,
+nothing tells voices apart and it holds for the conversation). An enrolled voice that is recognised always wins.
+Only a recognised voice is learned a little more with each clear turn, and a correction takes back what the
+conversation taught. None of this authorises anything: sensitive actions are confirmed in writing.
 """
 
 import asyncio
@@ -21,7 +23,7 @@ from nestor.modules.conversation.events import SpeakerDeclared, UserTurn
 from nestor.modules.conversation.history import in_conversation
 from nestor.modules.conversation.ports import ContextProvider, Sections, TurnContext
 from nestor.modules.household import Household, Person
-from nestor.modules.identity import Heard, Identified, Speaker, Voices
+from nestor.modules.identity import Heard, Identified, Speaker, Vector, Voices
 from nestor.modules.journal import Journal
 
 logger = logging.getLogger(__name__)
@@ -39,7 +41,7 @@ RECORD_VOICE = (
     "satellite. They agree to keep a voiceprint of it (never the recording), which improves as they talk, and they "
     "can erase it at any time from the admin. They then repeat five sentences aloud. Only on a satellite."
 )
-_LOOKBACK = 200  # turns of a session read to settle who speaks: far more than a spoken conversation holds
+_LOOKBACK = 200  # turns of a session read for a correction: far more than a spoken conversation holds
 _WORD = re.compile(r"\w+")
 
 
@@ -60,22 +62,30 @@ class Speakers(ContextProvider, ToolProvider):
         self.journal, self.household, self.voices, self.wait_s = journal, household, voices, wait_s
         self._say = say
         self._learning: set[asyncio.Task[None]] = set()
+        # by session, in memory only (nothing about a voice reaches the journal): the last turn and its voice, and
+        # the turn someone said who they are in and its voice
+        self._last: dict[str, tuple[str, Vector | None]] = {}
+        self._declared_by: dict[str, tuple[str, Vector | None]] = {}
 
     async def of(self, message: InboundMessage, conversation: str | None) -> Speaker:
-        """Who said `message`: its account; on a shared device their voice, then what they said in the open
-        `conversation`, then nobody in particular."""
+        """Who said `message`: its account; on a shared device their recognised voice, then the name said in the
+        open `conversation` when this is the voice that said it, then nobody in particular."""
         if message.sender is not None:
             person = self.household.identify(message.address.channel, message.sender)
             return Speaker.account(person.id) if person else Speaker.unknown()
         heard = message.heard
         if heard is not None and heard.person is not None and self._known(heard.person):
             return Speaker(heard.person, Identified.VOICE, round(heard.score, 3))
-        declared = await self._declared(message.address, conversation)
+        declared = await self._declared(message.address, conversation, heard)
         return Speaker(declared, Identified.SAID) if declared else Speaker.unknown()
 
-    def learn(self, heard: Heard | None, turn: UserTurn) -> None:
-        """Learn the voice of a turn it recognised, in the background: the answer does not wait for it."""
-        if self.voices is None or heard is None or turn.speaker.by is not Identified.VOICE:
+    def heard(self, heard: Heard | None, turn: UserTurn) -> None:
+        """Keep the voice of a turn for a name said in it; learn it, in the background (the answer does not wait),
+        only when it recognised who spoke: a name said is never learned."""
+        if self.voices is None:
+            return
+        self._last[turn.address.session] = (turn.exchange.turn_id, heard.voiceprint if heard else None)
+        if heard is None or turn.speaker.by is not Identified.VOICE:
             return
         task = asyncio.create_task(self._learn(self.voices, heard, turn), name=f"learn voice {turn.id}")
         self._learning.add(task)
@@ -144,6 +154,9 @@ class Speakers(ContextProvider, ToolProvider):
                 exchange=context.exchange,
             )
         )
+        session = context.address.session
+        if context.exchange is not None and (last := self._last.get(session)) and last[0] == context.exchange.turn_id:
+            self._declared_by[session] = last
         if self.voices is not None and context.exchange is not None:
             turns = await self._turns(context.address, context.exchange.conversation_id)
             mistaken = {t.id for t in turns if t.speaker.by is Identified.VOICE and t.person != person.id}
@@ -161,21 +174,21 @@ class Speakers(ContextProvider, ToolProvider):
 
     # --- helpers ---------------------------------------------------------------------------------
 
-    async def _declared(self, address: Address, conversation: str | None) -> PersonId | None:
-        """Who said they speak in this conversation, unless a voice recognised since says someone else."""
+    async def _declared(self, address: Address, conversation: str | None, heard: Heard | None) -> PersonId | None:
+        """Who said they speak in this conversation, when this turn is in the voice that said it."""
         if conversation is None:
             return None
-        events = await self.journal.history(
-            SpeakerDeclared, UserTurn, session=address.session, newest_first=True, limit=_LOOKBACK
-        )
-        recognised: set[PersonId | None] = set()  # voices recognised since, newest first
-        for event in in_conversation(events, conversation):
-            if isinstance(event, SpeakerDeclared):
-                contradicted = recognised - {event.person}  # someone else's voice spoke since: it no longer holds
-                return event.person if self._known(event.person) and not contradicted else None
-            if event.speaker.by is Identified.VOICE:
-                recognised.add(event.person)
-        return None
+        latest = await self.journal.history(SpeakerDeclared, session=address.session, newest_first=True, limit=1)
+        [declared] = in_conversation(latest, conversation) or [None]
+        if declared is None or not self._known(declared.person):
+            return None
+        if self.voices is None:  # nothing tells voices apart
+            return declared.person
+        said_in = declared.exchange.turn_id if declared.exchange else None
+        turn, voice = self._declared_by.get(address.session, (None, None))
+        now = heard.voiceprint if heard else None
+        same = turn == said_in and voice is not None and now is not None and self.voices.same(now, voice)
+        return declared.person if same else None
 
     async def _turns(self, address: Address, conversation: str) -> list[UserTurn]:
         events = await self.journal.history(UserTurn, session=address.session, newest_first=True, limit=_LOOKBACK)
