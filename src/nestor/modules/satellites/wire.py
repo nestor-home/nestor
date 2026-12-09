@@ -115,6 +115,7 @@ TOOL_OUTPUT_MAX = 8000  # characters of what a device's tool tells the model
 TOOL_WAIT_S = 10.0  # a device answers a tool call within this, or the call fails
 type ToolOutput = Annotated[str, Size(0, TOOL_OUTPUT_MAX)]
 type IceUrl = Annotated[str, Size(6, 512, r"^(stun|stuns|turn|turns):\S+$")]  # a STUN or TURN server, WebRTC-style
+TURN_URL = "^turns?:"  # an `IceUrl` of a TURN server: it takes credentials
 type IceSecret = Annotated[str, Size(1, 512)]  # a TURN username, or its credential
 ESTABLISH_S = 15.0  # a WebRTC connection is up within this once its offer is answered, or its peers cannot reach
 
@@ -150,16 +151,26 @@ class WakeSettings:
 @dataclass(frozen=True, kw_only=True)
 class IceServer:
     """A STUN or TURN server a WebRTC connection gathers its candidates with, as WebRTC's `RTCIceServer` names it: a
-    TURN server with the `username` and `credential` the core made for this peer (R2), a STUN server without."""
+    TURN server (any `turn:` or `turns:` URL) with the `username` and `credential` the core made for this peer (R2), a
+    STUN server without: a relay takes credentials, and a WebRTC stack refuses one without."""
 
     urls: Annotated[tuple[IceUrl, ...], Items(1, 8)]
     username: IceSecret | None = None
     credential: IceSecret | None = None
-    rules: ClassVar[dict[str, Any]] = {"dependentRequired": {"username": ["credential"], "credential": ["username"]}}
+    rules: ClassVar[dict[str, Any]] = {
+        "if": {"properties": {"urls": {"contains": {"pattern": TURN_URL}}}},
+        "then": {"required": ["username", "credential"]},
+        "else": {"properties": {"username": False, "credential": False}},
+    }
+
+    @property
+    def relays(self) -> bool:
+        """Whether it is a TURN server."""
+        return any(re.match(TURN_URL, url) for url in self.urls)
 
     def __post_init__(self) -> None:
-        if (self.username is None) != (self.credential is None):
-            raise ContractError("an ICE server has a username and a credential together, or neither")
+        if (self.username is not None, self.credential is not None) != (self.relays, self.relays):
+            raise ContractError("a TURN server has a username and a credential, a STUN server neither")
 
 
 type IceList = Annotated[tuple[IceServer, ...], Items(0, 4)]  # the servers a peer gathers with
@@ -343,8 +354,9 @@ class AcknowledgeIntent(Message, message_type="intent.acknowledge", direction=Di
 
 
 class IceIntent(Message, message_type="intent.ice", direction=Direction.TO_SATELLITE):
-    """The ICE servers to use from now on: every new WebRTC connection takes the last ones received, a connection
-    already up keeps its own (R1). Sent when they change, and halfway through their credentials' life."""
+    """The ICE servers to use from now on: every new WebRTC connection takes the last ones received; a connection
+    already up keeps its own, but the voice is made again with them as soon as the device is asleep and nothing engages
+    it, never during a conversation (R1). Sent when they change, and halfway through their credentials' life."""
 
     servers: IceList
 

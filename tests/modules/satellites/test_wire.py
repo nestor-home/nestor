@@ -246,6 +246,12 @@ OFF_CONTRACT = {
     "a TURN username without its credential": _with(
         wire.IceIntent(servers=()), servers=[{"urls": ["turn:turn.example.org"], "username": "1:d"}]
     ),
+    "a TURN server without credentials": _with(
+        wire.IceIntent(servers=()), servers=[{"urls": ["stun:turn.example.org", "turns:turn.example.org:5349"]}]
+    ),
+    "a STUN server with credentials": _with(
+        wire.IceIntent(servers=()), servers=[{"urls": ["stun:turn.example.org"], "username": "1:d", "credential": "c"}]
+    ),
     "an ICE server without a URL": _with(wire.IceIntent(servers=()), servers=[{"urls": []}]),
     "an ICE server over HTTP": _with(wire.IceIntent(servers=()), servers=[{"urls": ["https://turn.example.org"]}]),
     "five ICE servers": _with(wire.IceIntent(servers=()), servers=[{"urls": ["stun:turn.example.org"]}] * 5),

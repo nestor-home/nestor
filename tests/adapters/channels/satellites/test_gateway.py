@@ -107,9 +107,7 @@ async def home(
     port = _free_port()
     replay = ReplayTransport([])
     speech = FakeSpeech(lambda: ScriptedSTT(replay, []), lambda: ToneTTS(replay.clock, secs_per_char=0.02))
-    said = SatelliteVoice(
-        "satellites", speech=speech, settings=SessionSettings(stt_phrase="Je t'entends mal."), ice=ice
-    )
+    said = SatelliteVoice("satellites", speech=speech, settings=SessionSettings(stt_phrase="Je t'entends mal."))
     channel = SatellitesChannel("satellites", host="127.0.0.1", port=port, voice=said if voice else None, ice=ice)
     channel.host_satellites(pairing, journal, words)
     async with pairing, words, channel:
@@ -449,6 +447,51 @@ async def test_audio_with_no_path_to_the_core_is_journaled_unreachable_after_the
             assert not await journal.history(SatelliteAudioConnected), "never up"
     finally:
         turn.close()
+
+
+async def test_a_device_making_its_voice_again_is_heard_on_the_new_connection_and_journaled_as_it_happened() -> None:
+    """R1: on fresh servers a resting device opens a new audio connection, then closes the one made with the old: the
+    new one takes over, and the journal tells just that, nothing unreachable."""
+    from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+    from aiortc.mediastreams import AudioStreamTrack
+
+    async def voice(client: httpx.AsyncClient, token: str) -> RTCPeerConnection:
+        peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        peer.addTrack(AudioStreamTrack())
+        await peer.setLocalDescription(await peer.createOffer())
+        offer = {"sdp": peer.localDescription.sdp, "type": "offer"}
+        headers = {"Authorization": f"Bearer {token}"}
+        answer = (await client.post(f"/satellites/{SPEAKER.device.id}/audio", json=offer, headers=headers)).json()
+        await peer.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
+        return peer
+
+    async def audio(journal: Journal, count: int) -> list[tuple[str, AudioEnd | None]]:
+        async with asyncio.timeout(wire.ESTABLISH_S):
+            while True:
+                seen = await journal.history(SatelliteAudioConnected, SatelliteAudioDisconnected)
+                found = [(e.event_type, getattr(e, "reason", None)) for e in seen]
+                if len(found) >= count:
+                    return found
+                await asyncio.sleep(0.05)
+
+    async with home() as (channel, pairing, journal, url), httpx.AsyncClient(base_url=url) as client:
+        token = await paired(pairing, SPEAKER)
+        async with websockets.connect(link_url(url, SPEAKER.device.id)) as link:
+            await link.send(hello(SPEAKER, token))
+            await received(link)
+            old = await voice(client, token)
+            await audio(journal, 1)
+            new = await voice(client, token)
+            await audio(journal, 3)
+            await old.close()
+            await asyncio.sleep(1.0)  # whatever the old connection's end would journal
+            assert await audio(journal, 3) == [
+                ("satellite.audio.connected", None),
+                ("satellite.audio.disconnected", AudioEnd.CLOSED),
+                ("satellite.audio.connected", None),
+            ]
+            assert channel.reachable(KITCHEN, Medium.SPOKEN), "heard on the new connection"
+            await new.close()
 
 
 async def test_audio_is_refused_without_a_valid_token_or_a_link() -> None:

@@ -9,9 +9,9 @@ update (and installs only that one), opens a media session only when asked (its 
 its microphone while its voice steps aside) and ends it when told and at its time, sends a picture when asked,
 listens for the household's wake word as keywords and says so, keeps keywords for a model in a format it has no
 engine for (it has none) and says why, answers a call of a tool it declares with an output and of any other with an
-error, gathers every WebRTC connection with the ICE servers it last received (`welcome.ice`, `intent.ice`),
-reconnects when the core closes its link, and pairs again when its token is refused. Its faults can be switched on
-to prove the conformance suite catches them.
+error, gathers every WebRTC connection with the ICE servers it last received (`welcome.ice`, `intent.ice`) and makes
+its voice again with new ones once it rests, reconnects when the core closes its link, and pairs again when its
+token is refused. Its faults can be switched on to prove the conformance suite catches them.
 """
 
 import asyncio
@@ -26,11 +26,12 @@ from typing import Any
 import httpx
 import numpy as np
 import websockets
-from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSessionDescription
+from aiortc import RTCPeerConnection, RTCSessionDescription
 from aiortc.mediastreams import AudioStreamTrack, MediaStreamError, MediaStreamTrack, VideoStreamTrack
 from av import AudioFrame
 
 from nestor.adapters.channels.satellites.conformance import LOUD, Launch
+from nestor.adapters.channels.satellites.rtc import configuration
 from nestor.modules.behavior import Behavior
 from nestor.modules.satellites import (
     AUDIO_CAPTURE,
@@ -87,6 +88,7 @@ class Faults:
     refuses_unknown_tools: bool = True  # answers a call of a tool it never declared with an error (D2)
     uses_ice: bool = True  # gathers with the ICE servers the core gave (R1), none otherwise
     follows_ice: bool = True  # takes the servers of intent.ice for its next connections (R1)
+    renews_voice: bool = True  # makes its voice again on intent.ice once it rests (R1)
 
 
 class ReferenceSatellite:
@@ -252,8 +254,13 @@ class ReferenceSatellite:
                                 await send(wire.WakeObservation(by=Wake.LISTEN))
                     if isinstance(message, wire.SleepIntent) and self.faults.sleeps:
                         self.awake = False
-                    if isinstance(message, wire.IceIntent) and self.faults.follows_ice:
-                        self._ice = message.servers
+                    if isinstance(message, wire.IceIntent):
+                        if self.faults.follows_ice:
+                            self._ice = message.servers
+                        resting = not self.awake and not any(not session.done() for session in media.values())
+                        if audio is not None and resting and self.faults.renews_voice:
+                            audio.cancel()
+                            audio = asyncio.create_task(self._audio(http, token))
                     if isinstance(message, wire.WakeWordIntent):
                         word = message.word if self.faults.follows_wake_word else "Ancien mot"
                         await self._wake_word(http, token, send, word, message.model)
@@ -278,9 +285,7 @@ class ReferenceSatellite:
 
     def _peer(self) -> RTCPeerConnection:
         """A new WebRTC connection, gathering with the servers it last received (R1)."""
-        servers = self._ice if self.faults.uses_ice else ()
-        found = [RTCIceServer(urls=list(s.urls), username=s.username, credential=s.credential) for s in servers]
-        return RTCPeerConnection(RTCConfiguration(iceServers=found))
+        return RTCPeerConnection(configuration(self._ice if self.faults.uses_ice else ()))
 
     def _tool_result(self, call: wire.ToolCallIntent) -> wire.ToolResult:
         if any(t.name == call.name for t in self.manifest.tools) or not self.faults.refuses_unknown_tools:
