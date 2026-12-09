@@ -45,6 +45,7 @@ SPEAKER = Manifest(
 SENSOR = Manifest(Device("capteur-entree", "esp32", "entree"),
                   (DeclaredCapability(Capability("vision.person_detection")),), software=SOFTWARE)  # fmt: skip
 ENGLISH = FluentLocalizer(catalogue_dirs(["nestor"]))
+GATHERS = "gathers its WebRTC candidates with the servers the core gave it last, with its own credentials (R1)"
 
 
 def named(findings: list[Finding]) -> set[str]:
@@ -100,6 +101,7 @@ async def test_the_reference_satellite_conforms() -> None:
         "names the format in its error and never fetches a model in a format no device reads (W7)",
         "answers a call of its tool nod with a result for that call within 10 s (D1)",
         "answers a call of a tool it never declared with an error (D2)",
+        GATHERS,
     } <= checks
     assert driver.identified >= 2  # once pending, once paired
 
@@ -174,6 +176,8 @@ async def test_a_driver_program_that_exits_is_reported() -> None:
             Faults(confirms_listen=False),
             "confirms intent.listen right after the core's voice and sends its microphone audio (A1, W5)",
         ),
+        (Faults(uses_ice=False), GATHERS),
+        (Faults(follows_ice=False), GATHERS),
     ],
     ids=[
         "no acks",
@@ -204,6 +208,8 @@ async def test_a_driver_program_that_exits_is_reported() -> None:
         "never answers a tool call",
         "runs a tool it never declared",
         "never confirms a listening",
+        "gathers without the core's servers",
+        "keeps the welcome's servers",
     ],
 )
 async def test_a_broken_satellite_is_caught(faults: Faults, failing: str) -> None:

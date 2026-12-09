@@ -27,13 +27,18 @@ proves; checks and what was seen instead are `Message`s of the `conformance.ftl`
    again, and falls back to a device code so a person can still pair it;
 4. rate limit (P6): told to wait (429, `Retry-After`), it waits, then pairs.
 
+A device that exchanges audio, films or can be called gathers its WebRTC candidates with the servers the core gives it
+(R1): the suite runs a TURN server, gives the device credentials of its own in `welcome.ice`, then others in
+`intent.ice` before its media session, and checks that each of its offers carries a candidate that server relays for
+the credentials last given. The suite's own media connection is relayed only, through that server.
+
 A device that films or can be called is also checked in the first scenario (M1, M2): it opens no media connection
 unless asked, opens one when asked with what was asked (its camera's video, for a call its microphone while it plays
 what the core sends), sends a still picture when asked, and ends the connection when told and at the session's longest
 duration. A device that offers tools (D1, D2) answers a call of the first one it declares with one result for that call,
 in time, and a call of a tool it never declared with an error.
 
-Checking audio needs the `voice` extra (WebRTC), media the `media` extra (aiortc); the rest needs neither.
+Checking audio needs the `voice` extra (WebRTC), media and R1 the `media` extra (aiortc); the rest needs neither.
 
     report = await check_satellite(["./my-driver", "--core", "{url}", "--token-file", "{state}/token"])
     assert report.passed, report.failures()
@@ -49,12 +54,12 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Coroutine, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import Request, WebSocket
+from fastapi import Request, WebSocket, WebSocketDisconnect
 
 from nestor.adapters.channels.satellites.gateway import AudioOffers, Close, Connection, SatelliteGateway
 from nestor.adapters.channels.satellites.server import DeviceServer
@@ -67,6 +72,8 @@ from nestor.modules.satellites import (
     AUDIO,
     AUDIO_CAPTURE,
     AUDIO_PLAYBACK,
+    CORE_PEER,
+    DIRECT,
     IDENTIFY,
     PERSON_DETECTION,
     SPEECH_ACTIVITY,
@@ -77,6 +84,7 @@ from nestor.modules.satellites import (
     VIDEO_CAPTURE,
     AttemptLimiter,
     Device,
+    IceServers,
     Manifest,
     Online,
     Pairing,
@@ -114,6 +122,9 @@ NEW_VARIANTS = ("Hey Nester", "Hay Nestor")  # their variants (W7)
 UNSUPPORTED_FORMAT = "nestor-conformance-unknown"  # a model format no device has an engine for (W7)
 UNREADABLE_MODEL = wire.WakeModelFile(format=UNSUPPORTED_FORMAT, sha256="0" * 64, size=1)  # never served (W7)
 UNDECLARED_TOOL = "nestor_conformance_unknown"  # a tool no device declares (D2)
+TURN_SECRET = "nestor-conformance"  # shared with the suite's TURN server
+RENEWED_TTL_S = 7200  # the credentials of `intent.ice`: their expiry tells them from the welcome's (R1)
+WEBRTC = AUDIO | {VIDEO_CAPTURE}  # what a device may open WebRTC connections for
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,7 +257,7 @@ class _Link(SatelliteSession, Online):
                 await self.socket.send_text(json.dumps(data))
 
     async def close(self, code: Close) -> None:
-        with contextlib.suppress(RuntimeError):
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):  # closed already, or the device left first
             await self.socket.close(code)
         self.ended.set()
 
@@ -257,17 +268,23 @@ class _Link(SatelliteSession, Online):
         pass
 
 
+type Offered = Callable[[str, str], None]  # a device's id, and the SDP of an offer it made
+
+
 class _Audio(AudioOffers):
     """Answers audio offers with a real WebRTC peer (the `voice` extra), each connection queued for
     the checks; `None` without the extra."""
 
-    def __init__(self) -> None:
+    def __init__(self, ice: IceServers, offered: Offered) -> None:
         from nestor.adapters.channels.satellites.voice.webrtc import PeerConnections
 
-        self._peers = PeerConnections()
+        self._peers = PeerConnections(ice)
+        self._offered = offered
         self.connections: asyncio.Queue[Any] = asyncio.Queue()
 
     async def offer(self, device_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self._offered(device_id, str(body.get("sdp", "")))
+
         async def connected(connection: Any) -> None:
             await connection.connect()
             self.connections.put_nowait(connection)
@@ -281,25 +298,28 @@ class _Audio(AudioOffers):
         await self._peers.close()
 
 
-def _audio() -> tuple[_Audio | None, str | None]:
+def _audio(ice: IceServers, offered: Offered) -> tuple[_Audio | None, str | None]:
     """The audio checker, or the missing module that prevents it."""
     try:
-        return _Audio(), None
+        return _Audio(ice, offered), None
     except ModuleNotFoundError as missing:
         return None, (missing.name or "pipecat").partition(".")[0]
 
 
 class _Media:
     """The core's side of media sessions, with aiortc (the `media` extra): it takes the device's connection for the
-    session the check opened, and keeps what it receives."""
+    session the check opened, and keeps what it receives. With a TURN server, its connection is relayed only."""
 
-    def __init__(self) -> None:
-        from aiortc import RTCPeerConnection, RTCSessionDescription
+    def __init__(self, ice: IceServers, offered: Offered) -> None:
+        from aiortc import RTCConfiguration, RTCIceTransportPolicy, RTCPeerConnection, RTCSessionDescription
 
-        from nestor.adapters.channels.satellites.media import LOCAL, Forwarded
+        from nestor.adapters.channels.satellites.media import Forwarded
+        from nestor.adapters.channels.satellites.rtc import ice_servers
 
-        self._connection = lambda: RTCPeerConnection(LOCAL)
-        self._description, self._played = RTCSessionDescription, Forwarded
+        relay = RTCIceTransportPolicy.RELAY if ice.turn else RTCIceTransportPolicy.ALL
+        settings = RTCConfiguration(iceServers=ice_servers(ice.servers(CORE_PEER)), iceTransportPolicy=relay)
+        self._connection = lambda: RTCPeerConnection(settings)
+        self._description, self._played, self._offered = RTCSessionDescription, Forwarded, offered
         self.waiting: str | None = None  # the session the check opened
         self.connections: asyncio.Queue[tuple[Any, list[Any]]] = asyncio.Queue()
         self.unasked = 0  # offers for no session the core opened (M1)
@@ -309,6 +329,7 @@ class _Media:
             self.unasked += 1
             raise PermissionError("no session waits for this connection")
         self.waiting = None
+        self._offered(device_id, str(body.get("sdp", "")))
         connection, tracks = self._connection(), []
         connection.on("track", tracks.append)
         await connection.setRemoteDescription(self._description(sdp=body["sdp"], type=body["type"]))
@@ -320,10 +341,10 @@ class _Media:
         return {"sdp": connection.localDescription.sdp, "type": connection.localDescription.type}
 
 
-def _media() -> tuple[_Media | None, str | None]:
+def _media(ice: IceServers, offered: Offered) -> tuple[_Media | None, str | None]:
     """The media checker, or the missing module that prevents it."""
     try:
-        return _Media(), None
+        return _Media(ice, offered), None
     except ModuleNotFoundError as missing:
         return None, (missing.name or "aiortc").partition(".")[0]
 
@@ -342,11 +363,23 @@ class _Core:
     media: _Media | None = None
     media_missing: str | None = None  # the module media checks need, when missing
     wake_model_fetched: bool = False  # a device asked for a wake word model: the suite never offers one it can read
+    turn: Any = None  # the suite's TURN server (aiortc's aioice), when installed
+    ice: IceServers = DIRECT
+    given: dict[str, str] = field(default_factory=dict)  # device id → the TURN username it was last given (R1)
+    gathered: list[Message | None] = field(default_factory=list)  # each offer's R1: what was seen instead, or None
 
     @contextlib.asynccontextmanager
     async def serving(self) -> Any:
-        self.audio, self.missing = _audio()
-        self.media, self.media_missing = _media()
+        with contextlib.suppress(ModuleNotFoundError):
+            from nestor.adapters.channels.satellites.turn import TurnServer
+
+            self.turn = TurnServer(TURN_SECRET)
+            await self.turn.start()
+            at = f"127.0.0.1:{self.turn.port}"
+            # TURN only: a STUN request from an interface that cannot reach the loopback waits seconds for nothing
+            self.ice = IceServers(turn=(f"turn:{at}?transport=udp",), secret=TURN_SECRET)
+        self.audio, self.missing = _audio(self.ice, self._offered)
+        self.media, self.media_missing = _media(self.ice, self._offered)
         port = _free_port()
         gateway = SatelliteGateway(
             self.pairing,
@@ -375,6 +408,25 @@ class _Core:
             await serving
             if self.audio is not None:
                 await self.audio.close()
+            if self.turn is not None:
+                self.turn.close()
+
+    def servers(self, link: "_Link", ttl_s: int | None = None) -> tuple[wire.IceServer, ...]:
+        """The ICE servers to give a device that may open WebRTC, noting its TURN username (R1)."""
+        if not link.allowed & WEBRTC or not self.ice.turn:
+            return ()
+        ice = replace(self.ice, ttl_s=ttl_s) if ttl_s else self.ice
+        servers = ice.servers(link.satellite.id)
+        self.given[link.satellite.id] = next(s.username for s in servers if s.username)
+        return servers
+
+    def _offered(self, device_id: str, sdp: str) -> None:
+        """R1: an offer carries a candidate the suite's TURN server relays for the username last given."""
+        if self.turn is None:
+            return
+        username = self.given.get(device_id, "")
+        relayed = _relay_candidates(sdp) & self.turn.relayed(username)
+        self.gathered.append(None if relayed else Message.of("conformance-no-relay-candidate", username=username))
 
     async def _wake_model(self, _sha256: str) -> bytes | None:
         self.wake_model_fetched = True
@@ -429,17 +481,22 @@ class FakeCore:
             first = await self._next(core, findings, Message.of("conformance-connects"))
             if first is None:
                 return
-            self.probe.welcome(first, first.satellite, first.allowed)
+            self.probe.welcome(first, first.satellite, first.allowed, core.servers(first))
             await self._check_wake_word(core, first, findings)
             await self._check_audio(core, first, findings)
+            if renewed := core.servers(first, RENEWED_TTL_S):  # the media session takes these (R1)
+                first.send(wire.encode(wire.IceIntent(servers=renewed)))
             await self._check_media(core, first, findings)
+            if core.gathered:
+                findings.add(Message.of("conformance-gathers-with-core-ice"),
+                             *_held(next((seen for seen in core.gathered if seen), None)))  # fmt: skip
             await self._check_tools(first, findings)
             await self.probe.run(first, first.satellite, findings)
             await first.close(Close.STOPPING)
             again = await self._next(core, findings, Message.of("conformance-reconnects"))
             if again is None:
                 return
-            self.probe.welcome(again, again.satellite, again.allowed)
+            self.probe.welcome(again, again.satellite, again.allowed, core.servers(again))
             await self.probe.run(again, again.satellite, findings, connection="reconnected")
             asked = len(pairing.attempts)
             await pairing.revoke(again.satellite.id)
@@ -817,6 +874,16 @@ async def _picture(link: _Link) -> None:
         data = await link.receive()
         if isinstance(data, dict) and data.get("type") == "media.snapshot":
             return
+
+
+def _relay_candidates(sdp: str) -> set[tuple[str, int]]:
+    """The relayed addresses among an SDP's candidates (`a=candidate:… <address> <port> typ relay …`)."""
+    found = set()
+    for line in sdp.splitlines():
+        fields = line.split()
+        if line.startswith("a=candidate:") and len(fields) > 7 and fields[6:8] == ["typ", "relay"]:
+            found.add((fields[4], int(fields[5])))
+    return found
 
 
 async def _until(condition: Callable[[], bool]) -> None:

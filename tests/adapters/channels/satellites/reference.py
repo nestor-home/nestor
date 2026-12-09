@@ -9,8 +9,9 @@ update (and installs only that one), opens a media session only when asked (its 
 its microphone while its voice steps aside) and ends it when told and at its time, sends a picture when asked,
 listens for the household's wake word as keywords and says so, keeps keywords for a model in a format it has no
 engine for (it has none) and says why, answers a call of a tool it declares with an output and of any other with an
-error, reconnects when the core closes its link, and pairs again when its token is
-refused. Its faults can be switched on to prove the conformance suite catches them.
+error, gathers every WebRTC connection with the ICE servers it last received (`welcome.ice`, `intent.ice`),
+reconnects when the core closes its link, and pairs again when its token is refused. Its faults can be switched on
+to prove the conformance suite catches them.
 """
 
 import asyncio
@@ -25,7 +26,7 @@ from typing import Any
 import httpx
 import numpy as np
 import websockets
-from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSessionDescription
 from aiortc.mediastreams import AudioStreamTrack, MediaStreamError, MediaStreamTrack, VideoStreamTrack
 from av import AudioFrame
 
@@ -84,6 +85,8 @@ class Faults:
     names_format: bool = True  # says it keeps keywords for want of an engine for the model's format (W7)
     answers_tools: bool = True  # answers each tool call (D1)
     refuses_unknown_tools: bool = True  # answers a call of a tool it never declared with an error (D2)
+    uses_ice: bool = True  # gathers with the ICE servers the core gave (R1), none otherwise
+    follows_ice: bool = True  # takes the servers of intent.ice for its next connections (R1)
 
 
 class ReferenceSatellite:
@@ -113,6 +116,7 @@ class ReferenceSatellite:
         self.enrollment_code: str | None = None
         self.awake = False
         self._voice_ended: float | None = None  # when it last played the core's voice, monotonic
+        self._ice: tuple[wire.IceServer, ...] = ()  # the servers it last received (R1)
         self._send: Callable[[wire.Message], Awaitable[None]] | None = None  # on its current link
 
     async def type(self, text: str) -> None:
@@ -204,6 +208,7 @@ class ReferenceSatellite:
                     message = envelope.message
                     if isinstance(message, wire.Welcome):
                         self.allowed = frozenset(message.capabilities)
+                        self._ice = message.ice or ()
                         self.welcomed.set()
                         if self.allowed & {AUDIO_CAPTURE, AUDIO_PLAYBACK} or self.faults.offers_unallowed_audio:
                             audio = asyncio.create_task(self._audio(http, token))
@@ -247,6 +252,8 @@ class ReferenceSatellite:
                                 await send(wire.WakeObservation(by=Wake.LISTEN))
                     if isinstance(message, wire.SleepIntent) and self.faults.sleeps:
                         self.awake = False
+                    if isinstance(message, wire.IceIntent) and self.faults.follows_ice:
+                        self._ice = message.servers
                     if isinstance(message, wire.WakeWordIntent):
                         word = message.word if self.faults.follows_wake_word else "Ancien mot"
                         await self._wake_word(http, token, send, word, message.model)
@@ -268,6 +275,12 @@ class ReferenceSatellite:
                     with contextlib.suppress(asyncio.CancelledError):
                         await audio
             return link.close_code
+
+    def _peer(self) -> RTCPeerConnection:
+        """A new WebRTC connection, gathering with the servers it last received (R1)."""
+        servers = self._ice if self.faults.uses_ice else ()
+        found = [RTCIceServer(urls=list(s.urls), username=s.username, credential=s.credential) for s in servers]
+        return RTCPeerConnection(RTCConfiguration(iceServers=found))
 
     def _tool_result(self, call: wire.ToolCallIntent) -> wire.ToolResult:
         if any(t.name == call.name for t in self.manifest.tools) or not self.faults.refuses_unknown_tools:
@@ -296,7 +309,7 @@ class ReferenceSatellite:
 
     async def _audio(self, http: httpx.AsyncClient, token: str) -> None:
         """Offer WebRTC audio and play what comes, until cancelled with the link."""
-        peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        peer = self._peer()
         players: set[asyncio.Task[None]] = set()
         peer.addTrack(_Microphone(self))
 
@@ -324,7 +337,7 @@ class ReferenceSatellite:
     async def _media(self, http: httpx.AsyncClient, token: str, intent: wire.MediaOpenIntent) -> None:
         """The session the core asked for: its camera when asked, its microphone in a call, until its time is up or
         it is cancelled (told to end, or the link went down)."""
-        peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        peer = self._peer()
         if intent.video:
             peer.addTrack(VideoStreamTrack())
         if intent.audio:

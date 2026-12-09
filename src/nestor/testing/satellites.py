@@ -106,13 +106,20 @@ class ProtocolProbe:
         self.listen_s = listen_s
         self._allowed: dict[int, frozenset[Capability]] = {}
 
-    def welcome(self, session: SatelliteSession, satellite: Satellite, allowed: frozenset[Capability]) -> None:
-        """Answer the link's accepted `hello`: where the device is, what it may do, and the household's wake word
-        when it was allowed `audio.capture`, with no model."""
+    def welcome(
+        self,
+        session: SatelliteSession,
+        satellite: Satellite,
+        allowed: frozenset[Capability],
+        ice: tuple[wire.IceServer, ...] = (),
+    ) -> None:
+        """Answer the link's accepted `hello`: where the device is, what it may do, the household's wake word when it
+        was allowed `audio.capture`, with no model, and the ICE servers to gather with when there are some."""
         self._allowed[id(session)] = allowed
         wake = wire.WakeSettings.of(WakeWord(word=WAKE_WORD)) if AUDIO_CAPTURE in allowed else None
-        session.send(wire.encode(wire.Welcome(device_id=satellite.id, room=satellite.room,
-                                              capabilities=tuple(sorted(allowed)), wake=wake)))  # fmt: skip
+        welcome = wire.Welcome(device_id=satellite.id, room=satellite.room, capabilities=tuple(sorted(allowed)),
+                               wake=wake, ice=ice or None)  # fmt: skip
+        session.send(wire.encode(welcome))
 
     async def run(
         self, session: SatelliteSession, satellite: Satellite, findings: Findings, *, connection: str = "paired"
