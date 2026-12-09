@@ -16,7 +16,7 @@ from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.transports.base_transport import BaseTransport
 from pipecat.workers.runner import WorkerRunner
 
-from nestor.adapters.channels.satellites.settings import IDLE_S, LISTEN_S, TurnSettings
+from nestor.adapters.channels.satellites.settings import IDLE_S, LISTEN_S, QUESTION_S, TurnSettings
 from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, PlayedText
 from nestor.adapters.channels.satellites.voice.embodiment import Embodiment
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
@@ -43,6 +43,7 @@ class SessionSettings:
     quiet_s: float = 0.5  # silence required before an unprompted message is spoken
     listen_s: float = LISTEN_S  # how long the microphone stays open for speech after a wake or a question
     idle_s: float = IDLE_S  # how long a conversation stays open after an answer with nothing said to the assistant
+    question_s: float = QUESTION_S  # the same after an answer that asks the person something
 
 
 class VoiceSession:
@@ -64,7 +65,9 @@ class VoiceSession:
         """`wake` is the device's wake state; `body` is animated in sync with the played audio; `shown` receives what
         is said, to show it; `acknowledge` shows a quick action done without a word."""
         self.address, self.wake = address, wake
-        self._gate = gate = WakeGate(wake, listen_s=settings.listen_s, idle_s=settings.idle_s)
+        self._gate = gate = WakeGate(
+            wake, listen_s=settings.listen_s, idle_s=settings.idle_s, question_s=settings.question_s
+        )
         played = PlayedText(gate.played)
         listener = VoiceListener(assistant, address) if assistant.voice_wait_s else None
         self._bridge = AssistantBridge(

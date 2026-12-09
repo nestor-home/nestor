@@ -7848,7 +7848,7 @@
                   }
                 },
                 "idle_s": {
-                  "default": 10.0,
+                  "default": 4.0,
                   "exclusiveMinimum": 0,
                   "title": "Idle S",
                   "type": "number",
@@ -7869,6 +7869,30 @@
                     "variants": null,
                     "title": "Conversation kept open after an answer (seconds)",
                     "help": "Nothing said to the assistant within it: the satellite goes back to sleep. A conversation also ends when the person closes it."
+                  }
+                },
+                "question_s": {
+                  "default": 8.0,
+                  "exclusiveMinimum": 0,
+                  "title": "Question S",
+                  "type": "number",
+                  "x-nestor": {
+                    "field": "question_s",
+                    "title_id": "config-channel-satellites-voicesettings-question_s",
+                    "help_id": "config-channel-satellites-voicesettings-question_s-help",
+                    "fallback_title_id": "config-field-question_s",
+                    "secret": false,
+                    "secret_values": false,
+                    "advanced": false,
+                    "group": "channel-satellites-voicesettings",
+                    "reference": null,
+                    "model_type": null,
+                    "brands": null,
+                    "suggest_keys": null,
+                    "suggest_values": null,
+                    "variants": null,
+                    "title": "Conversation kept open after a question (seconds)",
+                    "help": "Used instead when the answer asks the person something: the time to think and answer."
                   }
                 }
               },

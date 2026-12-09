@@ -15,7 +15,10 @@ from nestor.runtime.plugins import ChannelSettings, Services
 
 VOICE_REQUIREMENT = "nestor-home[voice]"
 LISTEN_S = 5.0  # counted from the device's first audio after its wake
-IDLE_S = 10.0  # not measured: what Assist and the usual assistants keep a follow-up open for, a little longer
+# not measured: after an answer, room for a follow-up but not for the talk that comes after; after a question, the
+# time to think and answer
+IDLE_S = 4.0
+QUESTION_S = 8.0
 PORT = 8471  # the admin's default plus one; clear of Gradio (7860), llama.cpp (8080) and other usual ports
 
 
@@ -45,8 +48,10 @@ class VoiceSettings(BaseModel):
     # again (`intent.sleep {no_speech}`); not measured yet.
     listen_s: float = Field(default=LISTEN_S, gt=0)
     # How long a conversation stays open after the assistant's answer with nothing said to it, before the device
-    # sleeps again (`intent.sleep {no_speech}`).
+    # sleeps again (`intent.sleep {no_speech}`): `question_s` when the answer asks the person something, `idle_s`
+    # after any other answer and after a wordless acknowledgement.
     idle_s: float = Field(default=IDLE_S, gt=0)
+    question_s: float = Field(default=QUESTION_S, gt=0)
 
 
 class SatellitesSettings(ChannelSettings):
@@ -86,6 +91,7 @@ def build(settings: SatellitesSettings, name: str, services: Services) -> Compon
                 quiet_s=said.quiet_s,
                 listen_s=said.listen_s,
                 idle_s=said.idle_s,
+                question_s=said.question_s,
                 clips=load_clips(said.fallback_clips),
             ),
         )
