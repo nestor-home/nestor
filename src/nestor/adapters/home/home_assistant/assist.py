@@ -1,0 +1,136 @@
+"""Home Assistant's own conversation agent, asked first: what Assist handles without a language model (its intents in
+every language it speaks, the devices it exposes, their aliases and areas) is done there, at once; what it does not
+understand goes on to Nestor's model. As Home Assistant's own "prefer handling commands locally".
+
+Recognise first, act second, over Home Assistant's WebSocket API:
+
+1. `conversation/agent/homeassistant/debug` matches the words without doing anything (what Assist's debug view in the
+   developer tools shows): the intent, where it comes from and the entities it would act on.
+2. Nothing matched: the model answers. A match whose effect cannot be checked first (a sentence trigger of an
+   automation, an intent of the installation's own, `intent_script`, which may run anything) or that would act on an
+   entity the household's `sensitive` rules cover (or one Nestor does not know) is left to the model too, whose tool
+   calls ask the person's go-ahead as for any action. Anyone in the room may otherwise act on the home, as through the
+   model.
+3. `conversation/process` with `agent_id` `conversation.home_assistant`, its built-in agent: `action_done` (with the
+   targets that `failed`), `query_answer`, or `error` with a code (`failed_to_handle`: it understood and failed).
+"""
+
+import asyncio
+import logging
+from collections.abc import Callable
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, PositiveFloat
+
+from nestor.adapters.home.home_assistant.client import (
+    AuthenticationRejected,
+    HomeAssistantSession,
+    SessionLost,
+    websocket_url,
+)
+from nestor.modules.channels import Address, Medium
+from nestor.modules.conversation import Handled, LocalAnswer, LocalCommands, Passed
+
+logger = logging.getLogger(__name__)
+
+AGENT = "conversation.home_assistant"  # Home Assistant's built-in agent, whatever agent Assist is set to use
+MATCH = "conversation/agent/homeassistant/debug"
+PROCESS = "conversation/process"
+UNDERSTOOD_AND_FAILED = "failed_to_handle"
+OWN_INTENTS = "Hass"  # Home Assistant's own intents (`HassTurnOn`, `HassStartTimer`): they do what their targets say
+
+type Guarded = Callable[[str], bool]  # entity id → acting on it needs the person's go-ahead, or it is unknown
+
+
+class AssistSettings(BaseModel):
+    """Which requests go to Home Assistant's own agent first."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    written: bool = False  # typed requests too, not only spoken ones
+    channels: tuple[str, ...] = ()  # the channels whose requests go there; empty: every channel
+    timeout_s: PositiveFloat = Field(default=3.0, json_schema_extra={"advanced": True})
+
+
+class HomeAssistantCommands(LocalCommands):
+    """`guarded`: whether an entity needs the person's go-ahead before anything acts on it (the household's sensitive
+    targets), true for one it does not know."""
+
+    def __init__(self, url: str, token: str, settings: AssistSettings, guarded: Guarded) -> None:
+        self._url, self._token, self._settings, self._guarded = websocket_url(url), token, settings, guarded
+        self._session: HomeAssistantSession | None = None
+        self._lock = asyncio.Lock()
+
+    def serves(self, address: Address, medium: Medium) -> bool:
+        channels = self._settings.channels
+        return (medium is Medium.SPOKEN or self._settings.written) and (not channels or address.channel in channels)
+
+    async def handle(self, text: str) -> LocalAnswer | Passed:
+        done: str | None = None  # what it was asked to act on: past that, what it did is unknown, not nothing
+        async with self._lock:  # one request at a time on the session, which a failure closes
+            try:
+                async with asyncio.timeout(self._settings.timeout_s):
+                    session = await self._open()
+                    found = await session.ask(MATCH, sentences=[text])
+                    if found is None:  # a version or a token that cannot match without acting
+                        return Passed.UNREACHABLE
+                    matched = _match(found)
+                    if matched is None:
+                        return Passed.NOT_UNDERSTOOD
+                    targets = _targets(matched)
+                    if targets is None or any(self._guarded(entity) for entity in targets):
+                        return Passed.GUARDED
+                    done = f"{matched['intent'].get('name', '')} {', '.join(targets)}".strip()
+                    answer = await session.command(PROCESS, text=text, agent_id=AGENT)
+            except (TimeoutError, SessionLost, AuthenticationRejected) as error:
+                await self._drop()  # an answer coming late is never read as another's
+                logger.warning("Home Assistant's agent did not answer: %s", error or "too slow")
+                return Passed.UNREACHABLE if done is None else LocalAnswer(Handled.FAILED, done=done)
+        return _read(answer, done=done)
+
+    async def aclose(self) -> None:
+        await self._drop()
+
+    async def _open(self) -> HomeAssistantSession:
+        if self._session is None:
+            self._session = await HomeAssistantSession.open(self._url, self._token)
+        return self._session
+
+    async def _drop(self) -> None:
+        session, self._session = self._session, None
+        if session is not None:
+            await session.close()
+
+
+def _match(found: Any) -> dict[str, Any] | None:
+    """The one sentence's match, when it fully matched an intent."""
+    results = found.get("results") if isinstance(found, dict) else None
+    matched = results[0] if isinstance(results, list) and len(results) == 1 else None
+    if not isinstance(matched, dict) or matched.get("match") is not True or not isinstance(matched.get("intent"), dict):
+        return None  # nothing, a partial match, or a sentence trigger (whose actions are an automation's)
+    return matched
+
+
+def _targets(matched: dict[str, Any]) -> list[str] | None:
+    """The entities its intent acts on, none for one that acts on no entity (a timer, the weather); `None` when what
+    it does cannot be known from them: an intent of the installation's own (`intent_script`) may run anything."""
+    targets = matched.get("targets") or {}
+    if not str(matched["intent"].get("name", "")).startswith(OWN_INTENTS) or not isinstance(targets, dict):
+        return None
+    return sorted(targets)
+
+
+def _read(answer: Any, *, done: str) -> LocalAnswer | Passed:
+    response = answer.get("response") if isinstance(answer, dict) else None
+    if not isinstance(response, dict):
+        return LocalAnswer(Handled.FAILED, done=done)  # asked to act, and no word of what came of it
+    speech = str(((response.get("speech") or {}).get("plain") or {}).get("speech") or "").strip()
+    data = response.get("data") or {}
+    match response.get("response_type"):
+        case "action_done":
+            return LocalAnswer(Handled.FAILED if data.get("failed") else Handled.ACTED, speech, done)
+        case "query_answer":
+            return LocalAnswer(Handled.ANSWERED, speech, done) if speech else Passed.NOT_UNDERSTOOD
+        case "error" if data.get("code") == UNDERSTOOD_AND_FAILED:
+            return LocalAnswer(Handled.FAILED, speech, done)
+        case _:
+            return Passed.NOT_UNDERSTOOD

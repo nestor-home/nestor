@@ -61,7 +61,9 @@ from nestor.modules.conversation import (
     Attached,
     ConversationTitled,
     FallbackSpoken,
+    HandledAtHome,
     NotificationTurn,
+    PassedByHome,
     SpeakerDeclared,
     UserTurn,
 )
@@ -169,6 +171,8 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         FallbackSpoken,
         AnswerCut,
         AnswerWithheld,
+        HandledAtHome,
+        PassedByHome,
         ConversationTitled,
         ModelFellBack,
     ),
@@ -337,6 +341,15 @@ class EventDescriber:
                 ),
                 detail=e.text,
                 channels=[e.address],
+            ),
+            HandledAtHome: lambda e: self._line(
+                e,
+                Message.of("journal-handled-at-home", outcome=e.outcome, told=str(e.told).lower()),
+                detail=e.speech or e.done,
+                channels=[e.address],
+            ),
+            PassedByHome: lambda e: self._line(
+                e, Message.of("journal-passed-by-home", reason=e.reason), channels=[e.address]
             ),
             AnswerWithheld: lambda e: self._line(
                 e,

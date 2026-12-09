@@ -6,6 +6,8 @@
   "conversation.fallback": "conversation",
   "conversation.turn.cut": "conversation",
   "conversation.turn.withheld": "conversation",
+  "conversation.turn.home": "conversation",
+  "conversation.turn.home.passed": "conversation",
   "conversation.titled": "conversation",
   "model.fell-back": "conversation",
   "initiative.considered": "delivery",

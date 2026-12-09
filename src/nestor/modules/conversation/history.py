@@ -7,7 +7,14 @@ from nestor.core import Event, byte_size
 from nestor.modules.channels import AttachmentKind, Exchange
 from nestor.modules.cognition.model import Document, Image, Message, Role, ToolCall
 from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolDeferred
-from nestor.modules.conversation.events import AnswerCut, AnswerWithheld, AssistantTurn, NotificationTurn, UserTurn
+from nestor.modules.conversation.events import (
+    AnswerCut,
+    AnswerWithheld,
+    AssistantTurn,
+    HandledAtHome,
+    NotificationTurn,
+    UserTurn,
+)
 from nestor.modules.conversation.types import Attached, Notification
 from nestor.modules.identity import Identified, Speaker
 from nestor.modules.journal import FileRef
@@ -19,6 +26,7 @@ HISTORY_EVENTS = (
     AssistantTurn,
     AnswerCut,
     AnswerWithheld,
+    HandledAtHome,
     ToolCalled,
     ToolCompleted,
     ToolDeferred,
@@ -44,6 +52,13 @@ def addressed[E: InExchange](events: Iterable[E]) -> list[E]:
     events = list(events)
     aside = {e.exchange for e in events if isinstance(e, AnswerWithheld)}
     return [e for e in events if e.exchange is None or e.exchange not in aside]
+
+
+def _done_at_home(event: HandledAtHome) -> str:
+    """A quick action the home system's own assistant did without a word, as the model reads it: a note from the home,
+    not words of anyone here nor its own."""
+    what = "; ".join(part for part in (event.done, event.speech) if part)
+    return f"[From the home system, not said by anyone here: its own assistant did it at once, without a word: {what}]"
 
 
 def heard(events: Iterable[Event]) -> dict[str, str]:
@@ -156,6 +171,8 @@ def to_messages(
             messages.append(notification_message(notification, shown, sees))
         elif isinstance(event, AssistantTurn) and (text := cut.get(event.id, event.text)):
             messages.append(Message(role=Role.ASSISTANT, content=text))
+        elif isinstance(event, HandledAtHome) and not event.told:  # done without a word: the model knows it
+            messages.append(Message.user(_done_at_home(event)))
         elif isinstance(event, ToolCalled) and (result := results.get(event.call_id)):
             call = ToolCall(event.call_id, event.name, event.arguments)
             before = messages[-1] if messages else None

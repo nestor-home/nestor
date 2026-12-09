@@ -60,6 +60,12 @@ class Reply(ABC):
     async def interrupt(self, heard: str) -> None:
         """Stop the answer; `heard` is the part the user received before cutting in."""
 
+    @property
+    def acknowledged(self) -> bool:
+        """Once read: a quick action was done and nothing is said of it. A voice channel shows it with a sign (a nod,
+        a chime) rather than words."""
+        return False
+
     async def continued(self, message: InboundMessage) -> "Reply | None":
         """The person was not done: `message` goes on with what this answers, of which nothing was heard yet. The
         answer stops, leaving nothing of itself in the conversation, and the reply to both takes its place, in the same

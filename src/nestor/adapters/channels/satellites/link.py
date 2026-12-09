@@ -102,6 +102,11 @@ class SatelliteLink(Online):
         """Ask the device to make itself noticed (it declared and was allowed `device.identify`)."""
         self.send(wire.IdentifyIntent())
 
+    def acknowledge(self) -> None:
+        """Show that a quick action asked aloud was done, without a word (it declared and was allowed
+        `device.acknowledge`)."""
+        self.send(wire.AcknowledgeIntent())
+
     def update(self, version: str) -> None:
         """Ask the device to install `version` of its software (it was allowed `device.update`)."""
         self.send(wire.UpdateIntent(version=version))

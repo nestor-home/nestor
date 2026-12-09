@@ -95,6 +95,8 @@ class AssistantBridge(FrameProcessor):
     - What a turn will look things up with starts while its voice is recognised (`Assistant.anticipate`).
     - `announce` speaks an unprompted message once the device has been asleep, with nobody speaking near it
       and nothing playing, for `quiet_s`.
+    - A reply that did a quick action without a word (`Reply.acknowledged`) is shown by `acknowledge`, a nod or a
+      chime on the device, and keeps the conversation open as an answer does.
     - `shown`, when given, receives the words of each reply and announcement as they go to the
       synthesis (a satellite with a screen shows what it says).
     """
@@ -109,8 +111,10 @@ class AssistantBridge(FrameProcessor):
         listener: VoiceListener | None = None,
         quiet_s: float = 0.5,
         shown: Callable[[str], None] | None = None,
+        acknowledge: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
+        self._acknowledge = acknowledge
         self._assistant = assistant
         self._address, self._listener = address, listener
         self._shown = shown
@@ -177,7 +181,12 @@ class AssistantBridge(FrameProcessor):
         start = LLMFullResponseStartFrame()
         await self._gate.answering(start.id)
         message = InboundMessage(
-            address=self._address, sender=None, text=text, medium=Medium.SPOKEN, aside=self._gate.answered
+            address=self._address,
+            sender=None,
+            text=text,
+            medium=Medium.SPOKEN,
+            aside=self._gate.answered,
+            acknowledges=self._acknowledge is not None,
         )
         self._assistant.anticipate(message)  # meanwhile: who spoke, what was said before
         wait_s = self._assistant.voice_wait_s
@@ -199,6 +208,9 @@ class AssistantBridge(FrameProcessor):
                     await self.push_frame(LLMTextFrame(chunk))
             except Exception:
                 logger.exception("voice: the assistant failed to answer in %s", self._address)
+            if not said and reply.acknowledged and self._acknowledge is not None:
+                self._gate.acknowledged(start.id)
+                self._acknowledge()
             await self.push_frame(LLMFullResponseEndFrame())
             self._show("".join(said))
 

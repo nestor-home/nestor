@@ -315,6 +315,11 @@ class SleepIntent(Message, message_type="intent.sleep", direction=Direction.TO_S
     reason: SleepReason
 
 
+class AcknowledgeIntent(Message, message_type="intent.acknowledge", direction=Direction.TO_SATELLITE):
+    """A quick action asked aloud was done, and nothing is said of it: show it briefly (a nod) or play a short chime,
+    never speech. Sent only to a device allowed `device.acknowledge`."""
+
+
 class MediaOpenIntent(Message, message_type="intent.media.open", direction=Direction.TO_SATELLITE):
     """A person opened a session: offer it at once (`POST /satellites/{device_id}/media`), the camera's video when
     `video`, the microphone and the speaker both ways when `audio` (a call); show it while it lasts, end it at

@@ -59,9 +59,10 @@ class VoiceSession:
         wake: Wakefulness,
         body: Body | None = None,
         shown: Callable[[str], None] | None = None,
+        acknowledge: Callable[[], None] | None = None,
     ) -> None:
         """`wake` is the device's wake state; `body` is animated in sync with the played audio; `shown` receives what
-        is said, to show it."""
+        is said, to show it; `acknowledge` shows a quick action done without a word."""
         self.address, self.wake = address, wake
         self._gate = gate = WakeGate(wake, listen_s=settings.listen_s, idle_s=settings.idle_s)
         played = PlayedText(gate.played)
@@ -74,6 +75,7 @@ class VoiceSession:
             listener=listener,
             quiet_s=settings.quiet_s,
             shown=shown,
+            acknowledge=acknowledge,
         )
         say, play = Injector(name="say"), Injector(name="play")
         pipeline = Pipeline(

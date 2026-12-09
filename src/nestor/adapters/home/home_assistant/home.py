@@ -3,6 +3,7 @@ actions."""
 
 import asyncio
 
+from nestor.adapters.home.home_assistant.assist import HomeAssistantCommands
 from nestor.adapters.home.home_assistant.presence import HomeAssistantPresence
 from nestor.adapters.tools.mcp.provider import McpToolProvider
 from nestor.core import Component, Health
@@ -17,9 +18,15 @@ class HomeAssistant(Home):
 
     brand = "homeassistant"
 
-    def __init__(self, name: str, presence: HomeAssistantPresence, tools: McpToolProvider | None) -> None:
+    def __init__(
+        self,
+        name: str,
+        presence: HomeAssistantPresence,
+        tools: McpToolProvider | None,
+        commands: HomeAssistantCommands | None = None,
+    ) -> None:
         self.name = name
-        self._presence, self._tools = presence, tools
+        self._presence, self._tools, self._commands = presence, tools, commands
 
     @property
     def presence(self) -> HomeAssistantPresence:
@@ -28,6 +35,10 @@ class HomeAssistant(Home):
     @property
     def tools(self) -> McpToolProvider | None:
         return self._tools
+
+    @property
+    def commands(self) -> HomeAssistantCommands | None:
+        return self._commands
 
     @property
     def _parts(self) -> tuple[Component, ...]:
@@ -64,3 +75,5 @@ class HomeAssistant(Home):
     async def close(self) -> None:
         for part in reversed(self._parts):
             await part.close()
+        if self._commands is not None:
+            await self._commands.aclose()

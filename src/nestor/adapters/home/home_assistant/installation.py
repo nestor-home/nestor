@@ -220,6 +220,17 @@ class Installation:
         """Laid out from the registries and the names the states carry: kept until one of them changes (`relist`, or
         an exposed entity's name or class in `apply`), so an entity exposed before its first state takes its name
         once it arrives."""
+        self._shown = {shown.entity_id: shown for shown in self._shown_entities()}
+        areas = (area.area_id for area in self._area_list)
+        return lay_out(self._shown.values(), self._owners, areas, self._covers, self._whereabouts_entities())
+
+    def guarded(self, entity_id: str) -> bool:
+        """Whether acting on the entity needs the person's go-ahead (the household's sensitive targets), by the rule the
+        map and the actions' calls follow; true for one not shown to the assistant: nothing says what it is."""
+        shown = self._shown.get(entity_id)
+        return shown is None or self._covers(shown.domain, shown.device_class, shown.name)
+
+    def _shown_entities(self) -> list[Shown]:
         shown = []
         for entity_id, entry in self._exposed.items():
             state = self._states.get(entity_id)
@@ -234,8 +245,7 @@ class Installation:
                     device_class=(entry.device_class or entry.original_device_class if entry else None) or device_class,
                 )
             )
-        areas = (area.area_id for area in self._area_list)
-        return lay_out(shown, self._owners, areas, self._covers, self._whereabouts_entities())
+        return shown
 
     def _whereabouts_entities(self) -> frozenset[str]:
         """What tells where someone is: `person` entities, the trackers each lists, and those the household maps."""

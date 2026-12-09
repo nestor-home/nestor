@@ -3,7 +3,7 @@ and the turn it belongs to (`exchange`)."""
 
 from nestor.core import Event, PersonId
 from nestor.modules.channels import Address, Exchange, Medium
-from nestor.modules.conversation.types import About, Attached, FallbackReason, Mentioned
+from nestor.modules.conversation.types import About, Attached, FallbackReason, Handled, Mentioned, Passed
 from nestor.modules.identity import Speaker
 from nestor.modules.journal import FileRef
 
@@ -67,6 +67,27 @@ class AnswerWithheld(Event, event_type="conversation.turn.withheld"):
 
     address: Address
     reason: str = ""
+    exchange: Exchange
+
+
+class HandledAtHome(Event, event_type="conversation.turn.home"):
+    """The home system's own assistant took the turn's words (`LocalCommands`): what it did, what it said of it and
+    what it acted on (`done`). A quick action done where a sign can show it is not said (`told` false): the device
+    acknowledges it."""
+
+    address: Address
+    outcome: Handled
+    speech: str = ""
+    done: str = ""
+    told: bool = True
+    exchange: Exchange
+
+
+class PassedByHome(Event, event_type="conversation.turn.home.passed"):
+    """The home system's own assistant was asked first and left the turn's words to the model, having done nothing."""
+
+    address: Address
+    reason: Passed
     exchange: Exchange
 
 

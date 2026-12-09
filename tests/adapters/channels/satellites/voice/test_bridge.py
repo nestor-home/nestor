@@ -2,10 +2,12 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Sequence
+from functools import partial
 from typing import Any
 
 from pipecat.frames.frames import (
     Frame,
+    InputAudioRawFrame,
     InterruptionFrame,
     LLMContextFrame,
     LLMFullResponseEndFrame,
@@ -292,3 +294,52 @@ async def test_an_announcement_ending_as_the_device_wakes_leaves_it_listening() 
     await wake.wake(Wake.WORD, word="hey jarvis", score=0.9)
     await gate.played(announced.id, "Ta lessive est terminée.")
     assert wake.awake
+
+
+class _Done(Reply):
+    """A quick action done, nothing said of it."""
+
+    async def __aiter__(self) -> AsyncIterator[str]:
+        return
+        yield
+
+    async def interrupt(self, heard: str) -> None: ...
+
+    @property
+    def acknowledged(self) -> bool:
+        return True
+
+
+class _Doing(Assistant):
+    def __init__(self) -> None:
+        self.messages: list[InboundMessage] = []
+
+    def identify(self, address: Address, sender: Sender) -> PersonId | None:
+        return None
+
+    def respond(self, message: InboundMessage) -> Reply:
+        self.messages.append(message)
+        return _Done()
+
+
+async def test_a_quick_action_done_without_a_word_is_acknowledged_and_keeps_the_conversation_open() -> None:
+    """Only a device that shows a sign is told a quick action may go unsaid (`device.acknowledge`)."""
+    for acknowledges in (True, False):
+        signs: list[str] = []
+        wake = FakeLink().wake
+        await wake.audio(True)
+        await wake.wake(Wake.MANUAL)
+        gate = WakeGate(wake, listen_s=0.1, idle_s=60)
+        played, assistant = PlayedText(gate.played), _Doing()
+        bridge = AssistantBridge(
+            assistant, address=ROOM, played=played, gate=gate,
+            acknowledge=partial(signs.append, "nod") if acknowledges else None,
+        )  # fmt: skip
+        audio = InputAudioRawFrame(audio=b"\0" * 640, sample_rate=16000, num_channels=1)  # the window starts
+        frames = [audio, turn("Allume le salon"), SleepFrame(0.5)]
+        down, _ = await run_test(Pipeline([gate, bridge, played]), frames_to_send=frames)
+        [said] = assistant.messages
+        assert said.acknowledges is acknowledges
+        if acknowledges:
+            assert signs == ["nod"] and spoken(list(down)) == ""
+            assert wake.awake, "an action done is an answer: the conversation stays open"
