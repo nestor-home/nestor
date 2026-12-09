@@ -163,7 +163,7 @@ function VoiceState({ person, voice }: { person: Person; voice: Voice }) {
       <VoiceRecordingDialog
         person={person}
         own={own === "yes"}
-        learning={voice.enrolled ? voice.learning : false}
+        learning={voice.enrolled && voice.learning}
         open={recording}
         onOpenChange={setRecording}
       />
