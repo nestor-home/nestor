@@ -126,6 +126,28 @@ async def test_the_agent_calls_tools_and_answers_with_their_result(make_agent: M
     assert completed.ok and json.loads(completed.output) == {"room": "salon", "state": "on"}
 
 
+class Seeing(ScriptedModel):
+    vision = True
+
+
+async def test_a_tool_that_takes_pictures_is_only_for_a_model_that_sees_them(make_agent: MakeAgent) -> None:
+    taken: list[ToolContext] = []
+
+    async def look(arguments: Mapping[str, object], context: ToolContext) -> str:
+        taken.append(context)
+        return "a picture"
+
+    camera = Tool(spec=ToolSpec("look", "look", {"type": "object", "properties": {}}), run=look, looks=True)
+    spoken = ScriptedModel(ToolCall("c1", "look"), "Je ne peux pas voir.")  # blind, it asks for it anyway
+    written = Seeing(ToolCall("c2", "look"), "Je vois le salon.")
+    agent = make_agent(models=ModelChoice(spoken=spoken, written=written), tools=[camera])
+
+    await agent.respond(message("Qu'est-ce que tu vois ?", VOICE, "mic")).collect()
+    assert [s.name for s in spoken.requests[0].tools] == [] and taken == []
+    await agent.respond(message("Et maintenant ?")).collect()
+    assert [s.name for s in written.requests[0].tools] == ["look"] and len(taken) == 1
+
+
 class Announcing(ScriptedModel):
     """Says a sentence, then calls a tool in the same round (what real models do), then answers."""
 

@@ -370,10 +370,10 @@ class Nestor:
                         LookTools(
                             self.media,
                             self.accounts,
-                            through=frozenset(c.channel_id for c in self.channels if isinstance(c, SatelliteHost)),
+                            rooms_on=frozenset(c.channel_id for c in self.channels if isinstance(c, SatelliteHost)),
                         )
                     ]
-                    if self.media and model("agent.written", roles["written"]).vision
+                    if self.media
                     else []
                 ),
             ],

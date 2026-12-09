@@ -15,7 +15,6 @@ from nestor.modules.cognition.tools.events import ToolCalled, ToolCompleted, Too
 from nestor.modules.cognition.tools.ports import InWriting, ToolProvider
 from nestor.modules.cognition.tools.results import Results
 from nestor.modules.cognition.tools.types import Made, Risk, Tool, ToolContext, ToolFailed, ToolOutput
-from nestor.modules.identity import Identified
 from nestor.modules.journal import BlobStore, FileRef, Journal
 
 logger = logging.getLogger(__name__)
@@ -76,8 +75,9 @@ class Toolbox(Component):
             with contextlib.suppress(asyncio.CancelledError):
                 await task
 
-    def specs(self) -> tuple[ToolSpec, ...]:
-        return tuple(_spec(tool) for tool in self._tools().values())
+    def specs(self, context: ToolContext | None = None) -> tuple[ToolSpec, ...]:
+        """What the model may call in `context`; without one, the tools offered everywhere."""
+        return tuple(_spec(tool) for tool in self._tools(context).values())
 
     async def call(
         self, call: ToolCall, context: ToolContext, *, confirmed: bool = False, wait_s: float | None = None
@@ -85,7 +85,7 @@ class Toolbox(Component):
         """Run `call` for `context`; `confirmed`: the person already approved it (`InWriting.confirm`). `wait_s`: how
         long the turn waits for it before it goes on in the background; `None`, until it ends. Files it made come with
         it, or with its result when it went on in the background."""
-        tool = self._tools().get(call.name)
+        tool = self._tools(context).get(call.name)
         await self._journal.publish(
             ToolCalled(
                 source="toolbox",
@@ -172,8 +172,6 @@ class Toolbox(Component):
         if tool.owner is not None and context.person != tool.owner:
             who = "ask who is asking first" if context.person is None else f"only {tool.owner} may use it"
             raise ToolFailed(f"this belongs to {tool.owner}: {who}")
-        if tool.vouched and (context.speaker.by is not Identified.ACCOUNT or context.person is None):
-            raise ToolFailed(f"{tool.name} needs to know for sure who asks: they ask from their own account")
         if tool.risk_of(arguments) is Risk.SENSITIVE and not confirmed and not (tool.account_vouches and context.live):
             return Made(await self._confirm(call, tool, context))
         try:
@@ -193,13 +191,16 @@ class Toolbox(Component):
             raise ToolFailed("this is sensitive and cannot be confirmed from here: it needs the person's own account")
         return await self.in_writing.confirm(call, context, about=tool.spec.description)
 
-    def _tools(self) -> dict[str, Tool]:
+    def _tools(self, context: ToolContext | None = None) -> dict[str, Tool]:
+        """The tools offered in `context` (without one, those that need nothing of it), by name: a call to any other is
+        refused as unknown. A tool that `looks` is only for a model that sees the pictures it takes."""
         found: dict[str, Tool] = {}
         for tool in (*self._fixed, *(t for p in self._providers for t in p.tools())):
             if tool.name in found:
                 raise ContractError(f"two tools are named {tool.name!r}")
             found[tool.name] = tool
-        return found
+        sees = context is not None and context.sees
+        return {name: tool for name, tool in found.items() if sees or not tool.looks}
 
 
 def _spec(tool: Tool) -> ToolSpec:

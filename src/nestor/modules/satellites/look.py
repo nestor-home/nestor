@@ -1,12 +1,14 @@
 """`look`: the agent takes a picture of a room through a satellite that films there and looks at it.
 
 Whoever speaks to a satellite may ask what it sees in their room ("what do you see in front of you", "look at what I
-hold"): they are there, as the camera is. Another room is for a person who may see it, with the same rights as in the
-admin (`MediaSessions`): their account's role, and the device's list; only an account vouches for who asks there (a
-voice or a name only personalises): asked aloud or by someone the channel does not authenticate, the agent says to ask
-from their own account. Either way the camera's own rules (its switch, quiet hours, presence) decide whether it films.
-Offered only with a model that sees images. The picture is kept as any other (`SnapshotTaken`, `SNAPSHOT_DAYS` days)
-and is not sent to anyone: the model looks at it and answers.
+hold"): they are there, as the camera is. Only someone speaking there opens it that way (`ToolContext.asked`): a turn
+Nestor opened by itself (an alert, a task's result) carries words nobody said in the room. Another room is for a
+person who may see it, with the same rights as in the admin (`MediaSessions`): their account's role, and the device's
+list; only an account vouches for who asks there (a voice or a name only personalises): asked aloud or by someone the
+channel does not authenticate, the agent says to ask from their own account. Either way the camera's own rules (its
+switch, quiet hours, presence) decide whether it films. Offered only to a model that sees images (`Tool.looks`). The
+picture is kept as any other (`SnapshotTaken`, `SNAPSHOT_DAYS` days) and is not sent to anyone: the model looks at it
+and answers.
 """
 
 from collections.abc import Mapping, Sequence
@@ -32,12 +34,11 @@ class Accounts(Protocol):
 
 
 class LookTools(ToolProvider):
-    """`through`: the channels whose conversations are rooms, heard through their satellites."""
-
     name = "look"
 
-    def __init__(self, media: MediaSessions, accounts: Accounts, *, through: frozenset[str] = frozenset()) -> None:
-        self._media, self._accounts, self._through = media, accounts, through
+    def __init__(self, media: MediaSessions, accounts: Accounts, *, rooms_on: frozenset[str] = frozenset()) -> None:
+        """`rooms_on`: the channels whose conversations are rooms (the satellites')."""
+        self._media, self._accounts, self._rooms_on = media, accounts, rooms_on
 
     def tools(self) -> Sequence[Tool]:
         rooms = sorted({s.room for s in self._media.devices() if VIDEO_CAPTURE in s.capabilities})
@@ -59,14 +60,14 @@ class LookTools(ToolProvider):
                 },
             },
         )
-        return (Tool(spec=spec, run=self.look, risk=Risk.READ, timeout_s=TIMEOUT_S),)
+        return (Tool(spec=spec, run=self.look, risk=Risk.READ, looks=True, timeout_s=TIMEOUT_S),)
 
     async def look(self, arguments: Mapping[str, object], context: ToolContext) -> Made:
-        here = context.address.conversation if context.address.channel in self._through else None
+        # someone speaking through a satellite of the room is there, as its camera is: they see it already
+        here = context.address.conversation if context.asked and context.address.channel in self._rooms_on else None
         room = str(arguments.get("room") or here or "")
         if not room:
             raise ToolFailed("say which room to look at")
-        # whoever speaks through a satellite of the room is there, as its camera is: they see it already
         viewer = Viewer(None, context.person, VIEW, VIEW) if room == here else self._viewer(context)
         cameras = [o for o in self._media.offers(viewer) if o.view and o.satellite.room == room]
         if not cameras:
