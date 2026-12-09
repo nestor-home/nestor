@@ -387,15 +387,19 @@ async def test_a_device_not_allowed_its_microphone_never_wakes(journal: Journal)
     assert not await logged(journal, SatelliteWoke)
 
 
-async def test_a_link_that_breaks_is_told_apart_from_a_device_leaving(journal: Journal) -> None:
+async def test_a_link_that_breaks_is_told_apart_from_a_device_leaving_and_says_why(
+    journal: Journal, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A link the server closed for a ping left unanswered (1011) reads as such in the logs, not as nothing."""
     socket = Socket()
     link = _link(journal, socket)
     running = asyncio.create_task(link.run(lambda _link, _text: asyncio.sleep(0)))
     await settle()
-    socket.leave(1006)
+    socket.leave(1011)
     await asyncio.wait_for(running, 5)
     [ended] = await logged(journal, SatelliteDisconnected)
     assert isinstance(ended, SatelliteDisconnected) and ended.reason is LinkEnd.LOST
+    assert "link lost (1011: the device did not answer the core's ping in time" in caplog.text
 
 
 async def test_a_device_whose_audio_only_serves_calls_never_wakes(journal: Journal) -> None:

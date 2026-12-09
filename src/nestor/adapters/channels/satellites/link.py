@@ -51,6 +51,10 @@ logger = logging.getLogger(__name__)
 
 CLOSED = {Close.REPLACED: LinkEnd.REPLACED, Close.STOPPING: LinkEnd.STOPPED}  # why the core closed a link
 LEFT = frozenset({1000, 1001})  # close codes of a device that closed its link itself
+LOST = {  # why a link was lost, by its close code, for whoever reads the logs
+    1006: "the connection dropped without a closing handshake",
+    1011: "the device did not answer the core's ping in time (L4), or an error on either side",
+}
 
 
 type Typed = Callable[["SatelliteLink", str], Awaitable[None]]
@@ -220,7 +224,10 @@ class SatelliteLink(Online):
             if received["type"] == "websocket.disconnect":
                 if (closer := self._connection.closed_by) is not None:
                     return CLOSED[closer]
-                return LinkEnd.LEFT if received.get("code", 1000) in LEFT else LinkEnd.LOST
+                if (code := received.get("code", 1000)) in LEFT:
+                    return LinkEnd.LEFT
+                logger.warning("satellite %s: link lost (%d: %s)", self.satellite.id, code, LOST.get(code, "unknown"))
+                return LinkEnd.LOST
             await self._received(received.get("text"))
 
     async def _write(self) -> None:

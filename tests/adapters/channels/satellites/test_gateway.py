@@ -15,7 +15,7 @@ import pytest
 import websockets
 
 from nestor.adapters.channels.satellites.channel import SatellitesChannel
-from nestor.adapters.channels.satellites.gateway import SatelliteGateway
+from nestor.adapters.channels.satellites.gateway import Connection, SatelliteGateway
 from nestor.adapters.channels.satellites.server import DeviceServer
 from nestor.adapters.channels.satellites.turn import TurnServer
 from nestor.adapters.channels.satellites.voice.audio import SatelliteVoice
@@ -433,7 +433,7 @@ async def test_audio_with_no_path_to_the_core_is_journaled_unreachable_after_the
     """R2 and the deadline: the core's side gathers with its relay, and a connection never up is told apart."""
     turn = TurnServer("shared")
     await turn.start()
-    ice = IceServers(turn=(f"turn:127.0.0.1:{turn.port}?transport=udp",), secret="shared")
+    ice = IceServers(turn=(f"turn:{turn.host}:{turn.port}?transport=udp",), secret="shared")
     try:
         async with home(ice=ice) as (_, pairing, journal, url), httpx.AsyncClient(base_url=url) as client:
             token = await paired(pairing, SPEAKER)
@@ -520,6 +520,32 @@ async def test_a_device_allowed_audio_is_given_the_household_word_told_its_chang
                 "cuisine",
                 "keywords",
             )
+
+
+async def test_a_device_whose_link_dropped_unseen_is_linked_again_and_the_core_still_stops() -> None:
+    """Replacing a link whose socket is already gone, and closing it as the core stops, are no-ops."""
+    pairing = Pairing(Journal(MemoryEventLog()))
+    held: list[Connection] = []
+
+    async def holding(connection: Connection, *_: object) -> None:
+        held.append(connection)
+        await asyncio.Event().wait()  # never reads it: the drop goes unnoticed until a write
+
+    port = _free_port()
+    server = DeviceServer(host="127.0.0.1", port=port, gateway=SatelliteGateway(pairing, on_link=holding))
+    serving = asyncio.create_task(server.serve())
+    await _until(lambda: _answers(port))
+    url, token = f"http://127.0.0.1:{port}", await paired(pairing, SCREEN)
+    first = await websockets.connect(link_url(url, SCREEN.device.id))
+    await first.send(hello(SCREEN, token))
+    await _until(lambda: len(held) == 1)
+    first.transport.abort()  # gone, without a closing handshake
+    await asyncio.sleep(0.2)
+    async with websockets.connect(link_url(url, SCREEN.device.id)) as second:
+        await second.send(hello(SCREEN, token))
+        await _until(lambda: len(held) == 2)
+        server.stop()
+        await asyncio.wait_for(serving, 10)
 
 
 def _gateway_client(pairing: Pairing) -> httpx.AsyncClient:

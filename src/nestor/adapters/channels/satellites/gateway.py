@@ -263,7 +263,8 @@ def secure(scope: Mapping[str, Any]) -> bool:
 
 
 async def _close(socket: WebSocket, code: Close) -> None:
-    with contextlib.suppress(RuntimeError):  # closed already, or the device left first
+    """Close a link; nothing when it is closed already, or its device is gone (even unseen, without a handshake)."""
+    with contextlib.suppress(RuntimeError, WebSocketDisconnect):
         await socket.close(code)
 
 
