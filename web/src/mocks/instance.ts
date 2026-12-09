@@ -122,7 +122,6 @@ export function document(): ConfigDocument {
         provider: "elevenlabs",
         api_key: vault("models.elevenlabs.api_key"),
         model: "scribe_v2_realtime",
-        language: "en",
       },
       victor: {
         type: "speech",

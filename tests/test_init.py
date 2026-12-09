@@ -61,7 +61,7 @@ def test_a_first_configuration_is_in_english_unless_another_language_is_chosen(t
     initialise(tmp_path / "fr" / "nestor.yaml", chosen, login="moi", password=PASSWORD)
     french = load_config(tmp_path / "fr" / "nestor.yaml", env_of(tmp_path / "fr" / ".env"))
     assert (french.persona.locale, french.persona.language, french.persona.timezone) == ("fr", "French", "Europe/Paris")
-    assert french.models["ears"].settings()["language"] == "fr", "the transcription follows the household"
+    assert not {"language", "languages"} & french.models["ears"].settings().keys(), "found, never forced"
 
 
 def test_telegram_is_written_only_when_asked_for(tmp_path: Path) -> None:
