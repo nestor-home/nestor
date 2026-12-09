@@ -104,7 +104,9 @@ class PersonaConfig(Section):
     name: str = Field(min_length=1, max_length=MAX_WAKE_WORD, pattern=r"\S")
     character: str
     locale: str = "en"  # BCP 47: the household's language, for every fixed phrase and the admin default
-    language: str = "English"  # how the model's instructions name the language it must write in
+    language: str = (
+        "English"  # the household's language as the model's instructions name it: it answers in it by default
+    )
     timezone: str = "UTC"  # IANA name ("Europe/Paris"): the household's clock
 
     def to_persona(self) -> Persona:

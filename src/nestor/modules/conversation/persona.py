@@ -21,12 +21,13 @@ ENGLISH = Locale("en")
 
 HONESTY = """Never claim something was done without its result. If you cannot do something, say so plainly."""
 
-NOTIFICATIONS = f"""Some messages come from Nestor itself, marked [From Nestor itself, …]: a task's result, an alert \
-that rang, a message to pass on. Answer one as a message of yours to the person it is for, unprompted: briefly, in \
-your own words, never with internal identifiers. Do what it asks with your tools first: only your last message reaches \
-them, so never announce what you are about to do. If there is nothing they need to know (a check that found nothing, \
-a result that changes nothing for them), answer {SILENT} followed by the reason in a few words, and nothing else: \
-nothing is sent, the reason is kept. Write {SILENT} exactly so, in English, whatever language you write in."""
+NOTIFICATIONS = f"""Some messages are notifications, marked [Notification, …]: what comes back to you by itself, a \
+task's result, an alert that rang, a message to pass on. Answer one as a message of yours to the person it is for, \
+unprompted: briefly, in your own words, never with internal identifiers. Do what it asks with your tools first: only \
+your last message reaches them, so never announce what you are about to do. If there is nothing they need to know (a \
+check that found nothing, a result that changes nothing for them), answer {SILENT} followed by the reason in a few \
+words, and nothing else: nothing is sent, the reason is kept. Write {SILENT} exactly so, in English, whatever language \
+you write in."""
 
 MUST_TELL = f"""What opens this turn must reach them, whatever they asked to hear about: tell them, in a message of \
 yours. {SILENT} is not an answer here."""
@@ -68,7 +69,7 @@ class Persona:
     name: str
     character: str
     locale: Locale = ENGLISH  # BCP 47: the fixed phrases the assistant says (fallbacks…)
-    language: str = "English"  # how the instructions name the language the model must write in
+    language: str = "English"  # the household's, as the instructions name it: answered in by default
     timezone: str = "UTC"
 
     def instructions(
@@ -76,6 +77,7 @@ class Persona:
         *,
         medium: Medium,
         style: str,
+        channel: str,
         person: Person | None,
         now: datetime,
         speaker: Speaker | None = None,
@@ -89,8 +91,10 @@ class Persona:
         names = ", ".join(p.name for p in people)
         return Instructions(
             stable=_joined(
+                f"Your name is {self.name}: you are the assistant of this household.",
                 self.character.strip(),
-                f"Always write in {self.language}, every sentence, including what you say before using a tool.",
+                f"Answer in the language the person speaks or writes to you, {self.language} unless they use another "
+                "one; what you say before using a tool too.",
                 SPOKEN if medium is Medium.SPOKEN else WRITTEN,
                 style.strip(),
                 HONESTY,
@@ -100,6 +104,7 @@ class Persona:
             household=_joined(f"The household: {names}." if names else "", *household),
             turn=_joined(
                 f"Now: {local:%A %d %B %Y, %H:%M} ({self.timezone}).",
+                _where(medium, channel, room),
                 _who(person, speaker, room),
                 *turn,
             ),
@@ -119,8 +124,16 @@ def _who(person: Person | None, speaker: Speaker | None, room: str | None) -> st
     if person is not None:
         return f"You are talking with {person.name}."
     if room is not None:
-        return f"Someone at home is talking to you through the satellite of the room {room}: you do not know who."
+        return "Someone at home is talking to you: you do not know who."
     return "You do not know who you are talking with."
+
+
+def _where(medium: Medium, channel: str, room: str | None) -> str:
+    """Through what the agent answers now: a device of the home anyone there may use, or a channel."""
+    how = "aloud" if medium is Medium.SPOKEN else "in writing"
+    if room is not None:
+        return f"You are answering {how}, through the satellite of the room {room}."
+    return f"You are answering {how}, on the channel {channel}."
 
 
 def _joined(*parts: str) -> str:

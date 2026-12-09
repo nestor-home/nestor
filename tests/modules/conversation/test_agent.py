@@ -508,6 +508,13 @@ async def test_instructions_carry_persona_channel_person_and_context(make_agent:
     assert "Tu es Richie" in spoken and "Mathis, recognised by their voice" in spoken and "spoken aloud" in spoken
     assert "[laughs]" in spoken and "Running tasks: none." in spoken and "Europe/Paris" in spoken
     assert "do not know who" in written and "chat" in written and "Running tasks" not in written
+    for prompt in (spoken, written):
+        assert "Your name is Richie" in prompt, "its name is the persona's, whatever its character says"
+        assert "the language the person speaks or writes to you, French unless" in prompt
+    assert (
+        "answering aloud, through the satellite of the room salon" in spoken
+        and "in writing, on the channel web" in written
+    )
 
 
 async def test_modules_look_things_up_with_the_last_words_of_the_conversation(make_agent: MakeAgent) -> None:

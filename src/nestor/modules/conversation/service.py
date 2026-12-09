@@ -274,6 +274,7 @@ class Agent(Assistant):
         return self.persona.instructions(
             medium=medium,
             style=self.channel(address).style,
+            channel=address.channel,
             person=person,
             speaker=speaker,
             room=address.conversation if shared else None,

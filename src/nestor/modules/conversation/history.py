@@ -40,9 +40,9 @@ type Shown = Mapping[str, Image | Document]
 
 def notification_message(notification: Notification, shown: Shown, sees: bool) -> Message:
     """A notification as the model reads it, when it answers it and every time the history is replayed: a user-role
-    message that says it comes from Nestor, not from anyone in the conversation (models take such messages for the
+    message that says it is a notification, not said by anyone in the conversation (models take such messages for the
     person's otherwise), with the pictures a tool took for it (`seen`)."""
-    said = f"[From Nestor itself, not said by anyone here: {notification.about}]\n{notification.text}"
+    said = f"[Notification, not said by anyone here: {notification.about}]\n{notification.text}"
     content, images = _looked(said, notification.seen, shown, sees)
     return Message.user(content, images=images)
 

@@ -282,4 +282,4 @@ def _where(context: ToolContext) -> str:
         return f"in {context.address.conversation}"
     if context.exchange is not None and context.asked:
         return f"aloud, in {context.address.conversation}"
-    return "through something Nestor followed up by itself (an alert, a task)"
+    return "through something you followed up by yourself (an alert, a task)"
