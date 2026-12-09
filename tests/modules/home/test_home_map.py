@@ -1,4 +1,4 @@
-"""The home's map as the agent gets it: rooms, what the home shows in each and the household's satellites, in the household
+"""The home's map as the agent gets it: rooms, what the home shows in each and its satellites, in the household
 layer, never a state; who is home, only for someone of the household; bounded; and its devices named with `@`."""
 
 from nestor.core import PersonId
