@@ -8,10 +8,7 @@ no TCP or TLS, no quotas, one nonce for its lifetime.
 """
 
 import asyncio
-import base64
 import contextlib
-import hashlib
-import hmac
 import secrets
 import struct
 import time
@@ -20,6 +17,8 @@ from typing import Any
 
 from aioice import stun
 from aioice.turn import make_integrity_key
+
+from nestor.modules.satellites import turn_credential
 
 REALM = "nestor-conformance"
 LIFETIME_S = 600
@@ -31,7 +30,7 @@ def password(secret: str, username: str) -> str | None:
     expiry, _, _ = username.partition(":")
     if not expiry.isdigit() or int(expiry) < time.time():
         return None
-    return base64.b64encode(hmac.new(secret.encode(), username.encode(), hashlib.sha1).digest()).decode()
+    return turn_credential(secret, username)
 
 
 @dataclass(eq=False)

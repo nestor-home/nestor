@@ -120,7 +120,8 @@ class SatellitesChannel(Channel, SatelliteHost):
             raise ContractError("the runtime hosts satellites before serving the channel")
         self._assistant = assistant
         if self._voice is not None:
-            self._voice.serve(assistant, self._links, calling=self._media.calling if self._media else None)
+            calling = self._media.calling if self._media else None
+            self._voice.serve(assistant, self._links, ice=self._ice, calling=calling)
         if self._closed.is_set():
             return
         offer = self._media.device_offer if self._media else None

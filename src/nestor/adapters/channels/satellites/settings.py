@@ -94,7 +94,6 @@ def build(settings: SatellitesSettings, name: str, services: Services) -> Compon
                 question_s=said.question_s,
                 clips=load_clips(said.fallback_clips),
             ),
-            ice=services.ice,
         )
     return SatellitesChannel(
         name,

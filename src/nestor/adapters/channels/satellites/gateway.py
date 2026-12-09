@@ -90,7 +90,7 @@ class Connection:
 
     async def close(self, code: Close) -> None:
         self.closed_by = code
-        await _close(self.socket, code)
+        await close_socket(self.socket, code)
 
 
 type Linked = Callable[[Connection, Satellite, Manifest], Awaitable[None]]
@@ -205,7 +205,7 @@ class SatelliteGateway:
         logger.warning("satellite %s: link closed (%d, %s)", device_id, code, why)
         if self._refused is not None:
             self._refused(device_id, code, why)
-        await _close(socket, code)
+        await close_socket(socket, code)
 
     async def _offer(self, device_id: str, request: Request) -> Any:
         self._authenticate(device_id, request)
@@ -262,7 +262,7 @@ def secure(scope: Mapping[str, Any]) -> bool:
         return False
 
 
-async def _close(socket: WebSocket, code: Close) -> None:
+async def close_socket(socket: WebSocket, code: Close) -> None:
     """Close a link; nothing when it is closed already, or its device is gone (even unseen, without a handshake)."""
     with contextlib.suppress(RuntimeError, WebSocketDisconnect):
         await socket.close(code)

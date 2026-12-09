@@ -268,9 +268,7 @@ class ConfigSchema:
         found: dict[Path_, str] = {}
         for name, section in SECTIONS.items():
             if isinstance(settings := document.get(name), dict):
-                for path, shape in secret_fields(section).items():
-                    if shape is SecretShape.VALUE and _get(settings, path) is not None:
-                        found[(name, *path)] = ".".join([name, *map(str, path)])
+                found |= _secrets(section, settings, (name,), [name])
         for slot, index, entry in entries(document):
             try:
                 model = self.registry.get(slot.family, slot.plugin(entry)).settings
@@ -282,15 +280,22 @@ class ConfigSchema:
                 Shape.LIST: [slot.key, str(entry.get("name") or slot.plugin(entry))],
                 Shape.NAMED: [slot.key, str(index)],
             }[slot.shape]
-            for path, shape in secret_fields(model).items():
-                value = _get(entry, path)
-                name = ".".join([*label, *map(str, path)])
-                if shape is SecretShape.VALUE and value is not None:
-                    found[(*where, *path)] = name
-                elif shape is SecretShape.MAP and isinstance(value, dict):
-                    for key in value:
-                        found[(*where, *path, key)] = f"{name}.{_UNSAFE.sub('_', str(key))}"
+            found |= _secrets(model, entry, where, label)
         return found
+
+
+def _secrets(model: type[BaseModel], settings: Mapping[str, Any], where: Path_, label: list[str]) -> dict[Path_, str]:
+    """The secrets `settings` (of `model`, at `where` in the document) set, each with its vault name under `label`."""
+    found: dict[Path_, str] = {}
+    for path, shape in secret_fields(model).items():
+        value = _get(settings, path)
+        name = ".".join([*label, *map(str, path)])
+        if shape is SecretShape.VALUE and value is not None:
+            found[(*where, *path)] = name
+        elif shape is SecretShape.MAP and isinstance(value, dict):
+            for key in value:
+                found[(*where, *path, key)] = f"{name}.{_UNSAFE.sub('_', str(key))}"
+    return found
 
 
 def entries(document: Mapping[str, Any]) -> list[tuple[Slot, int | str, Mapping[str, Any]]]:

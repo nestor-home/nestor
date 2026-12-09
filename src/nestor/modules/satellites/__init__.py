@@ -33,7 +33,7 @@ from nestor.modules.satellites.events import (
     WakeModelRemoved,
     WakeWordSet,
 )
-from nestor.modules.satellites.ice import CORE_PEER, DIRECT, IceRelay, IceServers
+from nestor.modules.satellites.ice import CORE_PEER, DIRECT, IceRelay, IceServers, turn_credential
 from nestor.modules.satellites.look import LookTools
 from nestor.modules.satellites.media import (
     SNAPSHOT_DAYS,
@@ -77,6 +77,7 @@ from nestor.modules.satellites.types import (
     TOOLS,
     UPDATE,
     VIDEO_CAPTURE,
+    WEBRTC,
     WEEK,
     Addition,
     AdditionStatus,
@@ -135,6 +136,7 @@ __all__ = [
     "TOOLS",
     "UPDATE",
     "VIDEO_CAPTURE",
+    "WEBRTC",
     "WEEK",
     "Addition",
     "AdditionStatus",
@@ -227,4 +229,5 @@ __all__ = [
     "parse_pairing_uri",
     "recommended",
     "same_word",
+    "turn_credential",
 ]

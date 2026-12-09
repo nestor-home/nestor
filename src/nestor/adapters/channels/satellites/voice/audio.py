@@ -18,7 +18,7 @@ from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 
 from nestor.adapters.channels.satellites.gateway import AudioOffers
 from nestor.adapters.channels.satellites.link import RemoteBody, SatelliteLink
-from nestor.adapters.channels.satellites.rtc import established
+from nestor.adapters.channels.satellites.rtc import Reached, established
 from nestor.adapters.channels.satellites.voice.session import SessionSettings, VoiceSession
 from nestor.adapters.channels.satellites.voice.speech import Speech
 from nestor.adapters.channels.satellites.voice.webrtc import PeerConnections
@@ -32,22 +32,16 @@ PROVIDER = "voice"
 
 
 class SatelliteVoice(AudioOffers):
-    """`serve` lends it the assistant and the channel's links; then each answered offer runs a voice
-    session once its connection, gathering with `ice` (R2), is up (`ESTABLISH_S`)."""
+    """`serve` lends it the assistant, the channel's links and ICE servers; then each answered offer runs a voice
+    session once its connection, gathering with those servers (R2), is up (`ESTABLISH_S`)."""
 
-    def __init__(
-        self,
-        channel_id: str,
-        *,
-        speech: Speech,
-        settings: SessionSettings,
-        ice: IceServers = DIRECT,
-    ) -> None:
+    def __init__(self, channel_id: str, *, speech: Speech, settings: SessionSettings) -> None:
         self.speech = speech
         self._channel_id = channel_id
         self._settings = settings
         self._assistant: Assistant | None = None
-        self._peers = PeerConnections(ice)
+        self._peers = PeerConnections()
+        self._ice = DIRECT
         self._links: Mapping[str, SatelliteLink] = {}  # device id → its link, while it is up
         self._owners: dict[str, str] = {}  # peer connection id → device id
         self._sessions: dict[str, VoiceSession] = {}  # device id → its current session
@@ -61,11 +55,12 @@ class SatelliteVoice(AudioOffers):
         assistant: Assistant,
         links: Mapping[str, SatelliteLink],
         *,
+        ice: IceServers,
         calling: Callable[[str], bool] | None = None,
     ) -> None:
-        """Answer with `assistant` the devices whose link is up in `links` (device id → its link), but those in a
-        call (`calling`): nothing of a call reaches the assistant."""
-        self._assistant, self._links = assistant, links
+        """Answer with `assistant` the devices whose link is up in `links` (device id → its link), their connections
+        gathering with `ice`, but those in a call (`calling`): nothing of a call reaches the assistant."""
+        self._assistant, self._links, self._ice = assistant, links, ice
         if calling is not None:
             self._calling = calling
 
@@ -86,7 +81,7 @@ class SatelliteVoice(AudioOffers):
             self._running.add(task)
             task.add_done_callback(self._running.discard)
 
-        answer = await self._peers.answer(body, connected)
+        answer = await self._peers.answer(body, connected, self._ice)
         self._owners[answer["pc_id"]] = device_id
         return answer
 
@@ -185,12 +180,15 @@ class SatelliteVoice(AudioOffers):
         """One audio connection of a linked device, once it is up: it replaces the previous (reconnection). One that is
         not up in time is journaled unreachable and dropped."""
         try:
-            if not await established(connection.pc):
-                if self._closed:  # closed under it as the core stops
+            match await established(connection.pc):
+                case Reached.CLOSED:  # closed here before it was up: the core stops, or the device renegotiated
                     return
-                logger.warning("satellite %s: its audio was not up within %g s", link.satellite.id, wire.ESTABLISH_S)
-                await link.wake.unreachable()
-                return
+                case Reached.UNREACHABLE:
+                    logger.warning(
+                        "satellite %s: its audio was not up within %g s", link.satellite.id, wire.ESTABLISH_S
+                    )
+                    await link.wake.unreachable()
+                    return
             transport = SmallWebRTCTransport(connection, TransportParams(audio_in_enabled=True, audio_out_enabled=True))
 
             async def disconnected(_transport: BaseTransport, _client: object) -> None:

@@ -22,6 +22,12 @@ TTL_S = 86_400  # how long credentials made from the secret last
 CORE_PEER = "nestor"  # whose credentials the core's own connections use
 
 
+def turn_credential(secret: str, username: str) -> str:
+    """The credential a TURN server sharing `secret` expects for `username` (coturn's `use-auth-secret`): its
+    HMAC-SHA1, in base64."""
+    return base64.b64encode(hmac.new(secret.encode(), username.encode(), hashlib.sha1).digest()).decode()
+
+
 class IceRelay(StrEnum):
     """Whether a TURN server relays connections that have no direct path, and with which credentials."""
 
@@ -71,8 +77,9 @@ class IceServers:
         found = [IceServer(urls=(self.stun,))] if self.stun else []
         if self.secret is not None:
             username = f"{int(time.time()) + self.ttl_s}:{peer}"
-            signed = hmac.new(self.secret.encode(), username.encode(), hashlib.sha1).digest()
-            found.append(IceServer(urls=self.turn, username=username, credential=base64.b64encode(signed).decode()))
+            found.append(
+                IceServer(urls=self.turn, username=username, credential=turn_credential(self.secret, username))
+            )
         elif self.turn:
             found.append(IceServer(urls=self.turn, username=self.username, credential=self.credential))
         return tuple(found)

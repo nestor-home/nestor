@@ -22,9 +22,9 @@ from aiortc.contrib.media import MediaRelay as TrackRelay
 from aiortc.mediastreams import MediaStreamError
 
 from nestor.adapters.channels.satellites.link import SatelliteLink
-from nestor.adapters.channels.satellites.rtc import configuration, ended, established
+from nestor.adapters.channels.satellites.rtc import Reached, configuration, ended, established
 from nestor.core import Capability, ProviderError
-from nestor.modules.satellites import CORE_PEER, DIRECT, IceServers, MediaEnd, MediaRelay, MediaUnreachable, wire
+from nestor.modules.satellites import CORE_PEER, IceServers, MediaEnd, MediaRelay, MediaUnreachable, wire
 from nestor.modules.satellites.media import Ended
 
 logger = logging.getLogger(__name__)
@@ -73,6 +73,7 @@ class _Session:
     video: bool
     audio: bool
     device: asyncio.Future[RTCPeerConnection]  # the device's connection, once it offered
+    up: asyncio.Future[bool]  # whether the device's connection came up in time (`ESTABLISH_S`)
     tracks: list[MediaStreamTrack] = field(default_factory=list)  # what the device sends
     played: Forwarded | None = None  # what the device plays, in a call
     viewer: RTCPeerConnection | None = None
@@ -88,7 +89,7 @@ class SatelliteMedia(MediaRelay):
         self,
         links: Mapping[str, SatelliteLink],
         *,
-        ice: IceServers = DIRECT,
+        ice: IceServers,
         on_call: Callable[[SatelliteLink], Awaitable[None]] | None = None,
         offer_wait_s: float = OFFER_WAIT_S,
     ) -> None:
@@ -114,20 +115,21 @@ class SatelliteMedia(MediaRelay):
         link = self._links.get(device_id)
         if link is None:
             raise ProviderError(PROVIDER, f"{device_id} is not connected", transient=True)
+        loop = asyncio.get_running_loop()
         session = self._sessions[session_id] = _Session(
-            session_id, device_id, video, audio, asyncio.get_running_loop().create_future()
+            session_id, device_id, video, audio, loop.create_future(), loop.create_future()
         )
         if audio and self._on_call is not None:
             await self._on_call(link)
         link.send(wire.MediaOpenIntent(session=session_id, video=video, audio=audio, max_s=max_s))
         try:
             async with asyncio.timeout(self._offer_wait_s):
-                device = await session.device
+                await session.device
         except TimeoutError:
             raise ProviderError(
                 PROVIDER, f"{device_id} did not connect in {self._offer_wait_s:g} s", transient=True
             ) from None
-        if not await established(device):  # the person waits for a device it can reach
+        if not await session.up:  # the person waits for a device it can reach
             raise MediaUnreachable(device_id, wire.ESTABLISH_S)
         viewer = session.viewer = RTCPeerConnection(configuration(self._ice.servers(CORE_PEER)))
         self._watch(viewer, session, MediaEnd.CLOSED)
@@ -169,7 +171,7 @@ class SatelliteMedia(MediaRelay):
         if session.device.done():  # given up meanwhile: too late
             await connection.close()
             raise PermissionError("this session ended before the device connected")
-        self._watch(connection, session, MediaEnd.DEVICE_LEFT)
+        self._watch(connection, session, MediaEnd.DEVICE_LEFT, up=session.up)
         session.device.set_result(connection)
         return {"sdp": connection.localDescription.sdp, "type": connection.localDescription.type}
 
@@ -186,6 +188,7 @@ class SatelliteMedia(MediaRelay):
             await session.device.result().close()
         else:
             session.device.cancel()
+        session.up.cancel()
         if session.viewer is not None:
             await session.viewer.close()
 
@@ -204,15 +207,28 @@ class SatelliteMedia(MediaRelay):
         for session_id in list(self._sessions):
             await self.stop(session_id)
 
-    def _watch(self, connection: RTCPeerConnection, session: _Session, gone: MediaEnd) -> None:
-        """End the session with `connection`: `gone` once it was up, `unreachable` when it is not up in time."""
+    def _watch(
+        self,
+        connection: RTCPeerConnection,
+        session: _Session,
+        gone: MediaEnd,
+        *,
+        up: asyncio.Future[bool] | None = None,
+    ) -> None:
+        """End the session with `connection`: `gone` once it was up, `unreachable` when it is not up in time. With
+        `up`, whether it came up is told there instead, to whoever waits on it to answer the person (`start`)."""
 
         async def watching() -> None:
-            reason = MediaEnd.UNREACHABLE
-            if await established(connection):
+            reached = await established(connection)
+            if up is not None and not up.done():
+                up.set_result(reached is Reached.UP)
+                if reached is not Reached.UP:  # `start` refuses the person, which ends the session
+                    return
+            if reached is Reached.UP:
                 await ended(connection)
-                reason = gone
-            await self._end(session.id, reason)
+                await self._end(session.id, gone)
+            elif reached is Reached.UNREACHABLE:  # closed here before it was up, it is the session stopping
+                await self._end(session.id, MediaEnd.UNREACHABLE)
 
         task = asyncio.create_task(watching(), name=f"media session {session.id}")
         session.watching.add(task)

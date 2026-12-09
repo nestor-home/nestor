@@ -7,7 +7,8 @@ are acknowledged by id. A tool it offers (`device.tools`) runs on it when the mo
 told back. What the device reports about itself goes to `reported` (the pairing service keeps it): its
 software, and how it listens for the household's wake word, which `welcome` gives it. A device that may open WebRTC
 (audio, or filming) is given the ICE servers to gather with in `welcome`, and fresh ones halfway through their
-credentials' life (`intent.ice`, R1). Its wake state (`wake`) follows
+credentials' life (`intent.ice`, R1): its new connections take them, and it makes its voice again with them once it
+rests. Its wake state (`wake`) follows
 what it says (`observation.wake`, `observation.wake.cancelled`, `observation.speech.activity`) and sleeps when the link
 or the audio goes down. What the device was not allowed is ignored.
 """
@@ -28,10 +29,9 @@ from nestor.modules.behavior import EXPRESSION, HEAD_MOTION, Behavior, Body, Exp
 from nestor.modules.cognition.tools import ToolFailed
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
-    AUDIO,
     AUDIO_CAPTURE,
     DIRECT,
-    VIDEO_CAPTURE,
+    WEBRTC,
     IceServers,
     LinkEnd,
     Manifest,
@@ -90,7 +90,7 @@ class SatelliteLink(Online):
         self.allowed = connection.allowed  # what `welcome` grants: the pairing's capabilities the core serves
         self.voice = voice  # the core talks with it (`welcome`): it offers its voice when allowed audio
         self._reported = reported
-        self._ice = ice if self.allowed & (AUDIO | {VIDEO_CAPTURE}) else None  # only for whoever opens WebRTC
+        self._ice = ice if self.allowed & WEBRTC else DIRECT  # only for whoever opens WebRTC
         self._wake_words = wake_words
         self._connection = connection
         self._journal = journal
@@ -181,15 +181,15 @@ class SatelliteLink(Online):
         satellite = self.satellite
         allowed = tuple(sorted(self.allowed))
         wake = wire.WakeSettings.of(self._wake_words.current) if AUDIO_CAPTURE in self.allowed else None
-        ice = (self._ice.servers(satellite.id) or None) if self._ice is not None else None
         self.send(wire.Welcome(device_id=satellite.id, room=satellite.room, capabilities=allowed, voice=self.voice,
-                               wake=wake, ice=ice))  # fmt: skip
+                               wake=wake, ice=self._ice.servers(satellite.id) or None))  # fmt: skip
         software, protocol = self.manifest.software, self.manifest.protocol
         await self._journal.publish(SatelliteConnected(source=SOURCE, device_id=satellite.id, room=satellite.room,
                                                        software=software, protocol=protocol))  # fmt: skip
         writer = asyncio.create_task(self._write(), name=f"satellite {satellite.id} out")
-        answering = asyncio.create_task(self._answer(typed), name=f"satellite {satellite.id} text")
-        renewing = asyncio.create_task(self._renew_ice(), name=f"satellite {satellite.id} ice")
+        tasks = [asyncio.create_task(self._answer(typed), name=f"satellite {satellite.id} text")]
+        if (every := self._ice.renew_s) is not None:
+            tasks.append(asyncio.create_task(self._renew_ice(every), name=f"satellite {satellite.id} ice"))
         ended = LinkEnd.LOST
         try:
             ended = await self._read()
@@ -203,7 +203,7 @@ class SatelliteLink(Online):
                     call.set_exception(ToolFailed(f"{satellite.id} left before answering"))
             self._outbox.put_nowait(None)
             self._typed.put_nowait(None)
-            for task in (answering, renewing):
+            for task in tasks:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
@@ -303,10 +303,9 @@ class SatelliteLink(Online):
                 else:
                     call.set_result(output or "")
 
-    async def _renew_ice(self) -> None:
-        """Fresh credentials halfway through their life, for the connections it opens from then on (R1)."""
-        if self._ice is None or (every := self._ice.renew_s) is None:
-            return
+    async def _renew_ice(self, every: float) -> None:
+        """Fresh credentials halfway through their life, for the connections it opens from then on, and for its voice
+        once it rests (R1)."""
         while True:
             await asyncio.sleep(every)
             self.send(wire.IceIntent(servers=self._ice.servers(self.satellite.id)))
