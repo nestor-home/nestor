@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.22.0](https://github.com/nestor-home/nestor/compare/v0.21.0...v0.22.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* reach Nestor live from any network with the core's ICE servers ([#333](https://github.com/nestor-home/nestor/issues/333))
+
+### Features
+
+* reach Nestor live from any network with the core's ICE servers ([#333](https://github.com/nestor-home/nestor/issues/333)) ([5d4b5fb](https://github.com/nestor-home/nestor/commit/5d4b5fb3937843e9df295b324623de7b10651e5e))
+
 ## [0.21.0](https://github.com/nestor-home/nestor/compare/v0.20.1...v0.21.0) (2026-12-09)
 
 
