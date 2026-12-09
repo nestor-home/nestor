@@ -58,8 +58,7 @@ channels:
 SPEECH_MODELS = """  ears:                            # hears people speak to a satellite
     type: transcription
     provider: elevenlabs
-    api_key: ${{ELEVENLABS_API_KEY}}
-    language: {locale}
+    api_key: ${{ELEVENLABS_API_KEY}}  # finds the language each person speaks
   voice:                           # the assistant's voice
     type: speech
     provider: elevenlabs
@@ -170,7 +169,7 @@ def configuration(setup: Setup, data_dir: Path) -> str:
     person_id = slug(setup.person)
     channels = WEB + (VOICE if setup.voice else TEXT_ONLY) + (TELEGRAM if setup.telegram else "")
     text = HEADER + channels + FOOTER
-    speech = SPEECH_MODELS.format(locale=setup.locale) if setup.voice else ""
+    speech = SPEECH_MODELS.format() if setup.voice else ""
     return text.format(
         speech_models=speech,
         data_dir=data_dir,

@@ -87,7 +87,6 @@
   "voice.forgotten": "voice",
   "voice.learning.changed": "voice",
   "observation.person.detected": "observation",
-  "observation.speech.activity": "observation",
   "account.created": "account",
   "account.role.changed": "account",
   "account.disabled": "account",

@@ -92,8 +92,8 @@
             "suggest_keys": null,
             "suggest_values": null,
             "variants": null,
-            "title": "Langue des réponses",
-            "help": "Son nom dans le prompt, ex. français."
+            "title": "Langue des réponses par défaut",
+            "help": "Son nom dans le prompt, ex. français. L'assistant répond dans la langue qu'on lui parle, celle-ci par défaut."
           }
         },
         "timezone": {
@@ -2304,16 +2304,19 @@
                 "help": "Pour les messages vocaux, ex. scribe_v2. Les modèles temps réel ne lisent pas de fichiers."
               }
             },
-            "language": {
-              "default": "en",
-              "minLength": 2,
-              "title": "Language",
-              "type": "string",
+            "languages": {
+              "default": [],
+              "items": {
+                "pattern": "^[a-z]{2}$",
+                "type": "string"
+              },
+              "title": "Languages",
+              "type": "array",
               "x-nestor": {
-                "field": "language",
-                "title_id": "config-model-elevenlabs-transcription-language",
-                "help_id": "config-model-elevenlabs-transcription-language-help",
-                "fallback_title_id": "config-field-language",
+                "field": "languages",
+                "title_id": "config-model-elevenlabs-transcription-languages",
+                "help_id": "config-model-elevenlabs-transcription-languages-help",
+                "fallback_title_id": "config-field-languages",
                 "secret": false,
                 "secret_values": false,
                 "advanced": false,
@@ -2324,8 +2327,8 @@
                 "suggest_keys": null,
                 "suggest_values": null,
                 "variants": null,
-                "title": "Langue",
-                "help": "La langue parlée, ex. fr."
+                "title": "Langues",
+                "help": "Les langues parlées, ex. fr, la plus courante d'abord. Vide, la langue de chaque tour est reconnue."
               }
             },
             "price": {

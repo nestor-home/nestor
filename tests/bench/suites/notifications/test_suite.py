@@ -96,7 +96,7 @@ async def test_a_case_runs_through_the_variant_s_persona_and_model(tmp_path: Pat
         "failed": False,
         "said": "rien sous 1 600 €",
     }
-    assert "write in French" in model.requests[0].messages[0].text, "the variant's persona writes it"
+    assert "French unless" in model.requests[0].messages[0].text, "the variant's persona writes it"
     down = ScriptedModel(fail=ProviderError("openrouter", "503", transient=True))
     failed = await suite.run(case, None, trial("down", down))
     assert failed["failed"] and not failed["told"]

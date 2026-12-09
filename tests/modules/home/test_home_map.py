@@ -1,4 +1,4 @@
-"""The home's map as the agent gets it: rooms, what the home shows in each and Nestor's satellites, in the household
+"""The home's map as the agent gets it: rooms, what the home shows in each and its satellites, in the household
 layer, never a state; who is home, only for someone of the household; bounded; and its devices named with `@`."""
 
 from nestor.core import PersonId
@@ -44,7 +44,8 @@ async def test_the_map_names_each_room_what_is_in_it_and_nestors_satellites_with
 
     assert sections[Layer.HOUSEHOLD].splitlines()[1:] == [
         "Rez-de-chaussée:",
-        "- Salon (also Séjour): TV LG C6 (media_player, switch, also Télé): Écran TV LG C6; Nestor's satellite Reachy",
+        "- Salon (also Séjour): TV LG C6 (media_player, switch, also Télé): Écran TV LG C6; "
+        "the household's satellite Reachy",
         "- Cuisine: Lave Linge (sensor, switch, sensitive): Phase, Time remaining",
         "Étage:",
         "- Chambre: nothing shown",

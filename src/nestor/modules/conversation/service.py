@@ -274,6 +274,7 @@ class Agent(Assistant):
         return self.persona.instructions(
             medium=medium,
             style=self.channel(address).style,
+            channel=address.channel,
             person=person,
             speaker=speaker,
             room=address.conversation if shared else None,
@@ -403,6 +404,7 @@ class AgentReply(Reply):
             exchange=self._turn.exchange if self._turn else None,
             thread=opening.thread if isinstance(opening, Notification) else None,
             asked=not isinstance(opening, Notification),  # a person's message, not what Nestor brought by itself
+            sees=self._agent.models.of(self._medium).vision,
         )
 
     def _attribute(self, conversation: str | None = None) -> None:
@@ -530,7 +532,7 @@ class AgentReply(Reply):
         agent = self._agent
         opening = self._opening
         quiet = isinstance(opening, Notification) and not opening.acts  # only told: nothing to call
-        request = ModelRequest(messages=tuple(messages), tools=() if quiet else agent.toolbox.specs())
+        request = ModelRequest(messages=tuple(messages), tools=() if quiet else agent.toolbox.specs(self._context()))
         text: list[str] = []
         calls: list[ToolCall] = []
         model = agent.models.of(self._medium)

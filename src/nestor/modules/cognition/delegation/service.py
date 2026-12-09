@@ -55,7 +55,7 @@ from nestor.modules.journal import BlobStore, FileRef, Journal
 
 logger = logging.getLogger(__name__)
 
-INTERRUPTED = "interrupted: Nestor stopped while the turn worked and this executor cannot resume it"
+INTERRUPTED = "interrupted: the assistant stopped while the turn worked and this executor cannot resume it"
 NOTE_CHARS = 2000  # a note
 NOTES = 50  # kept per task: the oldest give way
 SWEEP_S = 3600.0  # how often ready tasks are looked at for archiving

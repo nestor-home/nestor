@@ -56,7 +56,7 @@ async def test_on_a_satellite_whoever_speaks_is_answered_as_someone_at_home(make
     assert await agent.respond(message("Allume la lumière", VOICE)).collect() == ("Bien sûr.",)
     assert await turns(journal) == [Speaker.unknown()]
     instructions = model.requests[0].messages[0].text
-    assert "satellite of the room salon: you do not know who" in instructions
+    assert "satellite of the room salon" in instructions and "you do not know who" in instructions
     assert "first ask who it is" in instructions, "the agent asks when the answer depends on who it is"
 
 

@@ -88,7 +88,7 @@ async def test_the_quiet_hours_and_scheduled_follow_ups_are_readable_each_to_who
         mathis = admin.nestor.household.person(PersonId("mathis"))
         before = utc_now()
         spoken = await admin.nestor.courier.deliver(
-            mathis, Notification("Le colis est arrivé.", About(Source.ALERT, "a1"))
+            mathis, Notification("Le colis est arrivé.", About(Source.ALERT, "a1")), unprompted=True
         )
         assert spoken is not None and str(spoken.address) == "voice:salon"
         initiative = (await (await admin.api()).get("/api/v1/agent/initiative")).json()

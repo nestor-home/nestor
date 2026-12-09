@@ -1,19 +1,29 @@
-"""What the central agent sees of messaging: a tool to write or speak to someone of the household."""
+"""What the central agent sees of messaging: a tool to write or speak to someone of the household, one to send the
+person who speaks something on one of their own channels, and where that person reads."""
 
 from collections.abc import Iterable, Mapping, Sequence
 
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
-from nestor.modules.conversation import ContextProvider, Mentioned, MentionKind, MentionSource, Sections, TurnContext
+from nestor.modules.conversation import (
+    ContextProvider,
+    Layer,
+    Mentioned,
+    MentionKind,
+    MentionSource,
+    Sections,
+    TurnContext,
+)
 from nestor.modules.household import Household, Person
 from nestor.modules.initiative.messaging.book import MessageBook
 
 HOW_TO_MESSAGE = (
     'To tell someone of the household something, now or for someone else ("ask her what she wants for '
-    'dinner", "send me the news on Telegram"), call message_person: it reaches them where they are (aloud in '
-    "their room, or in writing), unless a channel or writing is asked for. What they say back about it, you pass on to "
-    "whoever asked the same way, in their own words: quote what they said, tone included, rather than tidying it up. "
-    "Confirm briefly once it is sent; you will hear if it could not get through."
+    'dinner"), call message_person: it reaches them where they are (aloud in their room, or in writing), unless a '
+    "channel or writing is asked for. What they say back about it, you pass on to whoever asked the same way, in their "
+    "own words: quote what they said, tone included, rather than tidying it up. To send the person you talk with "
+    'something on one of their own channels ("send me that on my phone"), call send_to. Confirm briefly once it is '
+    "sent; you will hear if it could not get through."
 )
 
 
@@ -41,10 +51,28 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
             },
             "required": ["person", "text"],
         }
+        to_self = {
+            "type": "object",
+            "properties": {
+                "channel": {
+                    "type": "string",
+                    "description": "one of their channels where they read you, by its name or its kind (telegram)",
+                },
+                "text": {"type": "string", "description": "what to send them, written for them to read there"},
+            },
+            "required": ["channel", "text"],
+        }
         return (
             Tool(
                 spec=ToolSpec("message_person", "Tell someone of the household something, now.", send),
                 run=self._send,
+                risk=Risk.WRITE,
+            ),
+            Tool(
+                spec=ToolSpec(
+                    "send_to", "Send the person you talk with something now, on one of their channels.", to_self
+                ),
+                run=self._send_to,
                 risk=Risk.WRITE,
             ),
         )
@@ -54,8 +82,18 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
         return f"{HOW_TO_MESSAGE}\nThe people you can reach: {names}."
 
     async def context(self, turn: TurnContext) -> Sections:
-        """Nothing per turn: what was passed on is in the conversations it went through."""
-        return {}
+        """Where the person who speaks reads you, by channel: what they may ask something sent to."""
+        person = turn.person
+        if person is None or not person.accounts:
+            return {}
+        theirs = ", ".join(self._named(c) for c in sorted({a.channel for a in person.accounts}))
+        return {Layer.TURN: f"{person.name} reads you in writing on: {theirs}."}
+
+    async def _send_to(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
+        """What the person who speaks asks to have on one of their own channels: written there, wherever they are."""
+        if context.person is None:
+            raise ToolFailed("you do not know who you are talking with: ask who it is first")
+        return await self._send({**arguments, "person": context.person}, context)
 
     async def _send(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
         """Anyone at home may have a message passed on ("tell Léa dinner is ready"), signed by the room they spoke
@@ -90,10 +128,15 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
         ]
         if len(named) == 1:
             return named[0]
-        listed = ", ".join(f"{c} ({self.channels[c]})" if c in self.channels else c for c in theirs)
+        listed = ", ".join(self._named(c) for c in theirs)
         if named:
             raise ToolFailed(f"{to.name} has several {wanted} accounts: name one of {listed}")
         raise ToolFailed(f"{to.name} has no account on {wanted}; their channels: {listed}")
+
+    def _named(self, channel: str) -> str:
+        """A channel by its name, and its kind when it has another (`Bot Mathis (telegram)`)."""
+        kind = self.channels.get(channel)
+        return f"{channel} ({kind})" if kind and kind != channel else channel
 
     def _person(self, wanted: str) -> Person:
         found = next(

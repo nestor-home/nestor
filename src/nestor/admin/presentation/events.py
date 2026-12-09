@@ -121,7 +121,6 @@ from nestor.modules.satellites import (
     SatelliteWakeWord,
     SatelliteWoke,
     SnapshotTaken,
-    SpeechActivityObserved,
     UpdateState,
     WakeModelAdded,
     WakeModelRemoved,
@@ -252,7 +251,7 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         SnapshotTaken,
     ),
     Kind.VOICE: (SpeakerDeclared, VoiceEnrolled, VoiceForgotten, VoiceLearningChanged),
-    Kind.OBSERVATION: (PersonDetected, SpeechActivityObserved),
+    Kind.OBSERVATION: (PersonDetected,),
     Kind.ACCOUNT: (
         AccountCreated,
         AccountRoleChanged,
@@ -742,10 +741,6 @@ class EventDescriber:
                 e,
                 Message.of("journal-person-detected", count=e.count, device=e.device_id, room=e.room),
                 detail_message=Message.of("journal-detail-confidence", confidence=e.confidence),
-            ),
-            SpeechActivityObserved: lambda e: self._line(
-                e,
-                Message.of("journal-speech-activity", active=_yes(e.active), device=e.device_id, room=e.room),
             ),
             AccountCreated: lambda e: self._line(
                 e, Message.of("journal-account-created", login=e.login, role=e.role.value), people=[e.person]

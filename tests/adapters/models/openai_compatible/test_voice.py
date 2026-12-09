@@ -26,11 +26,10 @@ FILE_PART = rb'name="file"; filename="([^"]*)"\r\nContent-Type: [^\r]+\r\n\r\n(.
 
 
 def heard(request: httpx.Request) -> httpx.Response:
-    """What the recording holds, when the request names the language and a file whose extension says its format."""
+    """What the recording holds, when the request names a file whose extension says its format."""
     if request.headers.get("Authorization") != f"Bearer {KEY}":
         return httpx.Response(401, json={"error": {"message": f"Incorrect API key provided: {KEY[:6]}…"}})
     [(name, recording)] = re.findall(FILE_PART, request.content, re.S)
-    assert b'name="language"\r\n\r\nfr\r\n' in request.content, "Whisper guesses the language otherwise"
     assert name.endswith(b".ogg"), "some servers read the format from the extension"
     return httpx.Response(200, json={"text": f" {recording.decode()} "})
 
@@ -53,13 +52,17 @@ def api() -> Iterator[respx.MockRouter]:
 
 class TestTranscription(TranscriptionModelContract):
     def model(self) -> OpenAICompatibleTranscription:
-        return OpenAICompatibleTranscription(base_url=BASE_URL, api_key=KEY, model="whisper-1", language="fr")
+        return OpenAICompatibleTranscription(
+            base_url=BASE_URL, api_key=KEY, model="whisper-1", language="fr", household="fr"
+        )
 
     def recording(self) -> tuple[bytes, str, str]:
         return b"rappelle-moi le pain", "audio/ogg; codecs=opus", "pain"
 
     def unavailable_model(self) -> OpenAICompatibleTranscription:
-        return OpenAICompatibleTranscription(base_url=BASE_URL, api_key="sk-revoked", model="whisper-1", language="fr")
+        return OpenAICompatibleTranscription(
+            base_url=BASE_URL, api_key="sk-revoked", model="whisper-1", language="fr", household="fr"
+        )
 
 
 class TestSpeech(SpeechModelContract):
@@ -80,9 +83,14 @@ def test_each_session_gets_its_own_services_and_speech_does_not_wait_for_more_te
     assert isinstance(mouth.tts(), EagerSentenceFlush), "a complete sentence is spoken without waiting for more"
 
 
-async def test_without_a_language_the_household_s_is_heard(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("language", "sent"), [("fr", b'name="language"\r\n\r\nfr\r\n'), (None, None)])
+async def test_a_recording_s_language_is_found_unless_one_is_set(
+    tmp_path: Path, api: respx.MockRouter, language: str | None, sent: bytes | None
+) -> None:
     services = Services(tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
-    settings = {"base_url": BASE_URL, "api_key": KEY, "model": "whisper-1"}
+    settings = {"base_url": BASE_URL, "api_key": KEY, "model": "whisper-1", "language": language}
     async with transcription.create(settings, "ears", services) as ears:
         assert isinstance(ears, TranscriptionModel)
-        assert await ears.transcribe(b"bonjour", "audio/ogg") == "bonjour"  # `heard` checks that fr was sent
+        assert await ears.transcribe(b"bonjour", "audio/ogg") == "bonjour"
+    body = api.calls.last.request.content
+    assert (sent in body) if sent else (b'name="language"' not in body), "a language sent is a language forced"

@@ -151,12 +151,6 @@ export function day(now = Date.now()): JournalEvent[] {
       links: { satellite: "pi-bedroom" },
     },
     {
-      type: "observation.speech.activity",
-      title: `Speech detected near reachy-office (room “${OFFICE}”)`,
-      room: OFFICE,
-      links: { satellite: "reachy-office" },
-    },
-    {
       type: "presence.changed",
       title: `Jules is in the ${BEDROOM}`,
       people: [ref("jules")],
@@ -1440,13 +1434,6 @@ export const LIVE: ItemDraft[] = [
     detail: fr("List grouped by aisle: 34 items.", "Liste regroupée par rayon : 34 articles."),
     links: { task: "t-88b07e" },
     brand: "codex",
-  },
-  {
-    type: "observation.speech.activity",
-    title: `Speech detected near reachy-living-room (room “${LIVING_ROOM}”)`,
-    room: LIVING_ROOM,
-    links: { satellite: "reachy-living-room" },
-    brand: null,
   },
   {
     type: "satellite.woke",

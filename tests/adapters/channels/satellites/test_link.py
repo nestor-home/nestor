@@ -35,7 +35,6 @@ from nestor.modules.satellites import (
     Sleep,
     SleepReason,
     Software,
-    SpeechActivityObserved,
     UpdateState,
     UpdateStatus,
     Wake,
@@ -170,15 +169,17 @@ async def test_a_second_hello_on_a_link_is_ignored(journal: Journal) -> None:
 
 
 async def test_observations_are_journaled_as_coming_from_the_paired_device_and_room(journal: Journal) -> None:
-    async with linked(journal) as (_, socket):
+    """Speech activity is only state (`wake.talking`, for waiting for quiet): it changes every few seconds, and the
+    journal would fill with it."""
+    async with linked(journal) as (link, socket):
         socket.deliver(wire.encode(wire.PersonObservation(count=2, confidence=0.8)))
         socket.deliver(wire.encode(wire.SpeechActivityObservation(active=True)))
         await settle()
+        assert link.wake.talking
 
-    person, speech = await logged(journal, PersonDetected, SpeechActivityObserved)
-    assert isinstance(person, PersonDetected) and isinstance(speech, SpeechActivityObserved)
+    [person] = await logged(journal, PersonDetected)
+    assert isinstance(person, PersonDetected)
     assert (person.device_id, person.room, person.count, person.confidence) == (CUISINE.id, "cuisine", 2, 0.8)
-    assert (speech.room, speech.active) == ("cuisine", True)
 
 
 async def test_typed_text_becomes_turns_in_order_when_allowed(journal: Journal) -> None:
@@ -210,7 +211,7 @@ async def test_off_contract_messages_are_ignored(data: Any, journal: Journal) ->
         socket.deliver(data)
         await settle()
     assert [type(m) for m in socket.messages()] == [wire.Welcome]
-    assert not await logged(journal, PersonDetected, SpeechActivityObserved)
+    assert not await logged(journal, PersonDetected)
 
 
 async def test_an_observation_the_device_was_not_allowed_is_ignored(journal: Journal) -> None:

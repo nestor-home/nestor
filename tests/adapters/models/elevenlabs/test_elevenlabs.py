@@ -28,7 +28,7 @@ def test_the_api_key_is_never_shown() -> None:
 
 def test_each_session_gets_its_own_services_and_speech_does_not_wait_for_more_text(tmp_path: Path) -> None:
     services = Services(tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
-    ears = transcription.create({"api_key": "xi-test", "language": "fr"}, "ears", services)
+    ears = transcription.create({"api_key": "xi-test", "languages": ["fr", "en"]}, "ears", services)
     mouth = speech.create(SPEECH, "mouth", services)
     assert isinstance(ears, TranscriptionModel) and isinstance(mouth, SpeechModel)
     assert ears.stt() is not ears.stt()
@@ -63,12 +63,12 @@ class FakeElevenLabs:
 class TestElevenLabsTranscription(TranscriptionModelContract):
     fake = FakeElevenLabs()
 
-    def model(self, api_key: str = "xi-test") -> TranscriptionModel:
+    def model(self, api_key: str = "xi-test", languages: tuple[str, ...] = ("fr",)) -> TranscriptionModel:
         return ElevenLabsTranscription(
             api_key=api_key,
             model="scribe_v2_realtime",
             file_model="scribe_v2",
-            language="fr",
+            languages=languages,
             name="ears",
             transport=self.fake.transport,
         )
@@ -86,12 +86,17 @@ class TestElevenLabsTranscription(TranscriptionModelContract):
         assert b'name="model_id"\r\n\r\nscribe_v2\r\n' in body, "the realtime model cannot read files"
         assert b'name="language_code"\r\n\r\nfr\r\n' in body
 
+    @pytest.mark.parametrize("languages", [(), ("fr", "en")])
+    async def test_unless_one_language_is_known_scribe_finds_the_one_spoken(self, languages: tuple[str, ...]) -> None:
+        async with self.model(languages=languages) as model:
+            await model.transcribe(b"hello", "audio/ogg")
+        assert b'name="language_code"' not in self.fake.requests[-1].content, "a language sent is a language forced"
+        assert "languages" not in model.details() or languages, "nothing to show when Scribe finds them"
+
 
 async def test_a_transcription_answer_that_is_not_json_is_a_provider_error() -> None:
     page = httpx.MockTransport(lambda request: httpx.Response(200, text="<html>maintenance</html>"))
-    model = ElevenLabsTranscription(
-        api_key="xi-test", model="m", file_model="scribe_v2", language="fr", name="ears", transport=page
-    )
+    model = ElevenLabsTranscription(api_key="xi-test", model="m", file_model="scribe_v2", name="ears", transport=page)
     async with model:
         with pytest.raises(ProviderError):
             await model.transcribe(b"opus", "audio/ogg")

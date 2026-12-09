@@ -9,7 +9,7 @@ from nestor.core import PersonId
 from nestor.modules.channels import Address, Exchange, InboundMessage, Medium, Sender
 from nestor.modules.cognition.model import ToolCall
 from nestor.modules.cognition.tools import Toolbox, ToolContext, ToolFailed
-from nestor.modules.conversation import SILENT, Agent, Attachments, ModelChoice, Persona
+from nestor.modules.conversation import SILENT, Agent, Attachments, Layer, ModelChoice, Persona, TurnContext
 from nestor.modules.household import Account, Household, Person
 from nestor.modules.identity import Speaker
 from nestor.modules.initiative import (
@@ -166,6 +166,22 @@ async def test_a_channel_asked_for_is_where_it_is_written_whoever_is_home() -> N
         await home.send(MATHIS, salon, person="mathis", text="Les nouvelles du jour.", channel="telegram")
         await home.settled(1)
     assert [a for a, _ in home.telegram.sent] == [MATHIS_CHAT] and home.voice.sent == []
+
+
+async def test_what_someone_asks_sent_to_their_phone_is_written_there_at_once() -> None:
+    """Said aloud, "send me that on my phone" is written on their channel, wherever presence says they are; it needs to
+    know who asks, and they are told where they read."""
+    home = Home("La recette des crêpes : …", presence=StaticPresence().set("mathis", home=True))
+    async with home:
+        salon = Address("voice", "salon")
+        with pytest.raises(ToolFailed, match="ask who it is"):
+            await home.run("send_to", None, salon, channel="telegram", text="La recette des crêpes.")
+        await home.run("send_to", MATHIS, salon, channel="telegram", text="La recette des crêpes.")
+        await home.settled(1)
+        turn = TurnContext(person=MATHIS, speaker=Speaker.account(MATHIS.id), address=salon, said=None)
+        told = await home.tools.context(turn)
+    assert [a for a, _ in home.telegram.sent] == [MATHIS_CHAT] and home.voice.sent == []
+    assert told == {Layer.TURN: "Mathis reads you in writing on: Bot (telegram)."}
 
 
 async def test_someone_nobody_recognised_has_a_message_passed_on_signed_by_the_room() -> None:

@@ -218,14 +218,6 @@ class PersonDetected(Event, event_type="observation.person.detected"):
     confidence: float
 
 
-class SpeechActivityObserved(Event, event_type="observation.speech.activity"):
-    """Voice activity detected on the device: someone started or stopped speaking near it."""
-
-    device_id: str
-    room: str
-    active: bool
-
-
 class SatelliteMediaAccessSet(Event, event_type="satellite.media.access.set"):
     """Who may watch the device or call through it besides its owners, whether its camera may film, and when it does
     not (`privacy`)."""

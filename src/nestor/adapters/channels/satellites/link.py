@@ -1,9 +1,9 @@
 """The link of one paired satellite, seen from the core: a WebSocket that carries every message.
 
-Everything the device says is checked against the wire contract and attributed to the *paired*
-device and room, never to what the message claims. Observations become journal events, typed text
-becomes turns of the room's conversation, intents go out (through `RemoteBody` for the body) and are
-acknowledged by id. What the device reports about itself goes to `reported` (the pairing service keeps it): its
+Everything the device says is checked against the wire contract and attributed to the *paired* device and room, never
+to what the message claims. Observations become journal events (speech activity is only state: it changes every few
+seconds), typed text becomes turns of the room's conversation, intents go out (through `RemoteBody` for the body) and
+are acknowledged by id. What the device reports about itself goes to `reported` (the pairing service keeps it): its
 software, and how it listens for the household's wake word, which `welcome` gives it. Its wake state (`wake`) follows
 what it says (`observation.wake`, `observation.wake.cancelled`, `observation.speech.activity`) and sleeps when the link
 or the audio goes down. What the device was not allowed is ignored.
@@ -33,7 +33,6 @@ from nestor.modules.satellites import (
     SatelliteConnected,
     SatelliteDisconnected,
     Sleep,
-    SpeechActivityObserved,
     UpdateStatus,
     WakeWordReport,
     WakeWords,
@@ -236,10 +235,7 @@ class SatelliteLink(Online):
             case wire.WakeCancelled():
                 await self.wake.sleep(Sleep.CANCELLED)
             case wire.SpeechActivityObservation(active=active):
-                self.wake.talking = active
-                await self._journal.publish(
-                    SpeechActivityObserved(source=SOURCE, device_id=satellite.id, room=satellite.room, active=active)
-                )
+                self.wake.talking = active  # state for "wait for quiet", not an event: it changes every few seconds
             case wire.UpdateStatusReport(state=state, version=version, notes=notes):
                 await self._reported(UpdateStatus(state, version, notes))
             case wire.SnapshotReport(of=asked, jpeg=jpeg):

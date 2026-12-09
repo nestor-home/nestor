@@ -42,8 +42,9 @@ class AboutNestor(ToolProvider, ContextProvider):
             Tool(
                 spec=ToolSpec(
                     "about_nestor",
-                    "What you (Nestor) are made of here: the parts plugged in, those installed but not configured, "
-                    "those that could be added, what each needs, and the documentation of the closest.",
+                    "What you are made of here, an assistant built on the Nestor framework: the parts plugged in, "
+                    "those installed but not configured, those that could be added, what each needs, and the "
+                    "documentation of the closest.",
                     question,
                 ),
                 run=self._about,

@@ -126,6 +126,28 @@ async def test_the_agent_calls_tools_and_answers_with_their_result(make_agent: M
     assert completed.ok and json.loads(completed.output) == {"room": "salon", "state": "on"}
 
 
+class Seeing(ScriptedModel):
+    vision = True
+
+
+async def test_a_tool_that_takes_pictures_is_only_for_a_model_that_sees_them(make_agent: MakeAgent) -> None:
+    taken: list[ToolContext] = []
+
+    async def look(arguments: Mapping[str, object], context: ToolContext) -> str:
+        taken.append(context)
+        return "a picture"
+
+    camera = Tool(spec=ToolSpec("look", "look", {"type": "object", "properties": {}}), run=look, looks=True)
+    spoken = ScriptedModel(ToolCall("c1", "look"), "Je ne peux pas voir.")  # blind, it asks for it anyway
+    written = Seeing(ToolCall("c2", "look"), "Je vois le salon.")
+    agent = make_agent(models=ModelChoice(spoken=spoken, written=written), tools=[camera])
+
+    await agent.respond(message("Qu'est-ce que tu vois ?", VOICE, "mic")).collect()
+    assert [s.name for s in spoken.requests[0].tools] == [] and taken == []
+    await agent.respond(message("Et maintenant ?")).collect()
+    assert [s.name for s in written.requests[0].tools] == ["look"] and len(taken) == 1
+
+
 class Announcing(ScriptedModel):
     """Says a sentence, then calls a tool in the same round (what real models do), then answers."""
 
@@ -508,6 +530,13 @@ async def test_instructions_carry_persona_channel_person_and_context(make_agent:
     assert "Tu es Richie" in spoken and "Mathis, recognised by their voice" in spoken and "spoken aloud" in spoken
     assert "[laughs]" in spoken and "Running tasks: none." in spoken and "Europe/Paris" in spoken
     assert "do not know who" in written and "chat" in written and "Running tasks" not in written
+    for prompt in (spoken, written):
+        assert "Your name is Richie" in prompt, "its name is the persona's, whatever its character says"
+        assert "the language the person speaks or writes to you, French unless" in prompt
+    assert (
+        "answering aloud, through the satellite of the room salon" in spoken
+        and "in writing, on the channel web" in written
+    )
 
 
 async def test_modules_look_things_up_with_the_last_words_of_the_conversation(make_agent: MakeAgent) -> None:

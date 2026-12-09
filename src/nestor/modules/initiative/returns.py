@@ -27,7 +27,7 @@ from nestor.modules.initiative.delivery.courier import Courier
 from nestor.modules.initiative.delivery.events import DeliveryWithheld
 from nestor.modules.journal import Journal, Subscription
 
-INTERRUPTED = json.dumps({"error": "Nestor restarted before it answered: it did not finish"})
+INTERRUPTED = json.dumps({"error": "the assistant restarted before it answered: it did not finish"})
 REMINDERS = (timedelta(hours=3), timedelta(hours=24), timedelta(hours=48))  # after a task asked; then it just waits
 TICK_S = 60.0  # how often questions are looked at for a reminder
 
@@ -133,6 +133,7 @@ class Returns(Component):
                 files=ended.files,
                 thread=task.thread,
             ),
+            unprompted=False,
             origin=turn.given_in,
         )
         if sent is not None and sent.said:
@@ -157,6 +158,7 @@ class Returns(Component):
                     must_tell=True,
                     thread=task.thread,
                 ),
+                unprompted=False,
                 origin=turn.given_in,
             )
             if sent is not None:
@@ -184,6 +186,7 @@ class Returns(Component):
                 thread=deferred.thread,
                 seen=returned.seen,
             ),
+            unprompted=False,
             origin=deferred.address,
         )
         if sent is not None and sent.said:

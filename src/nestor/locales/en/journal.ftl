@@ -305,11 +305,6 @@ journal-person-detected = { $count ->
    *[other] { $count } people seen by { $device } ({ $room })
 }
 journal-detail-confidence = Confidence: { NUMBER($confidence, style: "percent") }
-journal-speech-activity = { $active ->
-    [yes] Speech detected near { $device } ({ $room })
-   *[no] Speech ended near { $device } ({ $room })
-}
-
 journal-account-created = Account { $login } created ({ role-name })
 journal-account-role-changed = Account { $login }: role { role-name }
 journal-account-disabled = Account { $login } disabled

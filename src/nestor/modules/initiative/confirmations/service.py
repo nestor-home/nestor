@@ -158,6 +158,7 @@ class Confirmations(InWriting, ToolProvider, ContextProvider):
                     About(Source.CONFIRMATION, found.confirmation_id, "done"),
                     must_tell=True,
                 ),
+                unprompted=False,
                 origin=found.origin,
             )
         )
@@ -204,6 +205,7 @@ class Confirmations(InWriting, ToolProvider, ContextProvider):
                     About(Source.CONFIRMATION, request.confirmation_id),
                     must_tell=True,
                 ),
+                unprompted=False,
                 written=True,
             )
         )
@@ -282,4 +284,4 @@ def _where(context: ToolContext) -> str:
         return f"in {context.address.conversation}"
     if context.exchange is not None and context.asked:
         return f"aloud, in {context.address.conversation}"
-    return "through something Nestor followed up by itself (an alert, a task)"
+    return "through something you followed up by yourself (an alert, a task)"

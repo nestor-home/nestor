@@ -45,17 +45,25 @@ def plans() -> list[Message]:
     ]
     policy = DeliveryPolicy(main_room="salon")
     reasons = [
-        DeliveryPolicy().plan(person, channels=channels, presence=None, origin=None, now=NOON).reason,
-        policy.plan(person, channels=channels, presence=None, origin=None, now=NOON, written=True).reason,
+        DeliveryPolicy().plan(person, channels=channels, presence=None, origin=None, now=NOON, unprompted=True).reason,
+        policy.plan(
+            person, channels=channels, presence=None, origin=None, now=NOON, written=True, unprompted=True
+        ).reason,
         DeliveryPolicy(quiet_hours=QuietHours.parse("00:00-23:59"))
-        .plan(person, channels=channels, presence=presences[0].presence(), origin=None, now=NOON)
+        .plan(person, channels=channels, presence=presences[0].presence(), origin=None, now=NOON, unprompted=True)
         .reason,
         DeliveryPolicy()
-        .plan(person, channels=channels, presence=presences[3].presence(), origin=None, now=NOON)
+        .plan(person, channels=channels, presence=presences[3].presence(), origin=None, now=NOON, unprompted=True)
         .reason,
     ]
     reasons += [
-        policy.plan(person, channels=channels, presence=p.presence(), origin=None, now=NOON).reason for p in presences
+        policy.plan(person, channels=channels, presence=p.presence(), origin=None, now=NOON, unprompted=True).reason
+        for p in presences
+    ]
+    salon = Address("voice", "salon")
+    reasons += [  # answers: where they were asked
+        policy.plan(person, channels=channels, presence=None, origin=origin, now=NOON, unprompted=False).reason
+        for origin in (None, salon)
     ]
     return list({repr(r): r for r in reasons}.values())
 

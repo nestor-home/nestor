@@ -47,6 +47,7 @@ class Messenger(Component):
                 must_tell=True,
                 acts=False,  # told only: whoever decided acts in their own conversation
             ),
+            unprompted=sender is None or sender.id != person.id,  # passed on; what they asked for themselves answers
             # the conversation it was asked in is a way back only to whoever asked: never someone else's
             origin=message.origin if sender is not None and sender.id == person.id else None,
             written=message.in_writing,
@@ -65,6 +66,7 @@ class Messenger(Component):
                     About(Source.MESSAGE, message.message_id, "undelivered"),
                     must_tell=True,
                 ),
+                unprompted=False,
                 origin=message.origin,
             )
 

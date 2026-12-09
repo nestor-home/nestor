@@ -36,13 +36,15 @@ _NOBODY = Speaker.unknown()
 class ToolContext:
     """Who asked, and in which conversation: `exchange` is the turn the call belongs to, for the events
     the tool writes. `speaker` says how sure anyone is of who asked; `thread`, what a notification that opened the turn
-    continues, for what the tool starts that comes back later."""
+    continues, for what the tool starts that comes back later; `sees`, whether the model answering looks at pictures
+    (only then is a tool that `looks` offered)."""
 
     address: Address
     speaker: Speaker = _NOBODY
     exchange: Exchange | None = None
     thread: str | None = None  # what the turn continues, when a notification opened it (`Notification.thread`)
     asked: bool = False  # a person opened the turn, rather than Nestor: what the call starts is theirs to hear of
+    sees: bool = False
 
     @property
     def person(self) -> PersonId | None:
@@ -126,8 +128,8 @@ def titled(arguments: Mapping[str, object]) -> str:
 class Tool:
     """`risk` is the tool's; `assess`, when given, decides it call by call from the arguments (turning a light off is
     a write, unlocking the door is sensitive). `owner` is the person whose own data it reads or acts on (their
-    mailbox): it serves them only. `vouched`: it serves only someone the channel authenticated (their account), as a
-    voice or a name only personalises (looking through a camera). `account_vouches`: a sensitive call asked in a live
+    mailbox): it serves them only. `looks`: it brings pictures for the model to look at (`Made.seen`), so it is offered
+    only to a model that sees images (`ToolContext.sees`). `account_vouches`: a sensitive call asked in a live
     conversation on the person's own account needs nothing more; only one asked from a shared device, or in a turn
     nobody takes part in, is confirmed in writing (handing work to an executor with real power). `connection`, the
     connected account it acts on, by its id."""
@@ -137,7 +139,7 @@ class Tool:
     risk: Risk = Risk.READ
     assess: Callable[[Mapping[str, object]], Risk] | None = None
     owner: PersonId | None = None
-    vouched: bool = False
+    looks: bool = False
     account_vouches: bool = False
     connection: str | None = None
     timeout_s: float = 60.0  # at most: past the turn's wait, it goes on in the background
