@@ -30,7 +30,8 @@ class UserTurn(Event, event_type="conversation.turn.user"):
 
 class SpeakerDeclared(Event, event_type="speaker.declared"):
     """Someone on a shared device said who they are: it holds for the turns of the conversation in the voice that
-    said it (for all of them without a voice model). It personalises; it never authorises."""
+    said it, and for those that give no voice (all of them without a voice model). It personalises; it never
+    authorises."""
 
     address: Address
     person: PersonId
