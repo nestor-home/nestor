@@ -421,7 +421,7 @@ function mayManageVoice(person: string): boolean {
   return account.role === "owner" && !db.people.find((p) => p.id === person)?.account;
 }
 
-const silentVoice = { enrolled: false, learning: true, learned: 0, enrolled_at: null, last_learned_at: null };
+const silentVoice = { enrolled: false, learning: false, learned: 0, enrolled_at: null, last_learned_at: null };
 
 const voiceOut = (person: string): In<"VoiceOut"> => ({
   ...(db.voices[person] ?? silentVoice),

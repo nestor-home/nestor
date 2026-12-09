@@ -19956,7 +19956,7 @@
           "learning": {
             "type": "boolean",
             "title": "Learning",
-            "default": true
+            "default": false
           }
         },
         "type": "object",

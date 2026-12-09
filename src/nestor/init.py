@@ -102,7 +102,7 @@ tools:                             # no key needed
 #   # sensitive: {{domains: [lock, alarm_control_panel], device_classes: [garage, gate, door], names: [porte]}}
 
 # voices:                           # who speaks to a satellite, from their voice: pip install 'nestor-home[voice-id]'
-#   embedder: voices               # under models: {{type: speaker, provider: sherpa-onnx, model: titanet-small}}
+#   embedder: voices               # under models: {{type: speaker, provider: sherpa-onnx}} (CAM++ by default)
 
 admin:                             # who signs in is in the database: `nestor accounts create-owner`
   host: 0.0.0.0

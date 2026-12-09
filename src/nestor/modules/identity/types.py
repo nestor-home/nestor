@@ -89,5 +89,5 @@ class Profile:
 
     anchor: tuple[Vector, ...]
     learned: tuple[Learned, ...] = ()
-    learning: bool = True  # whether everyday turns may still add to it
+    learning: bool  # whether everyday turns may still add to it: only when the person turned it on
     enrolled_at: datetime | None = None

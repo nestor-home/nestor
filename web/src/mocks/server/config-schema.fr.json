@@ -5813,6 +5813,7 @@
               }
             },
             "model": {
+              "default": "3dspeaker-campplus-zh-en",
               "examples": [
                 "titanet-small",
                 "3dspeaker-campplus-zh-en",
@@ -5840,7 +5841,7 @@
                 "suggest_values": null,
                 "variants": null,
                 "title": "Modèle de voix",
-                "help": "titanet-small, 3dspeaker-campplus-zh-en ou 3dspeaker-eres2net (téléchargé une fois), ou le chemin d'un fichier .onnx."
+                "help": "3dspeaker-campplus-zh-en (par défaut, le meilleur avec un micro éloigné), titanet-small ou 3dspeaker-eres2net, téléchargés une fois, ou le chemin d'un fichier .onnx."
               }
             },
             "threads": {
@@ -5922,11 +5923,6 @@
               }
             }
           },
-          "required": [
-            "provider",
-            "type",
-            "model"
-          ],
           "title": "SherpaOnnxSpeakerSettings",
           "type": "object",
           "$defs": {
@@ -6186,7 +6182,11 @@
               "title": "ModelPrices",
               "type": "object"
             }
-          }
+          },
+          "required": [
+            "provider",
+            "type"
+          ]
         },
         "sherpa-onnx-transcription": {
           "additionalProperties": false,

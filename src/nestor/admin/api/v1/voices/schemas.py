@@ -53,7 +53,7 @@ class PhraseOut(BaseModel):
 
 
 class RecordingIn(BaseModel):
-    learning: bool = True  # agreed in the consent step: improved as they talk
+    learning: bool = False  # turned on in the consent step: improved as they talk
 
 
 class LearningIn(BaseModel):

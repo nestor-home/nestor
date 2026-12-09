@@ -97,7 +97,7 @@ describe("recording a voice", () => {
     expect(within(dialog).getByRole("heading", { name: "Record Jules's voice" })).toBeInTheDocument();
     expect(dialog).toHaveTextContent("I keep a voiceprint of Jules's voice, never the sound.");
     expect(dialog).toHaveTextContent("Jules reads the phrases, and has to agree.");
-    await user.click(within(dialog).getByRole("switch", { name: "Learn over time" }));
+    expect(within(dialog).getByRole("switch", { name: "Learn over time" })).not.toBeChecked(); // only if they agree
     expect(microphone.open).toBe(0); // nothing is heard before consent
     await user.click(within(dialog).getByRole("button", { name: "Start" }));
 

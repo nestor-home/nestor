@@ -116,7 +116,7 @@ export function document(): ConfigDocument {
         model: "anthropic/claude-haiku-4.5",
         vision: true,
       },
-      voices: { type: "speaker", provider: "sherpa-onnx", model: "titanet-small", threads: 2 },
+      voices: { type: "speaker", provider: "sherpa-onnx", model: "3dspeaker-campplus-zh-en", threads: 2 },
       scribe: {
         type: "transcription",
         provider: "elevenlabs",

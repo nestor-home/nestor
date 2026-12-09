@@ -245,7 +245,7 @@ class Voices(Component):
 
     # --- enrolling ----------------------------------------------------------------------------------
 
-    def begin(self, person: PersonId, *, by: PersonId | None, where: str, learning: bool = True) -> Enrollment:
+    def begin(self, person: PersonId, *, by: PersonId | None, where: str, learning: bool = False) -> Enrollment:
         """Start recording a person's voice; a previous recording of theirs that was not finished is dropped."""
         self._drop_expired()
         for found in [e for e in self._enrollments.values() if e.person == person or e.where == where]:

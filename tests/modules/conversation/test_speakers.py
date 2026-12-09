@@ -36,10 +36,11 @@ def speakers(journal: Journal, voices: Voices | None = None) -> Speakers:
 
 
 async def voices_of(journal: Journal, *people: str) -> Voices:
+    """The voices of people who recorded theirs and agreed to it being learned over time."""
     found = Voices(TaggedVoices(), MemoryVoiceprintStore(), journal)
     await found.start()
     for person in people:
-        enrollment = found.begin(PersonId(person), by=None, where="admin")
+        enrollment = found.begin(PersonId(person), by=None, where="admin", learning=True)
         for phrase in range(len(enrollment.phrases)):
             await found.take(enrollment.id, phrase, tagged(person, take=100 + phrase))
         await found.finish(enrollment.id)

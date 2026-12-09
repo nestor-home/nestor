@@ -32,7 +32,7 @@ async def test_a_person_records_their_voice_phrase_by_phrase_and_is_then_recogni
     async with Harness(tmp_path, voices=True) as admin:
         api = await admin.api()
         before = (await api.get("/api/v1/household/people/mathis/voice")).json()
-        started = await api.post("/api/v1/household/people/mathis/voice/recording", {"learning": True})
+        started = await api.post("/api/v1/household/people/mathis/voice/recording", {})
         recording = started.json()
         assert started.status_code == 201 and len(recording["phrases"]) == 5
         assert recording["phrases"][0] == "Nestor, allume la lumière du salon."  # in the reader's language
@@ -49,12 +49,14 @@ async def test_a_person_records_their_voice_phrase_by_phrase_and_is_then_recogni
         heard = (await send_wav(api, "POST", "/api/v1/voice/hear", wav(tagged("mathis", take=9)))).json()
         stranger = (await send_wav(api, "POST", "/api/v1/voice/hear", wav(tagged("someone")))).json()
         enrolled = await admin.nestor.journal.history(VoiceEnrolled)
+        resumed = (await api.put("/api/v1/household/people/mathis/voice/learning", {"learning": True})).json()
         stopped = (await api.put("/api/v1/household/people/mathis/voice/learning", {"learning": False})).json()
         learned_gone = (await api.delete("/api/v1/household/people/mathis/voice?learned_only=true")).json()
         erased = (await api.delete("/api/v1/household/people/mathis/voice")).json()
         forgotten = await admin.nestor.journal.history(VoiceForgotten)
     assert not before["enrolled"] and before["manageable"]
-    assert done["enrolled"] and done["learning"] and done["learned"] == 0
+    assert done["enrolled"] and done["learning"] is False and done["learned"] == 0  # learns only when asked to
+    assert resumed["learning"] is True
     assert (heard["person"], heard["name"]) == ("mathis", "Mathis") and heard["score"] >= heard["threshold"]
     assert stranger["person"] is None
     assert [(e.person, e.where) for e in enrolled] == [("mathis", "admin")]
