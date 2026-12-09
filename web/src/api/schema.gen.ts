@@ -3739,7 +3739,7 @@ export interface components {
         RecordingIn: {
             /**
              * Learning
-             * @default true
+             * @default false
              */
             learning: boolean;
         };
