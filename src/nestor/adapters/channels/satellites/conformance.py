@@ -115,7 +115,7 @@ SLEEP_GRACE_S = 1.0  # what a device may take to stop its microphone once told t
 LOUD = 500  # peak, in 16-bit samples, above which a frame carries sound rather than silence
 TONE_S = 1.0  # the core's voice the device plays before it is asked to listen
 REPORT_WAIT_S = 8.0  # a receiver report: RTCP's interval for audio is 5 s, drawn between 2.5 and 7.5 s (RFC 3550)
-MEDIA_MAX_S = 3  # the longest the checked media session lasts: the device must end it by itself (M2)
+MEDIA_MAX_S = 8  # the longest the checked media session lasts, room for gathering before the offer: it ends it (M2)
 MEDIA_OFFER_WAIT_S = 30.0  # a device's media offer: ICE gathering alone takes seconds on some hosts
 NEW_WAKE_WORD = "Hey Nestor"  # the word the check changes to (W7)
 NEW_VARIANTS = ("Hey Nester", "Hay Nestor")  # their variants (W7)
@@ -218,7 +218,9 @@ class _WatchedPairing(Pairing):
 
 class _Link(SatelliteSession, Online):
     """A device's link, as the probe sees it: the messages after its accepted `hello`. The probe sends
-    the intents itself: the pairing service only learns the device is online."""
+    the intents itself: the pairing service only learns the device is online. The socket is read all along (`pump`),
+    whether a check waits for a message or not: a server pauses reading a socket whose messages wait to be taken,
+    and would miss the device's answers to its pings (L4)."""
 
     def __init__(
         self, socket: WebSocket, satellite: Satellite, allowed: frozenset[Capability], manifest: Manifest
@@ -227,12 +229,17 @@ class _Link(SatelliteSession, Online):
         self._outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.ended = asyncio.Event()
         self.unread: list[Any] = []  # read ahead by a check, still to be judged by the probe
+        self._inbox: asyncio.Queue[Any] = asyncio.Queue()  # what came, for the checks to read
 
     async def receive(self) -> Any:
         return self.unread.pop(0) if self.unread else await self.read()
 
     async def read(self) -> Any:
-        """The next message off the socket, whatever was read ahead."""
+        """The next message off the socket, whatever was read ahead; once the link is gone, nothing more comes."""
+        return await self._inbox.get()
+
+    async def pump(self) -> None:
+        """Read the socket until the device leaves."""
         while True:
             try:
                 received = await self.socket.receive()
@@ -240,12 +247,12 @@ class _Link(SatelliteSession, Online):
                 received = {"type": "websocket.disconnect"}
             if received["type"] == "websocket.disconnect":
                 self.ended.set()
-                await asyncio.Event().wait()  # nothing more will come
+                return
             if (text := received.get("text")) is not None:
                 try:
-                    return json.loads(text)
+                    self._inbox.put_nowait(json.loads(text))
                 except ValueError:
-                    return text  # off-contract: the probe says so
+                    self._inbox.put_nowait(text)  # off-contract: the probe says so
 
     def send(self, data: dict[str, Any]) -> None:
         self._outbox.put_nowait(data)
@@ -375,8 +382,8 @@ class _Core:
 
             self.turn = TurnServer(TURN_SECRET)
             await self.turn.start()
-            at = f"127.0.0.1:{self.turn.port}"
             # TURN only: a STUN request from an interface that cannot reach the loopback waits seconds for nothing
+            at = f"{self.turn.host}:{self.turn.port}"
             self.ice = IceServers(turn=(f"turn:{at}?transport=udp",), secret=TURN_SECRET)
         self.audio, self.missing = _audio(self.ice, self._offered)
         self.media, self.media_missing = _media(self.ice, self._offered)
@@ -434,13 +441,14 @@ class _Core:
 
     async def _linked(self, connection: Connection, satellite: Satellite, manifest: Manifest) -> None:
         link = _Link(connection.socket, satellite, connection.allowed, manifest)
-        writer = asyncio.create_task(link.write())
+        writer, reader = asyncio.create_task(link.write()), asyncio.create_task(link.pump())
         try:
             with self.pairing.online(satellite.id, link, manifest):
                 self.links.put_nowait(link)
                 await link.ended.wait()
         finally:
             writer.cancel()
+            reader.cancel()
 
 
 class FakeCore:
@@ -619,6 +627,13 @@ class FakeCore:
         except TimeoutError:
             findings.add(Message.of("conformance-exchanges-audio"), False,
                          Message.of("conformance-no-audio-offer", seconds=self.deadline_s))  # fmt: skip
+            return
+        from nestor.adapters.channels.satellites.rtc import established
+
+        if not await established(connection.pc):  # its sound is judged once it can flow, whatever ICE took
+            await connection.disconnect()
+            findings.add(Message.of("conformance-exchanges-audio"), False,
+                         Message.of("conformance-audio-not-up", seconds=wire.ESTABLISH_S))  # fmt: skip
             return
         microphone = _Microphone(connection.audio_input_track()) if AUDIO_CAPTURE in wanted else None
         confirmations = _Confirmations(link) if microphone is not None else None

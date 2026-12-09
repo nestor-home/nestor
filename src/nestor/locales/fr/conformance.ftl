@@ -129,6 +129,7 @@ conformance-media-offers = { $count } offres média que personne n'a demandées
 conformance-no-media-offer = aucune offre média en { $seconds } s
 conformance-gathers-with-core-ice = collecte ses candidats WebRTC avec les derniers serveurs donnés par le cœur, avec ses propres identifiants (R1)
 conformance-no-relay-candidate = une offre sans candidat relayé pour { $username }
+conformance-audio-not-up = sa connexion audio n'était pas établie en { $seconds } s
 conformance-no-video-frame = aucune image vidéo du satellite
 conformance-media-still-open = la connexion est encore ouverte
 conformance-no-picture = aucune image du satellite

@@ -327,7 +327,7 @@ async def test_the_core_gathers_both_connections_of_a_session_with_its_own_serve
     """R2: the device's connection and the person's go through the core's relay when they must."""
     turn = TurnServer("shared")
     await turn.start()
-    ice = IceServers(turn=(f"turn:127.0.0.1:{turn.port}?transport=udp",), secret="shared")
+    ice = IceServers(turn=(f"turn:{turn.host}:{turn.port}?transport=udp",), secret="shared")
     try:
         async with watched(ice=ice) as (media, _, _, _, _):
             browser = Browser(call=False)

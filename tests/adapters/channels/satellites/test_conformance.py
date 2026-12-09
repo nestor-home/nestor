@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from nestor.adapters.channels.satellites import server
 from nestor.adapters.channels.satellites.conformance import Launch, check_satellite
 from nestor.adapters.i18n import FluentLocalizer, catalogue_dirs
 from nestor.core import Capability
@@ -57,6 +58,13 @@ async def test_a_confirmation_of_intent_listen_may_come_after_the_sound_it_opene
     """W3: the microphone goes at once; its confirmation by the link may lag behind its first sound."""
     driver = ReferenceSatellite("", MANIFEST, faults=Faults(confirms_after_s=0.4))
     findings = await check_satellite(driver, deadline_s=10)
+    assert findings.passed, findings.failures()
+
+
+async def test_the_suite_hears_pings_answered_while_no_check_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """L4 on the suite's side: a device whose messages wait for a check still answers the core's pings in time."""
+    monkeypatch.setattr(server, "PING_INTERVAL_S", 0.5)
+    findings = await check_satellite(ReferenceSatellite("", MANIFEST), deadline_s=10)
     assert findings.passed, findings.failures()
 
 
