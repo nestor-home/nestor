@@ -125,11 +125,16 @@ class SatelliteMedia(MediaRelay):
         try:
             async with asyncio.timeout(self._offer_wait_s):
                 await session.device
+            up = await session.up  # the person waits for a device it can reach
         except TimeoutError:
             raise ProviderError(
                 PROVIDER, f"{device_id} did not connect in {self._offer_wait_s:g} s", transient=True
             ) from None
-        if not await session.up:  # the person waits for a device it can reach
+        except asyncio.CancelledError:
+            if (current := asyncio.current_task()) is not None and current.cancelling():
+                raise  # the person left
+            raise ProviderError(PROVIDER, f"{device_id} left while it connected", transient=True) from None
+        if not up:
             raise MediaUnreachable(device_id, wire.ESTABLISH_S)
         viewer = session.viewer = RTCPeerConnection(configuration(self._ice.servers(CORE_PEER)))
         self._watch(viewer, session, MediaEnd.CLOSED)
@@ -227,7 +232,7 @@ class SatelliteMedia(MediaRelay):
             if reached is Reached.UP:
                 await ended(connection)
                 await self._end(session.id, gone)
-            elif reached is Reached.UNREACHABLE:  # closed here before it was up, it is the session stopping
+            elif reached is Reached.UNREACHABLE:  # not up in time; closed here before (CLOSED), the session stops
                 await self._end(session.id, MediaEnd.UNREACHABLE)
 
         task = asyncio.create_task(watching(), name=f"media session {session.id}")

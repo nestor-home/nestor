@@ -316,6 +316,23 @@ async def test_a_device_with_no_path_to_the_core_is_refused_as_unreachable_not_o
         await ended(journal, MediaEnd.UNREACHABLE)
 
 
+async def test_a_device_removed_while_its_connection_comes_up_is_refused_as_offline() -> None:
+    """The person waiting on a device that goes away gets a refusal, not a request that breaks; the session ends once,
+    for the reason it ended."""
+    async with watched(reachable=False) as (media, camera, journal, _, pairing):
+        opening = asyncio.create_task(
+            media.open(CAMERA.device.id, Purpose.VIEW, OWNER, await Browser(call=False).offer())
+        )
+        await _until(lambda: camera.connection is not None and camera.connection.localDescription is not None)
+        await asyncio.sleep(0.5)  # its offer answered: the core waits for its connection
+        await pairing.revoke(CAMERA.device.id)
+        with pytest.raises(MediaRefused) as refused:
+            await asyncio.wait_for(opening, wire.ESTABLISH_S)
+        assert refused.value.reason is Refusal.OFFLINE
+        [closed] = await journal.history(MediaSessionClosed)
+        assert closed.reason is MediaEnd.ACCESS_CHANGED
+
+
 async def test_a_browser_with_no_path_to_the_core_ends_its_session_as_unreachable_not_closed() -> None:
     async with watched() as (media, camera, journal, _, _):
         session = await opened(media, Purpose.VIEW, OWNER, Browser(call=False, reachable=False))
