@@ -141,6 +141,13 @@ async def test_turns_without_a_voiceprint_are_counted_and_left_unknown(tmp_path:
     assert got["impostors-unknown"] == 1 and got["eer"] == 0
 
 
+async def test_with_one_turn_per_voice_two_turns_of_one_voice_are_not_measured(tmp_path: Path) -> None:
+    cases = household(tmp_path, {"lea": own("lea", 7), "hugo": own("hugo", 7)})  # five phrases, one spare, one turn
+    got = values(await bench(tmp_path, cases))
+    assert got["same-voice-frr"] is None and got["same-voice-eer"] is None
+    assert got["same-voice-far"] == 0, "the two turns are still two voices"
+
+
 async def test_without_a_list_one_speaker_in_four_is_an_impostor(tmp_path: Path) -> None:
     speakers = ("a", "b", "c", "d", "e")
     cases = household(tmp_path, {s: own(s) for s in speakers})

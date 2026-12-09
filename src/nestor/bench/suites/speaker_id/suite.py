@@ -260,8 +260,8 @@ class SpeakerId(Suite[Household, Knobs]):
             "turns": turns,
             "same_voice": {
                 "eer": equal_error_rate(same, other),
-                "far": accepted(other, threshold),
-                "frr": 1 - accepted(same, threshold),
+                "far": accepted(other, threshold) if other else None,
+                "frr": 1 - accepted(same, threshold) if same else None,
                 "threshold_at_far_1": threshold_for(other, FAR_TARGET),
             },
             "learned": learned,
