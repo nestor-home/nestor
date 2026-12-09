@@ -27,7 +27,7 @@ from nestor.modules.initiative.delivery.courier import Courier
 from nestor.modules.initiative.delivery.events import DeliveryWithheld
 from nestor.modules.journal import Journal, Subscription
 
-INTERRUPTED = json.dumps({"error": "Nestor restarted before it answered: it did not finish"})
+INTERRUPTED = json.dumps({"error": "the assistant restarted before it answered: it did not finish"})
 REMINDERS = (timedelta(hours=3), timedelta(hours=24), timedelta(hours=48))  # after a task asked; then it just waits
 TICK_S = 60.0  # how often questions are looked at for a reminder
 

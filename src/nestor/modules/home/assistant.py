@@ -84,7 +84,7 @@ def _render(overview: HomeOverview, satellites: dict[str, list[str]], *, parts: 
 def _room(room: Room, satellites: Iterable[str], *, parts: bool) -> str:
     aliases = f" (also {', '.join(room.aliases)})" if room.aliases else ""
     things = [_devices(room.devices, parts=parts)] if room.devices else []
-    things += [f"Nestor's satellite {name}" for name in satellites]
+    things += [f"the household's satellite {name}" for name in satellites]
     return f"- {room.name}{aliases}: {'; '.join(things) or 'nothing shown'}"
 
 
