@@ -1,11 +1,12 @@
-"""`look`: the agent takes a picture of a room through a satellite that films there and looks at it, for a person
-who may see that room.
+"""`look`: the agent takes a picture of a room through a satellite that films there and looks at it.
 
-The same rights as in the admin (`MediaSessions`): their account's role, and the device's list. Only an account
-vouches for who asks (`Tool.vouched`, a voice or a name only personalises): asked aloud or by someone the channel does
-not authenticate, the agent says to ask from their own account. Offered only with a model that sees images. The
-picture is kept as any other (`SnapshotTaken`,
-`SNAPSHOT_DAYS` days) and is not sent to anyone: the model looks at it and answers.
+Whoever speaks to a satellite may ask what it sees in their room ("what do you see in front of you", "look at what I
+hold"): they are there, as the camera is. Another room is for a person who may see it, with the same rights as in the
+admin (`MediaSessions`): their account's role, and the device's list; only an account vouches for who asks there (a
+voice or a name only personalises): asked aloud or by someone the channel does not authenticate, the agent says to ask
+from their own account. Either way the camera's own rules (its switch, quiet hours, presence) decide whether it films.
+Offered only with a model that sees images. The picture is kept as any other (`SnapshotTaken`, `SNAPSHOT_DAYS` days)
+and is not sent to anyone: the model looks at it and answers.
 """
 
 from collections.abc import Mapping, Sequence
@@ -16,9 +17,11 @@ from nestor.modules.accounts import Account
 from nestor.modules.channels import Attachment, AttachmentKind
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Made, Risk, Tool, ToolContext, ToolFailed, ToolProvider
-from nestor.modules.satellites.media import MediaRefused, MediaSessions, Viewer
-from nestor.modules.satellites.types import VIDEO_CAPTURE
+from nestor.modules.identity import Identified
+from nestor.modules.satellites.media import MediaRefused, MediaSessions, Offer, Viewer
+from nestor.modules.satellites.types import VIDEO_CAPTURE, Purpose
 
+VIEW = frozenset({Purpose.VIEW})
 TIMEOUT_S = 20.0  # a device answers a picture within 10 s (`SNAPSHOT_WAIT_S`)
 
 
@@ -29,10 +32,12 @@ class Accounts(Protocol):
 
 
 class LookTools(ToolProvider):
+    """`through`: the channels whose conversations are rooms, heard through their satellites."""
+
     name = "look"
 
-    def __init__(self, media: MediaSessions, accounts: Accounts) -> None:
-        self._media, self._accounts = media, accounts
+    def __init__(self, media: MediaSessions, accounts: Accounts, *, through: frozenset[str] = frozenset()) -> None:
+        self._media, self._accounts, self._through = media, accounts, through
 
     def tools(self) -> Sequence[Tool]:
         rooms = sorted({s.room for s in self._media.devices() if VIDEO_CAPTURE in s.capabilities})
@@ -40,26 +45,43 @@ class LookTools(ToolProvider):
             return ()
         spec = ToolSpec(
             "look",
-            "Take a picture of a room now, through a camera there, and look at it: to answer what is happening "
-            "there, whether a light is on, who is there. Only for a person who may see that room, asking from "
-            "their own account. The picture goes to you only; describe what matters.",
+            "Take a picture now through a camera and look at it: what is in front of the satellite you are spoken "
+            "to through (what someone holds, who is there), or in another room, for a person who may see that room "
+            "and asks from their own account. The picture goes to you only; describe what matters.",
             {
                 "type": "object",
-                "properties": {"room": {"type": "string", "enum": rooms, "description": "the room to look at"}},
-                "required": ["room"],
+                "properties": {
+                    "room": {
+                        "type": "string",
+                        "enum": rooms,
+                        "description": "the room to look at; leave it out for the one you are spoken to in",
+                    }
+                },
             },
         )
-        return (Tool(spec=spec, run=self.look, risk=Risk.READ, vouched=True, timeout_s=TIMEOUT_S),)
+        return (Tool(spec=spec, run=self.look, risk=Risk.READ, timeout_s=TIMEOUT_S),)
 
     async def look(self, arguments: Mapping[str, object], context: ToolContext) -> Made:
-        room, person = str(arguments.get("room", "")), context.person
-        account = self._accounts.of_person(person) if person else None  # a vouched tool: always someone
-        if account is None:
-            raise ToolFailed(f"{person} has no account that may see the cameras")
-        viewer = Viewer.of(account.principal())
+        here = context.address.conversation if context.address.channel in self._through else None
+        room = str(arguments.get("room") or here or "")
+        if not room:
+            raise ToolFailed("say which room to look at")
+        # whoever speaks through a satellite of the room is there, as its camera is: they see it already
+        viewer = Viewer(None, context.person, VIEW, VIEW) if room == here else self._viewer(context)
         cameras = [o for o in self._media.offers(viewer) if o.view and o.satellite.room == room]
         if not cameras:
-            raise ToolFailed(f"{context.person} may not see {room}, or no camera films there")
+            raise ToolFailed(f"{context.person or 'they'} may not see {room}, or no camera films there")
+        return await self._picture(room, cameras, viewer)
+
+    def _viewer(self, context: ToolContext) -> Viewer:
+        """Who looks at a room they are not in: their account, which says what they may see."""
+        person = context.person if context.speaker.by is Identified.ACCOUNT else None
+        account = self._accounts.of_person(person) if person else None
+        if account is None:
+            raise ToolFailed("looking at another room needs to know for sure who asks: they ask from their own account")
+        return Viewer.of(account.principal())
+
+    async def _picture(self, room: str, cameras: list[Offer], viewer: Viewer) -> Made:
         filming = [o for o in cameras if o.off is None]
         if not filming:  # each of its cameras is off now, and the household says why
             raise ToolFailed(

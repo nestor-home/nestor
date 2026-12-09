@@ -366,7 +366,13 @@ class Nestor:
                 *connector_tools,
                 *([ImageTools(images)] if (images := optional(drawing, ImageModel, "images")) else []),
                 *(
-                    [LookTools(self.media, self.accounts)]
+                    [
+                        LookTools(
+                            self.media,
+                            self.accounts,
+                            through=frozenset(c.channel_id for c in self.channels if isinstance(c, SatelliteHost)),
+                        )
+                    ]
                     if self.media and model("agent.written", roles["written"]).vision
                     else []
                 ),

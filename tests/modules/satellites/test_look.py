@@ -1,5 +1,6 @@
-"""`look`: the agent looks at a room through a camera there, for a person who may see it and asks from their
-account; the picture goes to the model only."""
+"""`look`: the agent looks through a camera, in the room it is spoken to through a satellite for whoever is there,
+elsewhere for a person who may see that room and asks from their account; the picture goes to the model only, and
+the camera's own rules decide whether it films."""
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -40,10 +41,11 @@ class Accounts:
 
 
 WRITING = Address("telegram", "mathis")
+SALON = Address("satellites", "salon")  # a satellite of the living room
 
 
-def asked(person: PersonId, by: Identified = Identified.ACCOUNT) -> ToolContext:
-    return ToolContext(address=WRITING, speaker=Speaker(person, by))
+def asked(person: PersonId | None, by: Identified = Identified.ACCOUNT, at: Address = WRITING) -> ToolContext:
+    return ToolContext(address=at, speaker=Speaker(person, by))
 
 
 @asynccontextmanager
@@ -54,7 +56,8 @@ async def home(*, camera: bool = True) -> AsyncGenerator[tuple[LookTools, Pairin
     async with pairing:
         if camera:
             await pair_by_code(pairing, CAMERA)
-        yield LookTools(MediaSessions(journal, pairing, relay, MemoryBlobStore()), Accounts()), pairing, relay
+        media = MediaSessions(journal, pairing, relay, MemoryBlobStore())
+        yield LookTools(media, Accounts(), through=frozenset({SALON.channel})), pairing, relay
 
 
 async def test_someone_who_may_see_the_room_gets_a_picture_for_the_model_only() -> None:
@@ -90,3 +93,28 @@ async def test_the_tool_is_offered_for_the_rooms_a_camera_films_only() -> None:
         assert tool.spec.parameters["properties"]["room"]["enum"] == ["salon"]  # ty: ignore[not-subscriptable]
     async with home(camera=False) as (look, _, _):
         assert look.tools() == ()
+
+
+async def test_whoever_speaks_to_a_satellite_that_films_gets_what_is_in_front_of_it() -> None:
+    async with home() as (look, _, _):
+        for room in ({}, {"room": "salon"}):
+            made = await look.look(room, asked(None, Identified.UNKNOWN, at=SALON))
+            assert isinstance(made, Made) and [p.data for p in made.seen] == [JPEG]
+
+
+async def test_the_camera_s_own_rules_hold_for_whoever_is_in_the_room() -> None:
+    async with home() as (look, pairing, relay):
+        await pairing.set_access(CAMERA.device.id, MediaAccess(camera=False))
+        with pytest.raises(ToolFailed, match="do not film now"):
+            await look.look({}, asked(None, Identified.UNKNOWN, at=SALON))
+    assert relay.pictures == 0
+
+
+async def test_another_room_than_the_one_spoken_in_needs_an_account() -> None:
+    kitchen = Address("satellites", "cuisine")  # the camera films the living room, not here
+    async with home() as (look, _, relay):
+        with pytest.raises(ToolFailed, match="own account"):
+            await look.look({"room": "salon"}, asked(MATHIS, Identified.VOICE, at=kitchen))
+        with pytest.raises(ToolFailed, match="which room"):
+            await look.look({}, asked(MATHIS))
+    assert relay.pictures == 0
