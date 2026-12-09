@@ -187,10 +187,10 @@ class UpdatesConfig(Section):
                       json_schema_extra=ADVANCED)  # fmt: skip
 
 
-# What the WebRTC libraries the core and the satellites run all read (aiortc's grammar): a host name or an IPv4
-# address, a port, and for TURN its transport.
-STUN_URL = r"^stuns?:[^?:\s]+(:[0-9]{1,5})?$"
-TURN_URL = r"^turns?:[^?:\s]+(:[0-9]{1,5})?(\?transport=(udp|tcp))?$"
+# What the WebRTC libraries the core and the satellites run all use (aiortc drops the rest unsaid): a host name or an
+# IPv4 address, a port, and for TURN its transport, TLS over TCP only.
+STUN_URL = r"^stun:[^?:\s]+(:[0-9]{1,5})?$"
+TURN_URL = r"^(turn:[^?:\s]+(:[0-9]{1,5})?(\?transport=(udp|tcp))?|turns:[^?:\s]+(:[0-9]{1,5})?(\?transport=tcp)?)$"
 
 
 class IceConfig(Section):

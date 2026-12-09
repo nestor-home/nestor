@@ -1171,7 +1171,7 @@
         "stun": {
           "anyOf": [
             {
-              "pattern": "^stuns?:[^?:\\s]+(:[0-9]{1,5})?$",
+              "pattern": "^stun:[^?:\\s]+(:[0-9]{1,5})?$",
               "type": "string"
             },
             {
@@ -1202,7 +1202,7 @@
         "turn": {
           "default": [],
           "items": {
-            "pattern": "^turns?:[^?:\\s]+(:[0-9]{1,5})?(\\?transport=(udp|tcp))?$",
+            "pattern": "^(turn:[^?:\\s]+(:[0-9]{1,5})?(\\?transport=(udp|tcp))?|turns:[^?:\\s]+(:[0-9]{1,5})?(\\?transport=tcp)?)$",
             "type": "string"
           },
           "maxItems": 7,

@@ -258,6 +258,8 @@ def test_a_line_the_dot_env_cannot_parse_is_skipped_with_its_line_named(
         (VALID + "ice: {turn: ['turn:r.example.org'], username: u}\n", "ice: .*go together"),
         (VALID + "ice: {stun: 'turn:r.example.org'}\n", "ice.stun: String should match"),
         (VALID + "ice: {turn: ['turn:r.example.org?transport=tls'], secret: s}\n", "ice.turn.0: String should match"),
+        (VALID + "ice: {stun: 'stuns:r.example.org:5349'}\n", "ice.stun: String should match"),
+        (VALID + "ice: {turn: ['turns:r.example.org:5349?transport=udp'], secret: s}\n", "ice.turn.0: String should"),
     ],
     ids=[
         "yaml",
@@ -276,6 +278,8 @@ def test_a_line_the_dot_env_cannot_parse_is_skipped_with_its_line_named(
         "username-without-password",
         "stun-named-turn",
         "transport-webrtc-cannot-use",
+        "stun-over-tls-the-core-drops",
+        "tls-relay-over-udp",
     ],
 )
 def test_an_invalid_file_says_where_and_why(text: str, reason: str) -> None:
