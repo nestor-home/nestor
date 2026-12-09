@@ -438,7 +438,7 @@ class AgentReply(Reply):
         self._turn = await agent.conversations.turn(self._address, self._medium)
         self._attribute()  # in which turn
         said = await self._turn.said(words, self._medium, self._speaker, kept, self._mentions)
-        agent.speakers.learn(message.heard, said)
+        agent.speakers.remember(message, said)
         if phrase := await agent.speakers.enrolling(message):  # a phrase of a voice being recorded
             self._say(phrase)
         else:

@@ -102,6 +102,7 @@ async def test_distinct_voices_are_told_apart_and_impostors_stay_unknown(tmp_pat
     assert threshold is not None and 0 < threshold < 0.7
     assert got["learned"] and got["learned"] > 0  # clear turns of enrolled voices are learned
     assert got["replay-on-far-last"] == 0  # and learning lets nobody in
+    assert (got["same-voice-far"], got["same-voice-frr"]) == (0, 0), "two turns are one voice exactly when they are"
     latency, cold = got["latency-p50"], got["cold-start"]
     assert latency is not None and latency >= 0 and cold is not None and cold >= 0
     assert got["model-size"] is None  # a tagged model has no file
@@ -116,6 +117,7 @@ async def test_a_model_that_hears_one_voice_as_another_says_who_was_taken_for_wh
     got = values(run)
     assert got["far"] and got["far"] > 0 and got["top1"] and got["top1"] < 1
     assert got["misheard"] and got["misheard"] > 0
+    assert got["same-voice-far"] and got["same-voice-far"] > 0, "two of their turns are taken for one voice"
     taken = {(f.detail.args["who"], f.detail.args["whom"]) for f in run.summary.findings}
     assert taken & {("lea", "hugo"), ("hugo", "lea")}
     assert not any("mathis" in pair for pair in taken)
@@ -137,6 +139,13 @@ async def test_turns_without_a_voiceprint_are_counted_and_left_unknown(tmp_path:
     got = values(await bench(tmp_path, cases))
     assert got["failed"] == 4
     assert got["impostors-unknown"] == 1 and got["eer"] == 0
+
+
+async def test_with_one_turn_per_voice_two_turns_of_one_voice_are_not_measured(tmp_path: Path) -> None:
+    cases = household(tmp_path, {"lea": own("lea", 7), "hugo": own("hugo", 7)})  # five phrases, one spare, one turn
+    got = values(await bench(tmp_path, cases))
+    assert got["same-voice-frr"] is None and got["same-voice-eer"] is None
+    assert got["same-voice-far"] == 0, "the two turns are still two voices"
 
 
 async def test_without_a_list_one_speaker_in_four_is_an_impostor(tmp_path: Path) -> None:

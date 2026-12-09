@@ -39,8 +39,8 @@ SPEAKERS: Mapping[str, CataloguedSpeaker] = {
     "3dspeaker-campplus-zh-en": CataloguedSpeaker(
         file="3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
         brand="modelscope",
-        sha256="aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2",
-        size=28281164,
+        sha256="53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
+        size=28281165,
         dimensions=192,
         threshold=0.51,
         license="Apache-2.0 (3D-Speaker)",
@@ -49,8 +49,8 @@ SPEAKERS: Mapping[str, CataloguedSpeaker] = {
     "3dspeaker-eres2net": CataloguedSpeaker(
         file="3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
         brand="modelscope",
-        sha256="c59158379255ad66e161679cca6af8d52d51e389e3224ab7d7a7baae295c2db5",
-        size=26485263,
+        sha256="c4947caf150b8502fdd75bbe4089b971ab1ec42e90ee3ba547faca2cde44d9ee",
+        size=26485264,
         dimensions=192,
         threshold=0.48,
         license="Apache-2.0 (3D-Speaker)",

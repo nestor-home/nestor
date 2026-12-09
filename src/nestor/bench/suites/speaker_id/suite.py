@@ -14,7 +14,8 @@ Every turn is a case, heard by `Voices.hear`.
 
 One more case replays every turn in a fixed order, round after round of the household, through `hear` then
 `learn`: what learning changes between the first and the last third of the turns, against the same turns heard
-without learning.
+without learning. It also compares every two turns with `Voices.same`, as a name said is kept for the later turns
+of its voice: how often two readers are taken for one, and one reader for two.
 
 Nestor's own `Voices` decides, so what is measured is what runs. The model is measured live, never replayed, one
 voiceprint at a time in the process so that latencies are the model's own.
@@ -240,18 +241,29 @@ class SpeakerId(Suite[Household, Knobs]):
             heard_by[learning] = Voices(remembered, store, Journal(MemoryEventLog()), settings=settings)
             await heard_by[learning].start()
         turns: list[list[Any]] = []
+        voiceprints: list[tuple[str, Vector]] = []
         learned = 0
         for n, turn in enumerate(shared.turns):
             audio = await asyncio.to_thread(read_pcm, turn.path)
             without = await heard_by[False].hear(audio)
+            if without.voiceprint is not None:
+                voiceprints.append((turn.speaker, without.voiceprint))
             heard = await heard_by[True].hear(audio)
             learned += await heard_by[True].learn(heard, turn=f"t{n}", room=ROOMS[n % len(ROOMS)])
             turns.append([turn.speaker, turn.speaker in shared.impostors, without.person, heard.person])
         started = trial.started.get("voices")
         details = embedder.details()
         model_file = Path(details["file"]) if "file" in details else None
+        same, other = turn_pairs(voiceprints)
+        threshold = heard_by[False].threshold
         return {
             "turns": turns,
+            "same_voice": {
+                "eer": equal_error_rate(same, other),
+                "far": accepted(other, threshold) if other else None,
+                "frr": 1 - accepted(same, threshold) if same else None,
+                "threshold_at_far_1": threshold_for(other, FAR_TARGET),
+            },
             "learned": learned,
             "retakes": state.retakes,
             "failed_enrollments": list(state.failed),
@@ -335,7 +347,7 @@ class SpeakerId(Suite[Household, Knobs]):
         return Summary(metrics=(*precision, *learning, *compute), findings=findings)
 
 
-def _learning(replay: Mapping[str, Any], metric: Callable[[str, float | None, Unit], Metric]) -> tuple[Metric, ...]:
+def _learning(replay: Mapping[str, Any], metric: Callable[..., Metric]) -> tuple[Metric, ...]:
     """False accepts and rejects over the first and the last third of the replayed turns, without and with
     learning: what a household's weeks of turns teach, and whether it lets other voices in."""
     turns = replay["turns"]
@@ -349,6 +361,11 @@ def _learning(replay: Mapping[str, Any], metric: Callable[[str, float | None, Un
             missed = sum(1 for t in known if t[column] != t[0])
             found.append(metric(f"replay-{learning}-far-{part}", _ratio(wrong, len(chosen)), Unit.RATIO))
             found.append(metric(f"replay-{learning}-frr-{part}", _ratio(missed, len(known)), Unit.RATIO))
+    same = replay["same_voice"]
+    found.append(metric("same-voice-eer", same["eer"], Unit.RATIO))
+    found.append(metric("same-voice-far", same["far"], Unit.RATIO))
+    found.append(metric("same-voice-frr", same["frr"], Unit.RATIO))
+    found.append(metric("same-voice-threshold-at-far-1", same["threshold_at_far_1"], Unit.RATIO, Better.NEITHER))
     found.append(metric("learned", replay["learned"], Unit.COUNT))
     found.append(metric("retakes", replay["retakes"], Unit.COUNT))
     found.append(metric("failed-enrollments", len(replay["failed_enrollments"]), Unit.COUNT))
@@ -390,6 +407,16 @@ class _Remembered(SpeakerModel):
 
 
 # --- measures -------------------------------------------------------------------------------------
+
+
+def turn_pairs(voiceprints: Sequence[tuple[str, Vector]]) -> tuple[list[float], list[float]]:
+    """The similarity of every two turns: of one speaker, then of two."""
+    same: list[float] = []
+    other: list[float] = []
+    for n, (speaker, voiceprint) in enumerate(voiceprints):
+        for second, print2 in voiceprints[n + 1 :]:
+            (same if second == speaker else other).append(similarity(voiceprint, print2))
+    return same, other
 
 
 def accepted(scores: Sequence[float], threshold: float) -> float:

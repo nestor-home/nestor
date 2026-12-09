@@ -169,6 +169,11 @@ class Voices(Component):
             margin=best - second,
         )
 
+    def same(self, voiceprint: Vector, other: Vector) -> bool:
+        """Whether two voiceprints of the model's space are one voice: the turn of someone who said who they are and
+        a later turn, neither of them enrolled."""
+        return similarity(voiceprint, other) >= self.threshold
+
     def _score(self, voiceprint: Vector, person: PersonId) -> float:
         profile = self._profiles[person]
         anchor = similarity(voiceprint, self._anchors[person])
