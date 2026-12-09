@@ -50,7 +50,7 @@ async def woken(
     await wake.audio(True)
     if awake:
         await wake.wake(Wake.MANUAL)
-    gate = WakeGate(wake, listen_s=60, idle_s=60)
+    gate = WakeGate(wake, listen_s=60, idle_s=60, question_s=60)
     return AssistantBridge(assistant, address=ROOM, played=PlayedText(gate.played), gate=gate, quiet_s=quiet_s), wake
 
 
@@ -289,7 +289,7 @@ async def test_an_announcement_ending_as_the_device_wakes_leaves_it_listening() 
     does not put it back to sleep."""
     wake = FakeLink().wake
     await wake.audio(True)
-    gate = WakeGate(wake, listen_s=60, idle_s=60)
+    gate = WakeGate(wake, listen_s=60, idle_s=60, question_s=60)
     announced = LLMFullResponseStartFrame()  # the bridge started it while the device slept
     await wake.wake(Wake.WORD, word="hey jarvis", score=0.9)
     await gate.played(announced.id, "Ta lessive est terminée.")
@@ -329,7 +329,7 @@ async def test_a_quick_action_done_without_a_word_is_acknowledged_and_keeps_the_
         wake = FakeLink().wake
         await wake.audio(True)
         await wake.wake(Wake.MANUAL)
-        gate = WakeGate(wake, listen_s=0.1, idle_s=60)
+        gate = WakeGate(wake, listen_s=0.1, idle_s=60, question_s=60)
         played, assistant = PlayedText(gate.played), _Doing()
         bridge = AssistantBridge(
             assistant, address=ROOM, played=played, gate=gate,

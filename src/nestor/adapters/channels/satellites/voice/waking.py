@@ -8,9 +8,10 @@ interruptions included. The gate also decides when the conversation ends:
   the wake (`listen_s` plus `REACH_S` from the wake when none comes), and the window does not close while the device
   says someone speaks near it, for at most one more `listen_s` (a television keeps talking); otherwise it sleeps again
   (`intent.sleep {no_speech}`), without a turn or a call to the model;
-- once answered, the conversation stays open: it ends after `idle_s` with nothing said to the assistant
-  (`no_speech`), or when the person or the model closes it (`end`, then `intent.sleep {ended}` once the goodbye is
-  played; the person speaking again before that keeps it open). Only then may what is heard not be said to the
+- once answered, the conversation stays open: it ends with nothing said to the assistant (`no_speech`) after
+  `question_s` when the answer asks the person something, after `idle_s` otherwise (a wordless acknowledgement
+  too), or when the person or the model closes it (`end`, then `intent.sleep {ended}` once the goodbye is played;
+  the person speaking again before that keeps it open). Only then may what is heard not be said to the
   assistant (`answered`): the first turn after a wake is said to it. A turn the assistant kept silent on (people
   talking to each other) is no activity: the window it fell in runs on;
 - an announcement played to its end that asks a question reopens the microphone for the answer (`intent.listen`),
@@ -44,9 +45,9 @@ _TALKING_POLL_S = 0.1
 class WakeGate(FrameProcessor, WakeListener):
     """Follows the device's `wake` for as long as its voice session runs."""
 
-    def __init__(self, wake: Wakefulness, *, listen_s: float, idle_s: float) -> None:
+    def __init__(self, wake: Wakefulness, *, listen_s: float, idle_s: float, question_s: float) -> None:
         super().__init__()
-        self._wake, self._listen_s, self._idle_s = wake, listen_s, idle_s
+        self._wake, self._listen_s, self._idle_s, self._question_s = wake, listen_s, idle_s, question_s
         self._timer: asyncio.Task[None] | None = None
         self._closes_at: float | None = None  # when the window runs out, on the loop's clock, paused or not
         self._first_audio = False  # the window starts with the device's first audio after its wake
@@ -125,9 +126,10 @@ class WakeGate(FrameProcessor, WakeListener):
 
     async def played(self, response: int, text: str) -> None:
         """The response starting with the frame `response` was played to its end. The reply to the turn opens the
-        window again, unless it said nothing (the turn was not said to the assistant: the window runs on as it was) or
-        the conversation was closed. An announcement asking a question of the person known to be there opens the
-        microphone. Any other announcement leaves it as it is (one may end just as the device wakes)."""
+        window again, longer when it asks the person something, unless it said nothing (the turn was not said to the
+        assistant: the window runs on as it was) or the conversation was closed. An announcement asking a question of
+        the person known to be there opens the microphone. Any other announcement leaves it as it is (one may end
+        just as the device wakes)."""
         answerable = response in self._questions
         self._questions.clear()  # one at a time: an earlier one cut before its end is forgotten
         if response == self._reply:
@@ -137,7 +139,7 @@ class WakeGate(FrameProcessor, WakeListener):
             elif text.strip() or response == self._wordless:
                 self._answered = True
                 await self.push_frame(WakeFrame(awake=True))
-                await self._run(self._idle_s)
+                await self._run(self._question_s if asks(text) else self._idle_s)
             else:
                 await self._resume()
         elif answerable and asks(text):
