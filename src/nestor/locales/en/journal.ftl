@@ -252,7 +252,7 @@ journal-media-closed = { $device }: session ended after { $seconds } s, { $reaso
        *[other] the camera was switched off
     }
     [device_left] the device left
-    [unreachable] no live path to Nestor (a relay is needed)
+    [unreachable] no live path to Nestor (no relay, or one out of reach)
     [failed] it could not be set up
    *[closed] closed
 }
@@ -266,7 +266,7 @@ journal-satellite-disconnected = Satellite { $device } disconnected ({ $room }):
 }
 journal-satellite-audio-connected = { $device }: audio connected ({ $room })
 journal-satellite-audio-disconnected = { $reason ->
-    [unreachable] { $device }: its audio found no live path to Nestor, a relay is needed ({ $room })
+    [unreachable] { $device }: its audio found no live path to Nestor, no relay or one out of reach ({ $room })
    *[closed] { $device }: audio disconnected ({ $room })
 }
 journal-satellite-woke = { $by ->
