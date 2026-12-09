@@ -1288,7 +1288,7 @@ export const handlers = [
     const refused = guard(request) ?? mediaRefused();
     if (refused) return refused;
     // the mock's peer reaches nothing: no server to gather with
-    return json({ servers: [] } satisfies In<"MediaIceOut">);
+    return json({ servers: [], establish_s: 15 } satisfies In<"MediaIceOut">);
   }),
 
   http.post(`${API}/satellites/:id/media/sessions`, async ({ request, params }) => {

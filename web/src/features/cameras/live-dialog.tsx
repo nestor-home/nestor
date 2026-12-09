@@ -1,23 +1,21 @@
-import { ExternalLink, Mic, MicOff, PhoneOff, RotateCw } from "lucide-react";
+import { Mic, MicOff, PhoneOff, RotateCw } from "lucide-react";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { ApiError, type MediaDevice, type MediaPurpose, messageOf } from "@/api";
 import { AgentFigure } from "@/components/agent-figure";
+import { DocsLink } from "@/components/docs-link";
 import { FormActions } from "@/components/form-actions";
 import { FormDialog } from "@/components/overlay-form";
 import { Notice } from "@/components/states";
 import { Status } from "@/components/status";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { useNow } from "@/hooks/use-now";
-import { useLocale, useT } from "@/i18n";
+import { useT } from "@/i18n";
 import { tr } from "@/i18n/runtime";
 import { MicrophoneError } from "@/lib/audio/microphone";
 import { remaining } from "@/lib/dates";
-import { docsUrl } from "@/lib/docs";
+import { REACH_LIVE } from "@/lib/docs";
 import { deviceName } from "@/lib/labels";
 import { connect, type Live, Unsupported } from "./peer";
-
-/** The page that says what to set up when a peer cannot reach Nestor live. */
-const REACH_LIVE_DOCS = "satellites/reach-live";
 
 type State =
   | { status: "connecting" }
@@ -194,19 +192,12 @@ function Session({ device, purpose, close }: { device: MediaDevice; purpose: Med
 /** No live path between Nestor and the browser or the device: why, and the page that says what to set up. */
 function Unreachable({ why }: { why: string }) {
   const t = useT();
-  const { locale } = useLocale();
   return (
     <Notice tone="attention" className="grid gap-2">
       <p>{why}</p>
-      <a
-        href={docsUrl(REACH_LIVE_DOCS, locale)}
-        target="_blank"
-        rel="noreferrer"
-        className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}
-      >
+      <DocsLink page={REACH_LIVE} size="sm" className="justify-self-start">
         {t("cam-unreachable-docs")}
-        <ExternalLink aria-hidden="true" />
-      </a>
+      </DocsLink>
     </Notice>
   );
 }

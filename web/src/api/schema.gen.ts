@@ -3324,11 +3324,14 @@ export interface components {
         };
         /**
          * MediaIceOut
-         * @description The ICE servers the browser gathers with; none when the core has none: it must reach the core directly.
+         * @description The ICE servers the browser gathers with, none when the core has none: it must reach the core directly; and how
+         *     long its connection may take to come up once answered, as the core waits on its side.
          */
         MediaIceOut: {
             /** Servers */
             servers: components["schemas"]["IceServerOut"][];
+            /** Establish S */
+            establish_s: number;
         };
         /**
          * MediaOfferIn

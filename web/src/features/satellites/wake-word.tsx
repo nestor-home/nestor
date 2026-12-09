@@ -5,7 +5,7 @@
  * documentation. How each device listens for it shows on its card (`WakeState`).
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AudioLines, ExternalLink, FileUp } from "lucide-react";
+import { AudioLines, FileUp } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -20,6 +20,7 @@ import {
 import { wakeSensitivityValues } from "@/api/schema.gen";
 import { Choice } from "@/components/choice";
 import { Confirm } from "@/components/confirm";
+import { DocsLink } from "@/components/docs-link";
 import { Field } from "@/components/field";
 import { FormActions } from "@/components/form-actions";
 import { IconTile } from "@/components/marks";
@@ -28,7 +29,7 @@ import { FormDialog } from "@/components/overlay-form";
 import { Fact, Facts, Section } from "@/components/page";
 import { Failure, FormError, Loading, Notice } from "@/components/states";
 import { Status, type StatusTone, Tag } from "@/components/status";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Combobox,
   ComboboxChip,
@@ -41,8 +42,7 @@ import {
   useComboboxAnchor,
 } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
-import { useLocale, useT } from "@/i18n";
-import { docsUrl } from "@/lib/docs";
+import { useT } from "@/i18n";
 import { useCan } from "@/lib/session";
 import { fileSize } from "@/lib/time";
 
@@ -94,7 +94,6 @@ export function WakeState({ wake }: { wake: SatelliteWake }) {
 /** The word, its variants and sensitivity, what devices spot it with, and the warning while it has no model. */
 function WordCard({ wake }: { wake: WakeWord }) {
   const t = useT();
-  const { locale } = useLocale();
   const model = wake.model;
   return (
     <div className="surface grid gap-4 p-5">
@@ -129,15 +128,9 @@ function WordCard({ wake }: { wake: WakeWord }) {
       <div className="flex flex-wrap items-center gap-2">
         <UploadModel wake={wake} />
         {model ? <RemoveModel /> : null}
-        <a
-          href={docsUrl(DOCS, locale)}
-          target="_blank"
-          rel="noreferrer"
-          className={buttonVariants({ variant: "ghost", size: "sm" })}
-        >
+        <DocsLink page={DOCS} size="sm">
           {t("wake-docs")}
-          <ExternalLink aria-hidden="true" />
-        </a>
+        </DocsLink>
       </div>
     </div>
   );

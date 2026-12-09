@@ -48,14 +48,17 @@ class IceServerOut(BaseModel):
 
 
 class MediaIceOut(BaseModel):
-    """The ICE servers the browser gathers with; none when the core has none: it must reach the core directly."""
+    """The ICE servers the browser gathers with, none when the core has none: it must reach the core directly; and how
+    long its connection may take to come up once answered, as the core waits on its side."""
 
     servers: list[IceServerOut]
+    establish_s: float
 
     @classmethod
     def of(cls, servers: tuple[wire.IceServer, ...]) -> "MediaIceOut":
         return cls(
-            servers=[IceServerOut(urls=list(s.urls), username=s.username, credential=s.credential) for s in servers]
+            servers=[IceServerOut(urls=list(s.urls), username=s.username, credential=s.credential) for s in servers],
+            establish_s=wire.ESTABLISH_S,
         )
 
 

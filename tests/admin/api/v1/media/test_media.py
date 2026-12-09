@@ -13,6 +13,7 @@ from nestor.modules.satellites import (
     MediaEnd,
     MediaSessionClosed,
     MediaSessions,
+    wire,
 )
 from nestor.testing.journal import MemoryBlobStore
 from nestor.testing.satellites import SOFTWARE, FilmingRelay, pair_by_code
@@ -55,7 +56,9 @@ async def test_a_browser_gathers_with_the_core_s_servers_and_credentials_of_its_
         admin.nestor.ice = IceServers(stun=stun, turn=(turn,), secret="shared")
         lucie = await admin.account("lucie", Role.MEMBER, person="lucie")
         await admin.account("mathilde", Role.GUEST, person="mathilde")
-        direct, relay = (await (await admin.api("lucie")).get("/api/v1/media/ice")).json()["servers"]
+        given = (await (await admin.api("lucie")).get("/api/v1/media/ice")).json()
+        assert given["establish_s"] == wire.ESTABLISH_S, "the browser waits as long as the core"
+        direct, relay = given["servers"]
         assert direct == {"urls": [stun]}, "a STUN server goes without credentials, not with nulls"
         assert relay["urls"] == [turn] and relay["username"].endswith(f":{lucie.id}") and relay["credential"]
         assert (await (await admin.api("mathilde")).get("/api/v1/media/ice")).status_code == 403

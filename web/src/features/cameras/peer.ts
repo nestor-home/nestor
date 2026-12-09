@@ -3,15 +3,13 @@
  * browser receives the device's video when it may watch, and for a call sends its microphone and hears the room.
  * It gathers with the ICE servers Nestor gives it just before (a relay when there is one, with credentials of its
  * own), and the offer leaves once every candidate is gathered (Nestor does not trickle them). A connection that is
- * not up within `ESTABLISH_MS` has no path to Nestor from this network: it ends as `unreachable`.
+ * not up within the time Nestor gives with its servers has no path to Nestor from this network: it ends as `unreachable`.
  */
 import { api, type MediaIce, type MediaPurpose, type MediaSession } from "@/api";
 import { openMicrophoneStream } from "@/lib/audio/microphone";
 
 /** How long candidates may take to gather before the offer leaves with those found. */
 const GATHERING_MS = 3_000;
-/** How long the connection may take to come up once answered, as Nestor waits on its side. */
-const ESTABLISH_MS = 15_000;
 
 /** Why a session ended on its own: after it was up, or because it never came up. */
 export type Ending = "ended" | "unreachable";
@@ -69,6 +67,8 @@ export async function connect(
   { video, onEnd }: { video: boolean; onEnd: (ending: Ending) => void },
 ): Promise<Live> {
   if (typeof RTCPeerConnection === "undefined") throw new Unsupported();
+  const servers = api.mediaIce(); // asked while the microphone opens
+  servers.catch(() => undefined); // awaited below, or dropped with the microphone's refusal
   // a call cancels the echo: the room hears itself otherwise
   const mic =
     purpose === "call"
@@ -77,9 +77,11 @@ export async function connect(
   const stopMic = () => {
     for (const track of mic?.getTracks() ?? []) track.stop();
   };
+  let ice: MediaIce;
   let peer: RTCPeerConnection;
   try {
-    peer = new RTCPeerConnection({ iceServers: iceServers(await api.mediaIce()) });
+    ice = await servers;
+    peer = new RTCPeerConnection({ iceServers: iceServers(ice) });
   } catch (error) {
     stopMic();
     throw error;
@@ -126,7 +128,7 @@ export async function connect(
       end(up ? "ended" : "unreachable");
     }
   });
-  deadline = setTimeout(() => end("unreachable"), ESTABLISH_MS);
+  deadline = setTimeout(() => end("unreachable"), ice.establish_s * 1000);
   try {
     await peer.setRemoteDescription({ type: session.type as RTCSdpType, sdp: session.sdp });
   } catch (error) {

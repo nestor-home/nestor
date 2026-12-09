@@ -18875,14 +18875,19 @@
             },
             "type": "array",
             "title": "Servers"
+          },
+          "establish_s": {
+            "type": "number",
+            "title": "Establish S"
           }
         },
         "type": "object",
         "required": [
-          "servers"
+          "servers",
+          "establish_s"
         ],
         "title": "MediaIceOut",
-        "description": "The ICE servers the browser gathers with; none when the core has none: it must reach the core directly."
+        "description": "The ICE servers the browser gathers with, none when the core has none: it must reach the core directly; and how\nlong its connection may take to come up once answered, as the core waits on its side."
       },
       "MediaOfferIn": {
         "properties": {

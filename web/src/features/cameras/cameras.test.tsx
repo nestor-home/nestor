@@ -208,7 +208,11 @@ describe("watching and calling through a device", () => {
       },
     );
     const turn = { urls: ["turn:turn.martin.family:3478?transport=udp"], username: "1796909043:a-1", credential: "c2" };
-    server.use(http.get("/api/v1/media/ice", () => HttpResponse.json({ servers: [{ urls: ["stun:s:3478"] }, turn] })));
+    server.use(
+      http.get("/api/v1/media/ice", () =>
+        HttpResponse.json({ servers: [{ urls: ["stun:s:3478"] }, turn], establish_s: 15 }),
+      ),
+    );
     const user = userEvent.setup();
     renderApp("/house");
     await user.click(within(await deviceRow("Living room Reachy")).getByRole("button", { name: /View/ }));
