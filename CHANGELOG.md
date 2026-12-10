@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.22.1](https://github.com/nestor-home/nestor/compare/v0.22.0...v0.22.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **deps:** update dependency sherpa-onnx to v2.0.4 ([#330](https://github.com/nestor-home/nestor/issues/330)) ([42323fb](https://github.com/nestor-home/nestor/commit/42323fb0dbd2bb71aaa2ac373fee254898a13431))
+* the ICE server schema types the list its condition reads ([#336](https://github.com/nestor-home/nestor/issues/336)) ([7825077](https://github.com/nestor-home/nestor/commit/782507701850c16d484eb22103b6add380777ca8))
+
 ## [0.22.0](https://github.com/nestor-home/nestor/compare/v0.21.0...v0.22.0) (2026-12-09)
 
 
