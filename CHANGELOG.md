@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.3](https://github.com/nestor-home/nestor/compare/v0.22.2...v0.22.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **deps:** update dependency streamdown to v2.8.2 ([#341](https://github.com/nestor-home/nestor/issues/341)) ([6699ca4](https://github.com/nestor-home/nestor/commit/6699ca472898f8968c88c6a36f4e84336ab08f00))
+
 ## [0.22.2](https://github.com/nestor-home/nestor/compare/v0.22.1...v0.22.2) (2026-12-10)
 
 
