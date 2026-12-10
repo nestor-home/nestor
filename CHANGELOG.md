@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.2](https://github.com/nestor-home/nestor/compare/v0.22.1...v0.22.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* the ICE server schema types the address its condition reads ([#339](https://github.com/nestor-home/nestor/issues/339)) ([6ae2d59](https://github.com/nestor-home/nestor/commit/6ae2d59bc176863aa23d6817382830b16e5f85e2))
+
 ## [0.22.1](https://github.com/nestor-home/nestor/compare/v0.22.0...v0.22.1) (2026-12-10)
 
 
