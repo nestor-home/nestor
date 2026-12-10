@@ -131,6 +131,7 @@
                 "urls": {
                   "type": "array",
                   "contains": {
+                    "type": "string",
                     "pattern": "^turns?:"
                   }
                 }
