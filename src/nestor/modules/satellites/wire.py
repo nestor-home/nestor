@@ -158,7 +158,7 @@ class IceServer:
     username: IceSecret | None = None
     credential: IceSecret | None = None
     rules: ClassVar[dict[str, Any]] = {
-        "if": {"properties": {"urls": {"type": "array", "contains": {"pattern": TURN_URL}}}},
+        "if": {"properties": {"urls": {"type": "array", "contains": {"type": "string", "pattern": TURN_URL}}}},
         "then": {"required": ["username", "credential"]},
         "else": {"properties": {"username": False, "credential": False}},
     }
