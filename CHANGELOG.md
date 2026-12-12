@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.4](https://github.com/nestor-home/nestor/compare/v0.22.3...v0.22.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** update dependency lucide-react to v1.90.0 ([#350](https://github.com/nestor-home/nestor/issues/350)) ([79d83d3](https://github.com/nestor-home/nestor/commit/79d83d33d68affda58dd91490c1d3fea02aff38d))
+
 ## [0.22.3](https://github.com/nestor-home/nestor/compare/v0.22.2...v0.22.3) (2026-12-10)
 
 
