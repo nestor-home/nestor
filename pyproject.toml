@@ -128,7 +128,7 @@ dev = [
     "ty==0.0.115",
     "types-pyyaml>=6.0.12.20261030",
     "respx>=0.22",
-    "pytest-xdist==3.8.0",
+    "pytest-xdist==3.9.0",
     "pytest-split==0.11.0",
     "pytest-randomly==5.1.0",
     "lefthook==2.3.2",
