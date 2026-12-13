@@ -1,5 +1,6 @@
 """Spending as the admin shows it: amounts in nano-dollars (the front formats them), units by name, people named."""
 
+from dataclasses import asdict
 from datetime import datetime
 
 from pydantic import BaseModel
@@ -153,8 +154,19 @@ class RhythmOut(BaseModel):
     beats: list[BeatOut]  # the hours of the week calls were made at
 
 
+class PromptOut(BaseModel):
+    """What the request of a call to the agent's model was made of, in characters (`PromptShape`)."""
+
+    stable: int
+    household: int
+    turn: int
+    tools: int  # how many were offered
+    tool_chars: int
+
+
 class CallOut(BaseModel):
-    """One call: what it consumed, what it cost and how that is known, on whose behalf and why."""
+    """One call: what it consumed, what it cost and how that is known, on whose behalf and why, and what its request
+    was made of when its caller said (`prompt`)."""
 
     id: str
     position: int  # in the journal
@@ -177,15 +189,17 @@ class CallOut(BaseModel):
     conversation: str | None
     turn: str | None
     origin: str | None
+    prompt: PromptOut | None
 
     @classmethod
     def of(cls, line: Line, people: People) -> "CallOut":
         call = line.call
         return cls(
-            **{f: getattr(call, f) for f in cls.model_fields if f not in ("position", "person", "units")},
+            **{f: getattr(call, f) for f in cls.model_fields if f not in ("position", "person", "units", "prompt")},
             position=line.position,
             person=people.ref(call.person),
             units=dict(call.units),
+            prompt=PromptOut(**asdict(call.prompt)) if call.prompt else None,
         )
 
 

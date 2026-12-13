@@ -2235,7 +2235,8 @@ export interface components {
         };
         /**
          * CallOut
-         * @description One call: what it consumed, what it cost and how that is known, on whose behalf and why.
+         * @description One call: what it consumed, what it cost and how that is known, on whose behalf and why, and what its request
+         *     was made of when its caller said (`prompt`).
          */
         CallOut: {
             /** Id */
@@ -2279,6 +2280,7 @@ export interface components {
             turn: string | null;
             /** Origin */
             origin: string | null;
+            prompt: components["schemas"]["PromptOut"] | null;
         };
         /**
          * CallPurpose
@@ -3744,6 +3746,22 @@ export interface components {
             };
             /** Message */
             message: string;
+        };
+        /**
+         * PromptOut
+         * @description What the request of a call to the agent's model was made of, in characters (`PromptShape`).
+         */
+        PromptOut: {
+            /** Stable */
+            stable: number;
+            /** Household */
+            household: number;
+            /** Turn */
+            turn: number;
+            /** Tools */
+            tools: number;
+            /** Tool Chars */
+            tool_chars: number;
         };
         /**
          * Proof

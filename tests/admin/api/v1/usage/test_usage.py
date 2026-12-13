@@ -6,7 +6,7 @@ from pathlib import Path
 
 from nestor.core import ModelType, PersonId, Unit, utc_now
 from nestor.modules.accounts import Role
-from nestor.modules.usage import CallPurpose, CostBasis, Outcome, UsageRecorded
+from nestor.modules.usage import CallPurpose, CostBasis, Outcome, PromptShape, UsageRecorded
 
 from ....harness import Harness
 
@@ -14,7 +14,12 @@ NOW = utc_now()
 
 
 def call(
-    cost: int | None, person: str | None, *, purpose: CallPurpose = CallPurpose.TURN, days_ago: int = 0
+    cost: int | None,
+    person: str | None,
+    *,
+    purpose: CallPurpose = CallPurpose.TURN,
+    days_ago: int = 0,
+    prompt: PromptShape | None = None,
 ) -> UsageRecorded:
     return UsageRecorded(
         source="usage",
@@ -31,6 +36,7 @@ def call(
         outcome=Outcome.OK,
         purpose=purpose,
         person=PersonId(person) if person else None,
+        prompt=prompt,
     )
 
 
@@ -39,7 +45,11 @@ async def test_the_owner_reads_every_call_and_a_member_only_what_their_requests_
         for spent in (
             call(2_000_000, "mathis"),
             call(1_000_000, "mathis", days_ago=2),
-            call(500_000, "mathilde"),
+            call(
+                500_000,
+                "mathilde",
+                prompt=PromptShape(stable=9000, household=4000, turn=900, tools=14, tool_chars=7000),
+            ),
             call(None, None, purpose=CallPurpose.ALERT),  # Nestor's own work, of unknown cost
             call(9_000_000, "mathis", days_ago=40),  # before the default 30 days
         ):
@@ -73,7 +83,9 @@ async def test_the_owner_reads_every_call_and_a_member_only_what_their_requests_
         assert (hers["cost_nusd"], hers["calls"]) == (500_000, 1)
         asked = (await member.get("/api/v1/usage/calls", person="mathis")).json()["calls"]
         assert asked == [], "asking for someone else's gives nothing"
-        assert [c["person"]["id"] for c in (await member.get("/api/v1/usage/calls")).json()["calls"]] == ["mathilde"]
+        (mine,) = (await member.get("/api/v1/usage/calls")).json()["calls"]
+        assert mine["person"]["id"] == "mathilde"
+        assert mine["prompt"] == {"stable": 9000, "household": 4000, "turn": 900, "tools": 14, "tool_chars": 7000}
 
 
 async def test_each_model_says_how_its_calls_are_valued(tmp_path: Path) -> None:

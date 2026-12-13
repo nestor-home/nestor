@@ -17,6 +17,7 @@ from nestor.modules.usage import (
     Interval,
     Line,
     Outcome,
+    PromptShape,
     UsageFilter,
     UsageRecorded,
     UsageStore,
@@ -152,12 +153,18 @@ class UsageStoreContract:
         assert [g.key for g in day.groups] == ["alpha", "zulu"], "by what they cost, not by their names"
 
     async def test_calls_come_newest_first_page_by_page(self) -> None:
+        shaped = PromptShape(stable=9000, household=4000, turn=1200, tools=12, tool_chars=8000)
         async with self.opened() as store:
-            await store.add([line(p, NOV + timedelta(minutes=p)) for p in range(1, 6)])
+            await store.add(
+                [line(p, NOV + timedelta(minutes=p), prompt=shaped if p == 5 else None) for p in range(1, 6)]
+            )
             first = await store.lines(UsageFilter(), limit=2)
             assert [c.position for c in first] == [5, 4]
             assert [c.position for c in await store.lines(UsageFilter(), before=4, limit=2)] == [3, 2]
-            assert first[0] == line(5, NOV + timedelta(minutes=5)), "a call comes back as it was kept"
+            assert first == [
+                line(5, NOV + timedelta(minutes=5), prompt=shaped),
+                line(4, NOV + timedelta(minutes=4)),
+            ], "a call comes back as it was kept, with what its request was made of when that was said"
 
     async def test_another_time_zone_empties_it_for_a_rebuild(self) -> None:
         async with self.opened() as store:

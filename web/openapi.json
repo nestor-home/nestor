@@ -15696,6 +15696,16 @@
               }
             ],
             "title": "Origin"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromptOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -15720,10 +15730,11 @@
           "session",
           "conversation",
           "turn",
-          "origin"
+          "origin",
+          "prompt"
         ],
         "title": "CallOut",
-        "description": "One call: what it consumed, what it cost and how that is known, on whose behalf and why."
+        "description": "One call: what it consumed, what it cost and how that is known, on whose behalf and why, and what its request\nwas made of when its caller said (`prompt`)."
       },
       "CallPurpose": {
         "type": "string",
@@ -20034,6 +20045,40 @@
         ],
         "title": "ProblemOut",
         "description": "What is wrong in an edited configuration, located by its path in the document."
+      },
+      "PromptOut": {
+        "properties": {
+          "stable": {
+            "type": "integer",
+            "title": "Stable"
+          },
+          "household": {
+            "type": "integer",
+            "title": "Household"
+          },
+          "turn": {
+            "type": "integer",
+            "title": "Turn"
+          },
+          "tools": {
+            "type": "integer",
+            "title": "Tools"
+          },
+          "tool_chars": {
+            "type": "integer",
+            "title": "Tool Chars"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stable",
+          "household",
+          "turn",
+          "tools",
+          "tool_chars"
+        ],
+        "title": "PromptOut",
+        "description": "What the request of a call to the agent's model was made of, in characters (`PromptShape`)."
       },
       "Proof": {
         "type": "string",

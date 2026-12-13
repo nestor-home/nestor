@@ -7,6 +7,7 @@ the model's answer and runs the tools it calls, round after round. Everything ob
 
 import asyncio
 import contextlib
+import json
 import logging
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -70,7 +71,7 @@ from nestor.modules.conversation.types import (
 from nestor.modules.household import Household, Person
 from nestor.modules.identity import Heard, Speaker
 from nestor.modules.journal import FileRef, Journal
-from nestor.modules.usage import CallPurpose, attribute, attributed
+from nestor.modules.usage import CallPurpose, PromptShape, attribute, attributed
 
 logger = logging.getLogger(__name__)
 
@@ -665,22 +666,23 @@ class AgentReply(Reply):
         text: list[str] = []
         calls: list[ToolCall] = []
         model = agent.models.of(self._medium)
-        stream = model.stream(request)
-        slow = self._slow() if self._heard and not self._ended else None  # once words came, nothing more to show
-        try:
-            async for output in stream:
-                if isinstance(output, TextDelta) and output.text:
-                    if slow:
-                        slow.cancel()
-                        slow = None
-                    text.append(output.text)
-                    self._pass(output.text)
-                elif isinstance(output, ToolCallRequested):
-                    calls.append(output.call)  # the calls asked for are the signal, whatever reason it finishes with
-        finally:
-            if slow:
-                slow.cancel()
-            await stream.aclose()
+        with attributed(prompt=_shape(request)):  # what the ledger shows of the request
+            stream = model.stream(request)
+            slow = self._slow() if self._heard and not self._ended else None  # once words came, nothing more to show
+            try:
+                async for output in stream:
+                    if isinstance(output, TextDelta) and output.text:
+                        if slow:
+                            slow.cancel()
+                            slow = None
+                        text.append(output.text)
+                        self._pass(output.text)
+                    elif isinstance(output, ToolCallRequested):
+                        calls.append(output.call)  # the calls asked for are the signal, whatever reason it ends with
+            finally:
+                if slow:
+                    slow.cancel()
+                await stream.aclose()
         return "".join(text), tuple(calls)
 
     def _pass(self, chunk: str) -> None:
@@ -776,6 +778,22 @@ def _share(heard: str, messages: list[str]) -> list[str]:
 
 def _letters(text: str) -> int:
     return len("".join(text.split()))
+
+
+def _shape(request: ModelRequest) -> PromptShape:
+    """What `request` is made of: its instructions, by layer (the first message: `stable` and `household` before what
+    the turn brings), and its tools."""
+    instructions = request.messages[0]
+    stable, household = instructions.layers
+    return PromptShape(
+        stable=len(stable),
+        household=len(household),
+        turn=len(instructions.content),
+        tools=len(request.tools),
+        tool_chars=sum(
+            len(t.name) + len(t.description) + len(json.dumps(t.parameters, ensure_ascii=False)) for t in request.tools
+        ),
+    )
 
 
 def _make_room(request: list[Message], new: Sequence[Image | Document]) -> None:

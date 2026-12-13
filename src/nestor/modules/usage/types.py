@@ -107,8 +107,23 @@ class Consumer:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class PromptShape:
+    """What a request to the agent's model was made of, in characters: the layers of its instructions, from the most
+    stable (`stable`: identity, rules; `household`: the home, the memories; `turn`: the situation and what the turn
+    brings), and the tools offered (`tools` of them, `tool_chars` for their names, descriptions and schemas). The
+    conversation's history is the rest of what it consumed."""
+
+    stable: int
+    household: int
+    turn: int
+    tools: int
+    tool_chars: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Attribution:
-    """On whose behalf and why a call is made, set where the work starts (`attributed`) and read by the meter."""
+    """On whose behalf and why a call is made, set where the work starts (`attributed`) and read by the meter; with
+    what its request was made of (`prompt`) when the caller says."""
 
     purpose: CallPurpose = CallPurpose.UNATTRIBUTED
     person: PersonId | None = None
@@ -118,6 +133,7 @@ class Attribution:
     conversation: str | None = None
     turn: str | None = None
     origin: str | None = None  # what the work comes from: `alert:<id>`, `task:<id>`
+    prompt: PromptShape | None = None
 
 
 class Dimension(StrEnum):

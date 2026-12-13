@@ -162,7 +162,12 @@ CREATE TABLE usage (
     session TEXT,
     conversation TEXT,
     turn TEXT,
-    origin TEXT
+    origin TEXT,
+    prompt_stable INTEGER,  -- what the request was made of, in characters, when its caller said (`PromptShape`)
+    prompt_household INTEGER,
+    prompt_turn INTEGER,
+    prompt_tools INTEGER,  -- how many tools were offered
+    prompt_tool_chars INTEGER
 ) STRICT;
 CREATE INDEX usage_by_time ON usage (at);
 CREATE INDEX usage_by_position ON usage (position);

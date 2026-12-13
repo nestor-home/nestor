@@ -58,4 +58,18 @@ describe("the costs", () => {
     expect(within(sheet).getByText("Consumed")).toBeInTheDocument();
     expect(within(sheet).getByText(/Billed by the provider|Public price list|Free, on the house/)).toBeInTheDocument();
   });
+
+  it("shows what an answer's request carried, part by part", async () => {
+    const user = userEvent.setup();
+    renderApp("/usage");
+    const calls = await screen.findByRole("region", { name: "Calls" });
+    const rows = await within(calls).findAllByRole("button", { name: /\$/ });
+    const answer = rows.find((row) => /^Answers(sonnet|haiku)/.test(row.textContent ?? ""));
+    if (!answer) throw new Error("an answer is listed");
+    await user.click(answer);
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("img", { name: "What the request carried" })).toBeInTheDocument();
+    expect(within(sheet).getByText("Household and memories")).toBeInTheDocument();
+    expect(within(sheet).getByText(/^\d+ tools$/)).toBeInTheDocument();
+  });
 });

@@ -1,6 +1,7 @@
 """The usage ledger in SQLite: one row per call, a column per unit consumed, and the buckets of time it falls in, in
 the household's zone, so that every reading is one aggregate over indexed columns."""
 
+import dataclasses
 import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
@@ -21,6 +22,7 @@ from nestor.modules.usage import (
     Line,
     Outcome,
     Point,
+    PromptShape,
     Totals,
     UsageFilter,
     UsageRecorded,
@@ -28,10 +30,12 @@ from nestor.modules.usage import (
 )
 
 UNITS = tuple(Unit)
+PROMPT = tuple(f.name for f in dataclasses.fields(PromptShape))  # its columns: `prompt_<field>`
 # what a row holds of its call, in the order of `_row`; the dimensions are columns of their own name
 FIELDS = (
     "id", "position", "at", "session", "consumer", "kind", "provider", "served", "cost_nusd", "basis", "price",
     "duration_ms", "outcome", "purpose", "person", "channel", "medium", "conversation", "turn", "origin",
+    *(f"prompt_{part}" for part in PROMPT),
 )  # fmt: skip
 BUCKETS = ("hour", "day", "week", "month")
 COLUMNS = (*FIELDS, *(u.value for u in UNITS), *BUCKETS)
@@ -145,6 +149,7 @@ class SQLiteUsageStore(UsageStore):
             call.served, call.cost_nusd, call.basis.value, call.price, call.duration_ms, call.outcome.value,
             call.purpose.value, call.person, call.channel, call.medium.value if call.medium else None,
             call.conversation, call.turn, call.origin,
+            *(getattr(call.prompt, part) if call.prompt else None for part in PROMPT),
             *(units.get(u, 0) for u in UNITS),
             local.strftime(FORMAT[Interval.HOUR]), local.strftime(FORMAT[Interval.DAY]), monday.isoformat(),
             local.strftime(FORMAT[Interval.MONTH]),
@@ -205,5 +210,8 @@ def _line(row: Sequence[Any]) -> Line:
         conversation=fields["conversation"],
         turn=fields["turn"],
         origin=fields["origin"],
+        prompt=PromptShape(**{p: fields[f"prompt_{p}"] for p in PROMPT})
+        if fields["prompt_stable"] is not None
+        else None,
     )
     return Line(fields["position"], call)

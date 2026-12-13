@@ -134,13 +134,27 @@ export function mockCalls(now: Date = new Date()): MockCall[] {
       conversation: null,
       turn: null,
       origin: null,
+      prompt: null,
       ...who,
     };
   };
 
-  /** An answer: one model call per round of tools, the conversation's prompt read mostly from the cache. */
+  /** An answer: one model call per round of tools, the conversation's prompt read mostly from the cache. The agent's
+   * own requests say what they were made of: a spoken one is offered fewer tools. */
   const answer = (at: Date, consumer: "sonnet" | "haiku", rounds: number, who: Partial<MockCall>, heavy = 1) => {
     let prompt = whole(5200, 9000) * heavy;
+    const purpose = who.purpose ?? "turn";
+    const spoken = who.medium === "spoken";
+    const shape =
+      purpose === "turn" || purpose === "notification"
+        ? {
+            stable: whole(13_500, 15_000),
+            household: whole(6_000, 12_000),
+            turn: whole(900, 3_200),
+            tools: spoken ? 19 : 27,
+            tool_chars: spoken ? whole(8_000, 9_000) : whole(12_500, 14_000),
+          }
+        : null;
     for (let round = 0; round < rounds; round += 1) {
       const cached = round === 0 ? Math.round(prompt * between(0.55, 0.9)) : Math.round(prompt * 0.95);
       const output = whole(40, round === rounds - 1 ? 520 : 140) * (heavy > 1 ? 3 : 1);
@@ -148,9 +162,9 @@ export function mockCalls(now: Date = new Date()): MockCall[] {
         call(
           new Date(at.getTime() + round * 4000),
           consumer,
-          who.purpose ?? "turn",
+          purpose,
           { input_tokens: prompt, cached_input_tokens: cached, output_tokens: output },
-          who,
+          { prompt: shape, ...who },
         ),
       );
       prompt += output + whole(300, 2400) * heavy; // what the tool brought back

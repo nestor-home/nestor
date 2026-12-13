@@ -11,6 +11,7 @@ import { tr } from "@/i18n/runtime";
 import { kindName } from "@/lib/brands";
 import { duration } from "@/lib/time";
 import { capital } from "@/lib/utils";
+import { SegmentedBar } from "./charts";
 import { type Dimensions, modelBrand } from "./dimensions";
 import { count, money } from "./format";
 import { costSource } from "./sources";
@@ -114,6 +115,31 @@ function Opened({ call, dimensions }: { call: UsageCall; dimensions: Dimensions 
           </RowList>
         </div>
       ) : null}
+      {call.prompt ? <Prompt prompt={call.prompt} /> : null}
     </SheetPanel>
+  );
+}
+
+/** What the agent's request carried, in characters: its instructions by layer, then the tools it was offered. The
+ * conversation's history is the rest of the tokens read. */
+function Prompt({ prompt }: { prompt: NonNullable<UsageCall["prompt"]> }) {
+  const t = useT();
+  const parts = [
+    { key: "stable", label: t("usage-call-prompt-stable"), value: prompt.stable },
+    { key: "household", label: t("usage-call-prompt-household"), value: prompt.household },
+    { key: "turn", label: t("usage-call-prompt-turn"), value: prompt.turn },
+    { key: "tools", label: t("usage-call-prompt-tools", { count: prompt.tools }), value: prompt.tool_chars },
+  ];
+  return (
+    <div className="grid gap-2">
+      <p className="caption">{t("usage-call-prompt")}</p>
+      <div className="surface p-4">
+        <SegmentedBar
+          label={t("usage-call-prompt")}
+          format={(n) => t("usage-call-chars", { count: n })}
+          parts={parts.map((part, i) => ({ ...part, colour: `var(--series-${i + 1})` }))}
+        />
+      </div>
+    </div>
   );
 }

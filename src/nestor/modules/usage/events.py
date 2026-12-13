@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 from nestor.core import Event, ModelType, PersonId, Unit
 from nestor.modules.channels import Medium
-from nestor.modules.usage.types import CallPurpose, CostBasis, Outcome
+from nestor.modules.usage.types import CallPurpose, CostBasis, Outcome, PromptShape
 
 
 class UsageRecorded(Event, event_type="usage.recorded"):
@@ -28,3 +28,4 @@ class UsageRecorded(Event, event_type="usage.recorded"):
     conversation: str | None = None
     turn: str | None = None
     origin: str | None = None
+    prompt: PromptShape | None = None  # what the request was made of, when its caller said

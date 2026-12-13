@@ -1,12 +1,16 @@
-"""What a request to the agent's model carries: the tools kept aside until it looks for them."""
+"""What a request to the agent's model carries: the tools kept aside until it looks for them, and what each request
+was made of, recorded with its call."""
 
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
-from nestor.modules.cognition.model import ModelRequest, ToolCall, ToolSpec
+from nestor.core import ModelType
+from nestor.modules.cognition.model import LanguageModel, ModelRequest, ToolCall, ToolSpec
 from nestor.modules.cognition.tools import FIND_TOOLS, Tool, ToolCompleted, ToolContext, ToolProvider
+from nestor.modules.conversation import ModelChoice
 from nestor.modules.journal import Journal
+from nestor.modules.usage import Consumer, Meter, PriceBook, UsageRecorded, metered
 from nestor.testing.cognition.model import ScriptedModel
 
 from .conftest import MakeAgent, message
@@ -84,3 +88,25 @@ async def test_a_tool_kept_aside_called_by_its_name_runs_and_stays_offered(
     (completed,) = await journal.history(ToolCompleted)
     assert completed.ok and completed.output == "done"
     assert offered(model.requests[1]) == [FIND_TOOLS, "ha_manage_backup"]
+
+
+async def test_each_call_records_what_its_request_was_made_of(make_agent: MakeAgent, journal: Journal) -> None:
+    model = ScriptedModel(ToolCall("c1", FIND_TOOLS, {"query": "backup"}), "Voilà.")
+    async with Meter(journal, PriceBook({})) as meter:
+        counted = metered(model, Consumer(key="main", kind=ModelType.LANGUAGE, provider="openrouter"), meter)
+        assert isinstance(counted, LanguageModel)
+        agent = make_agent(models=ModelChoice.single(counted), providers=[Lights(), HomeComplete()])
+        await agent.respond(message("Tu peux sauvegarder la maison ?")).collect()
+
+    before, after = (call.prompt for call in await journal.history(UsageRecorded))
+    assert before is not None and after is not None
+    stable, household = model.requests[0].messages[0].layers
+    assert (before.stable, before.household, before.turn) == (
+        len(stable),
+        len(household),
+        len(model.requests[0].messages[0].content),
+    )
+    assert (before.tools, after.tools) == (2, 3), "the tool found is offered from the next request"
+    added = len("ha_manage_backup") + len("Create, list or restore the home's backups")
+    assert after.tool_chars - before.tool_chars > added, "its name, description and schema"
+    assert after.stable == before.stable, "the same instructions throughout the turn"

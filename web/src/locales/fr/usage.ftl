@@ -87,3 +87,15 @@ usage-call-provider = Fournisseur
 usage-call-outcome = Issue
 usage-call-origin = Lancé par
 usage-call-units = Consommé
+usage-call-prompt = Ce que portait la requête
+usage-call-prompt-stable = Instructions
+usage-call-prompt-household = Foyer et souvenirs
+usage-call-prompt-turn = Ce tour
+usage-call-prompt-tools = { $count ->
+    [one] Un outil
+   *[other] { $count } outils
+}
+usage-call-chars = { $count ->
+    [one] { $count } caractère
+   *[other] { $count } caractères
+}
