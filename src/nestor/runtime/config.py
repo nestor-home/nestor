@@ -121,8 +121,9 @@ class PersonaConfig(Section):
     )
     timezone: str = "UTC"  # IANA name ("Europe/Paris"): the household's clock
 
-    def to_persona(self) -> Persona:
-        return Persona(**{**self.model_dump(), "locale": Locale(self.locale)})
+    def to_persona(self, *, version: str | None = None) -> Persona:
+        """The persona, running on `version` of Nestor when it is told."""
+        return Persona(**{**self.model_dump(), "locale": Locale(self.locale)}, version=version)
 
 
 class PersonConfig(Section):

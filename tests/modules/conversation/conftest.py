@@ -1,26 +1,28 @@
 """A household, a journal and an agent wired with doubles: the conversation without any provider."""
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
+from dataclasses import replace
 from datetime import datetime
+from typing import Any
 
 import pytest
 
 from nestor.adapters.i18n import FluentLocalizer, catalogue_dirs
 from nestor.core import PersonId, utc_now
 from nestor.core.i18n import Locale
-from nestor.modules.channels import Address, InboundMessage, Medium, Sender
+from nestor.modules.channels import Address, InboundMessage, Medium, Sender, Surface
 from nestor.modules.cognition.tools import Results, Tool, Toolbox, ToolProvider
 from nestor.modules.conversation import (
     Agent,
     AgentSettings,
     Attachments,
-    ChannelProfile,
     ContextProvider,
     LocalCommands,
     Mentions,
     ModelChoice,
     Persona,
     Speakers,
+    WhoIsHome,
 )
 from nestor.modules.household import Account, Household, Person
 from nestor.modules.identity import Heard
@@ -31,6 +33,29 @@ from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 MATHIS = Person(id=PersonId("mathis"), name="Mathis", accounts=(Account.parse("telegram:42"),))
 TELEGRAM = Address("telegram", "42")
 VOICE = Address("voice", "salon")
+
+type Surfaces = Callable[[Address, Medium], Surface]
+
+
+def on(channel: str | None = None, **fields: Any) -> Surfaces:
+    """The test channels: `voice`, a device of the room its address names, anyone at home may use; the others bare,
+    `channel` with `fields` (`sends`, `conversation_ends_after_s`…)."""
+
+    def surface(address: Address, medium: Medium) -> Surface:
+        if address.channel == "voice":
+            return Surface(
+                channel="voice",
+                name="Reachy",
+                medium=medium,
+                room=address.conversation,
+                shared=True,
+                abilities=("speak aloud", "hear the room"),
+                style="Use [laughs] sparingly.",
+            )
+        bare = Surface.bare(address, medium)
+        return replace(bare, **fields) if address.channel == channel else bare
+
+    return surface
 
 
 def message(
@@ -75,7 +100,8 @@ def make_agent(journal: Journal) -> MakeAgent:
         context: Iterable[ContextProvider] = (),
         settings: AgentSettings | None = None,
         clock: Callable[[], datetime] = utc_now,
-        channels: Mapping[str, ChannelProfile] | None = None,
+        surfaces: Surfaces | None = None,
+        presence: WhoIsHome | None = None,
         speakers: Speakers | None = None,
         household: Household | None = None,
         attachments: Attachments | None = None,
@@ -99,7 +125,8 @@ def make_agent(journal: Journal) -> MakeAgent:
                 journal, tools, [*providers, *([speakers] if speakers else ())], results=results, blobs=blobs
             ),
             localizer=FluentLocalizer(catalogue_dirs(["nestor"])),
-            channels=channels or {"voice": ChannelProfile(style="Use [laughs] sparingly.")},
+            surfaces=surfaces or on(),
+            presence=presence,
             context=context,
             settings=settings,
             commands=commands,

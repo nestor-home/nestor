@@ -56,6 +56,8 @@ from nestor.modules.journal import Journal
 SOURCE = "agent"
 TOLD = 3  # the last answers of a thread read back before its next notification is answered
 SAID_LOOKBACK = 20  # the latest turns of a session looked through for what one person said last
+ELSEWHERE = 5  # the other open conversations a turn is told of
+ONGOING_LOOKBACK = 200  # the latest turns of all sessions looked through for them
 IMAGES = 4  # the last images of a conversation a model that sees them looks at again, every turn
 DOCUMENT_BYTES = 10_000_000  # a document larger than this is read as text, never sent whole
 DOCUMENTS = 2  # the last documents of a conversation a model that reads them whole reads again, every turn
@@ -186,6 +188,17 @@ class Turn:
         return event
 
 
+@dataclass(frozen=True, slots=True)
+class Ongoing:
+    """A conversation still open in a session: where, the medium of its latest turn a person opened (written when only
+    Nestor spoke), who spoke or was told in it (`None` for whoever nobody knew), and when its last turn was."""
+
+    address: Address
+    medium: Medium
+    people: tuple[PersonId | None, ...]
+    last: datetime
+
+
 @dataclass(slots=True)
 class _Queue:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -300,6 +313,36 @@ class Conversations:
         )
         opening = (e for e in addressed(reversed(latest)) if isinstance(e, UserTurn | NotificationTurn))
         return [e.text for e in opening if e.exchange.conversation_id == conversation and e.text.strip()][-limit:]
+
+    async def ongoing(self, *, besides: Address, limit: int = ELSEWHERE) -> list[Ongoing]:
+        """The conversations still open in the other sessions, the most recent first, at most `limit`: what Nestor is
+        doing elsewhere. Open: its last turn is more recent than the longest silence of its session
+        (`over_after_s`)."""
+        now = self._clock()
+        latest = await self.journal.history(
+            UserTurn, NotificationTurn, AssistantTurn, newest_first=True, limit=ONGOING_LOOKBACK
+        )
+        found: dict[Address, tuple[str, datetime]] = {}  # each session's latest conversation, and its last turn
+        people: dict[Address, dict[PersonId | None, None]] = {}
+        mediums: dict[Address, Medium] = {}
+        for event in latest:
+            if event.exchange is None or event.address == besides:
+                continue
+            address = event.address
+            conversation, _ = found.setdefault(address, (event.exchange.conversation_id, event.at))
+            if event.exchange.conversation_id != conversation:  # an earlier conversation of the session
+                continue
+            if isinstance(event, UserTurn):
+                people.setdefault(address, {})[event.person] = None
+                mediums.setdefault(address, event.medium)
+            elif isinstance(event, NotificationTurn):
+                people.setdefault(address, {})[event.person] = None
+        still = [
+            Ongoing(address, mediums.get(address, Medium.WRITTEN), tuple(people.get(address, {})), last)
+            for address, (_, last) in found.items()
+            if now - last <= timedelta(seconds=self.over_after_s(address))
+        ]
+        return still[:limit]
 
     async def told(self, thread: str, *, limit: int = TOLD) -> list[AssistantTurn]:
         """What was answered to the last `limit` notifications of `thread`, oldest first, wherever they went: what the

@@ -8,7 +8,7 @@ import pytest
 
 from nestor.core import PersonId, ProviderError, utc_now
 from nestor.core.i18n import Message
-from nestor.modules.channels import Address, Attachment, AttachmentKind, InboundMessage, Medium, Sender
+from nestor.modules.channels import Address, Attachment, AttachmentKind, InboundMessage, Medium, Sender, surfaces
 from nestor.modules.cognition.tools import Toolbox
 from nestor.modules.conversation import (
     SILENT,
@@ -16,7 +16,6 @@ from nestor.modules.conversation import (
     Agent,
     AssistantTurn,
     Attachments,
-    ChannelProfile,
     ModelChoice,
     Notification,
     NotificationTurn,
@@ -79,9 +78,10 @@ def courier(
     silenced: Callable[[str], bool] = lambda _room: False,
 ) -> tuple[Courier, Journal, Satellite, InMemoryChannel]:
     journal = journal or Journal(MemoryEventLog())
+    voice, telegram = Satellite("voice"), Messaging("telegram")
     agent = Agent(
         attachments=Attachments(blobs or MemoryBlobStore(), speech=speech),
-        channels={"telegram": ChannelProfile(sends=Messaging.sends)},
+        surfaces=surfaces([voice, telegram]),
         models=ModelChoice.single(model or ScriptedModel(*["Ton colis est arrivé."] * 4)),
         persona=Persona(name="Richie", character="Tu es Richie."),
         journal=journal,
@@ -89,7 +89,6 @@ def courier(
         localizer=EchoLocalizer(),
         toolbox=Toolbox(journal),
     )
-    voice, telegram = Satellite("voice"), Messaging("telegram")
     return (
         Courier(
             journal,

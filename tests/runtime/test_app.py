@@ -14,8 +14,9 @@ from typing import Any
 
 import pytest
 
+from nestor import __version__
 from nestor.core import Component, ContractError, Money, Unit
-from nestor.modules.channels import Address, Medium, TranscriptionModel
+from nestor.modules.channels import Address, TranscriptionModel
 from nestor.modules.cognition import FallingBack, Outcome
 from nestor.modules.cognition.delegation import TaskCreated, TurnDelivered
 from nestor.modules.cognition.model import ModelRequest, ToolCall
@@ -439,11 +440,16 @@ async def test_initiative_settings_reach_the_courier(tmp_path: Path) -> None:
     assert quiet is not None and (quiet.start, quiet.end) == (time(22, 30), time(7, 30))
 
 
-async def test_each_channel_brings_its_conversation_window_to_the_agent(tmp_path: Path) -> None:
-    nestor = Nestor(config(tmp_path, []), Fakes().registry())
-    profile = nestor.agent.channel(Address("memory", "x"))
-    assert profile.ends_conversation_after_s(Medium.WRITTEN) == 4 * 3600, "writing's default"
-    assert profile.ends_conversation_after_s(Medium.SPOKEN) == 300, "speech's default"
+async def test_each_channel_brings_its_surface_to_the_agent_and_it_knows_its_version(tmp_path: Path) -> None:
+    fakes = Fakes()
+    async with Nestor(config(tmp_path, ["Bonjour."]), fakes.registry()) as nestor:
+        serving = asyncio.create_task(nestor.serve())
+        await fakes.channels[0].ask("Salut")
+        serving.cancel()
+        assert nestor.agent.conversations.over_after_s(Address("memory", "x")) == 4 * 3600, "writing's default"
+    prompt = fakes.models[0].requests[0].messages[0].text
+    assert "Where you are: writing through memory." in prompt
+    assert f"You run on Nestor {__version__}." in prompt
 
 
 async def test_the_command_line_serves_until_stopped(tmp_path: Path) -> None:

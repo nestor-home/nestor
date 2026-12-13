@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
+from nestor.core import PersonId
 from nestor.modules.channels import Address, Medium
 from nestor.modules.conversation.types import LocalAnswer, Mentioned, Passed
 from nestor.modules.household import Person
@@ -49,6 +50,16 @@ class ContextProvider(ABC):
         """A turn will look things up with `said` (`TurnContext.said`) before anyone knows who speaks: start what
         takes long, so that `context` finds it ready. Nothing by default."""
         return
+
+
+class WhoIsHome(ABC):
+    """Who of the household is home now, for the turn's situation: told on every turn the home system answers, to
+    whoever speaks. Contract: cheap and never raises; `None` when nothing is known now."""
+
+    @abstractmethod
+    def told(self, to: PersonId | None) -> str | None:
+        """Where each person is, as `to` may be told: their own place and that of whoever shares it, by each person's
+        rule. `None`: someone the turn does not know for sure, who learns only who is home or away."""
 
 
 class LocalCommands(ABC):

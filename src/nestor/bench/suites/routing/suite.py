@@ -54,7 +54,6 @@ from nestor.modules.conversation import (
     Agent,
     AgentSettings,
     Attachments,
-    ContextProvider,
     FallbackSpoken,
     ModelChoice,
 )
@@ -335,11 +334,9 @@ def _agent(trial: Trial[RoutingKnobs]) -> tuple[Agent, TaskManager]:
     about = [AboutNestor(trial.made_of)] if trial.made_of is not None else []  # never reads the docs: no tool runs
     providers: Sequence[ToolProvider] = (delegation, messages, alerts, *about, *offered_tools(trial.tools))
     tools: list[Tool] = [replace(tool, run=_dry) for provider in providers for tool in provider.tools()]
-    home: list[ContextProvider] = []
+    home = HomeContext(bench_home(), household) if trial.knobs.home == "map" else None
     if trial.knobs.home != "none":
         tools += [Tool(spec=ToolSpec(n, d, _TARGET), run=_dry, risk=r) for n, d, r in HOME_TOOLS]
-    if trial.knobs.home == "map":
-        home.append(HomeContext(bench_home(), household))
     agent = Agent(
         models=ModelChoice.single(trial.model("written")),
         persona=config.persona.to_persona(),
@@ -347,7 +344,8 @@ def _agent(trial: Trial[RoutingKnobs]) -> tuple[Agent, TaskManager]:
         journal=journal,
         household=household,
         toolbox=Toolbox(journal, tools=tools),
-        context=[*home, delegation, messages, alerts, *about],
+        presence=home,
+        context=[*([home] if home else []), delegation, messages, alerts, *about],
         attachments=Attachments(MemoryBlobStore()),
         settings=AgentSettings(max_tool_rounds=1),
     )

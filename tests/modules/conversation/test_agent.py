@@ -4,11 +4,12 @@ import asyncio
 import json
 from collections.abc import AsyncGenerator, Mapping
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from nestor.core import ContractError, Event, PersonId, ProviderError
-from nestor.modules.channels import Address, InboundMessage, Medium, Sender
+from nestor.core import ContractError, Event, PersonId, ProviderError, utc_now
+from nestor.modules.channels import Address, InboundMessage, Medium, Sender, Surface
 from nestor.modules.cognition.model import (
     Finished,
     FinishReason,
@@ -42,14 +43,17 @@ from nestor.modules.conversation import (
     NotificationTurn,
     Passed,
     PassedByHome,
+    Persona,
     Sections,
     Silence,
+    Situation,
     Source,
     TurnContext,
     UserTurn,
+    WhoIsHome,
 )
 from nestor.modules.conversation.persona import MUST_TELL
-from nestor.modules.identity import Heard
+from nestor.modules.identity import Heard, Speaker
 from nestor.modules.journal import Journal
 from nestor.testing.cognition.model import ScriptedModel
 
@@ -554,7 +558,7 @@ async def test_a_notification_may_stay_silent_with_a_reason_unless_it_must_be_to
     assert MUST_TELL not in may and MUST_TELL in must, "only the turn that must be answered is told so"
 
 
-async def test_instructions_carry_persona_channel_person_and_context(make_agent: MakeAgent) -> None:
+async def test_instructions_carry_persona_situation_person_and_context(make_agent: MakeAgent) -> None:
     class Tasks(ContextProvider):
         async def context(self, turn: TurnContext) -> Sections:
             return {Layer.TURN: "Running tasks: none."} if turn.person else {}
@@ -563,23 +567,93 @@ async def test_instructions_carry_persona_channel_person_and_context(make_agent:
         async def context(self, turn: TurnContext) -> Sections:
             return {}
 
-    model = ScriptedModel("Oui.", "Oui.")
+    model = ScriptedModel("Oui.", "Oui.", "Oui.")
     agent = make_agent(model=model, context=[Tasks(), Silent()])
     mathis = Heard(space="s", voiceprint=(1.0,), duration_s=2.0, person=MATHIS.id, score=0.9, margin=0.9)
     await agent.respond(message("Salut", VOICE, heard=mathis)).collect()
     await agent.respond(message("Salut", Address("web", "x"), "inconnu")).collect()
+    await agent.respond(message("Salut", Address("voice", "cuisine"))).collect()
 
-    spoken, written = (r.messages[0].text for r in model.requests)
-    assert "Tu es Richie" in spoken and "Mathis, recognised by their voice" in spoken and "spoken aloud" in spoken
-    assert "[laughs]" in spoken and "Running tasks: none." in spoken and "Europe/Paris" in spoken
-    assert "do not know who" in written and "chat" in written and "Running tasks" not in written
+    spoken, written, unknown = (r.messages[0].text for r in model.requests)
+    assert "Tu es Richie" in spoken and "spoken aloud" in spoken and "[laughs]" in spoken
+    assert "Running tasks: none." in spoken and "Europe/Paris" in spoken and "chat" in written
+    assert "Running tasks" not in written
     for prompt in (spoken, written):
         assert "Your name is Richie" in prompt, "its name is the persona's, whatever its character says"
         assert "the language the person speaks or writes to you, French unless" in prompt
     assert (
-        "answering aloud, through the satellite of the room salon" in spoken
-        and "in writing, on the channel web" in written
+        "Where you are: speaking aloud through Reachy in the room salon. Anyone at home may use it: it tells the "
+        "place, never who speaks. It can speak aloud, hear the room." in spoken
     )
+    assert "Where you are: writing through web." in written and "Anyone at home may use it" not in written
+    assert "Who is speaking: Mathis, recognised by their voice." in spoken
+    assert "Who is speaking: you do not know who." in written
+    assert "Who is speaking: someone at home; you do not know who." in unknown and "room cuisine" in unknown
+
+
+async def test_who_is_home_is_told_on_every_turn_as_far_as_the_speaker_is_known_for_sure(make_agent: MakeAgent) -> None:
+    class Home(WhoIsHome):
+        def __init__(self) -> None:
+            self.asked: list[PersonId | None] = []
+
+        def told(self, to: PersonId | None) -> str | None:
+            self.asked.append(to)
+            return f"Who is home now: told to {to or 'someone'}."
+
+    home, model = Home(), ScriptedModel("Oui.", "Oui.", "Oui.")
+    agent = make_agent(model=model, presence=home)
+    mathis = Heard(space="s", voiceprint=(1.0,), duration_s=2.0, person=MATHIS.id, score=0.9, margin=0.9)
+    await agent.respond(message("Qui est là ?", VOICE)).collect()
+    await agent.respond(message("Et maintenant ?", VOICE, heard=mathis)).collect()
+    await agent.respond(message("Qui est là ?")).collect()
+
+    assert home.asked == [None, MATHIS.id, MATHIS.id], "a device of the home is permission enough to know who is home"
+    unknown, recognised, written = (r.messages[0].content for r in model.requests)
+    assert "Who is home now: told to someone." in unknown and "told to mathis" in recognised and "mathis" in written
+
+
+async def test_the_turn_tells_the_other_conversations_still_open_and_not_those_over(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    now = [utc_now()]  # the journal dates its events itself
+    model = ScriptedModel(*["Oui."] * 4)
+    agent = make_agent(model=model, clock=lambda: now[0])
+    await agent.respond(message("Ajoute du pain à la liste")).collect()
+    now[0] += timedelta(minutes=3, seconds=30)
+    await agent.respond(message("Salut", VOICE)).collect()
+    now[0] += timedelta(hours=5)  # the written one is over, the spoken one too
+    await agent.respond(message("Encore moi", VOICE)).collect()
+
+    first, while_open, later = (r.messages[0].content for r in model.requests[:3])
+    assert "other conversations" not in first
+    assert "Your other conversations still open" in while_open
+    assert "- telegram: with Mathis, 3 min ago" in while_open, "its surface, with whom, how long ago"
+    assert "other conversations" not in later
+
+
+async def test_what_nestor_tells_by_itself_on_a_shared_device_is_for_whoever_is_there(make_agent: MakeAgent) -> None:
+    class Private(ContextProvider):
+        async def context(self, turn: TurnContext) -> Sections:
+            return {Layer.TURN: f"Mails of {turn.person.name}: 3 unread."} if turn.person else {}
+
+    model = ScriptedModel("Le colis est arrivé.", "Le colis est arrivé.")
+    agent = make_agent(model=model, context=[Private()])
+    parcel = Notification("The parcel arrived.", About(Source.ALERT, "a1"))
+
+    await agent.compose(VOICE, MATHIS, parcel, Medium.SPOKEN)
+    await agent.compose(TELEGRAM, MATHIS, parcel, Medium.WRITTEN)
+
+    aloud, written = (r.messages[0].content for r in model.requests)
+    assert "Who is speaking: nobody; you speak by yourself, for Mathis; anyone there hears it." in aloud
+    assert "Mails of Mathis" not in aloud, "the room hears it: nothing of theirs comes with it"
+    assert "Who is speaking: nobody; you speak by yourself, for Mathis." in written and "Mails of Mathis" in written
+
+
+async def test_the_assistant_knows_the_version_of_nestor_it_runs_on() -> None:
+    persona = Persona(name="Richie", character="", version="1.2.3")
+    situation = Situation(surface=Surface.bare(TELEGRAM, Medium.WRITTEN), speaker=Speaker.account(MATHIS.id))
+    instructions = persona.instructions(situation=situation, now=datetime(2026, 12, 13, tzinfo=UTC))
+    assert "You run on Nestor 1.2.3." in instructions.stable
 
 
 async def test_modules_look_things_up_with_the_last_words_of_the_conversation(make_agent: MakeAgent) -> None:
@@ -870,8 +944,8 @@ async def test_the_instructions_run_from_what_never_changes_to_what_this_turn_br
     assert (stable, household) == (again, same), "who speaks and when only change the last part"
     assert "Tu es Richie" in stable and "Use the book tools." in stable and "Books lent" not in stable
     assert household == "The household: Mathis.\n\nBooks lent: Tintin."
-    assert "Now:" in first and "talking with Mathis" in first and "Tasks for Mathis: none." in first
-    assert "do not know who" in second and "Tasks for nobody: none." in second
+    assert "Now:" in first and "Who is speaking: Mathis." in first and "Tasks for Mathis: none." in first
+    assert "you do not know who" in second and "Tasks for nobody: none." in second
 
 
 async def test_a_cut_is_shared_by_length_whatever_the_synthesis_made_of_the_words(

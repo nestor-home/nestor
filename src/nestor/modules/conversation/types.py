@@ -1,9 +1,12 @@
 """Values of the dialogue, shared by every channel."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
-from nestor.modules.channels import Attachment, AttachmentKind
+from nestor.modules.channels import Attachment, AttachmentKind, Surface
+from nestor.modules.household import Person
+from nestor.modules.identity import Speaker
 from nestor.modules.journal import BlobRef, FileRef
 
 # of what a notification brings into a conversation: a task's long result keeps its beginning and end
@@ -170,3 +173,31 @@ class Mentioned:
     aliases: tuple[str, ...] = ()
     detail: str = ""
     brand: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Elsewhere:
+    """Another conversation of Nestor's still open: on which surface, with whom (by name; `someone` for whoever nobody
+    knows), and when its last turn was."""
+
+    surface: Surface
+    people: tuple[str, ...]
+    last: datetime
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Situation:
+    """Where Nestor speaks in a turn and who is there: every line of the turn's instructions about it comes from here.
+
+    `surface` is where it speaks; `speaker` who speaks to it and how anyone knows, `person` who that is when known.
+    `unprompted`: Nestor speaks by itself (a notification), for `told` when it is for someone; on a shared surface its
+    speaker is then nobody, since anyone there hears it. `home` says who of the household is home, as this speaker may
+    be told; `elsewhere`, its other open conversations."""
+
+    surface: Surface
+    speaker: Speaker
+    person: Person | None = None
+    unprompted: bool = False
+    told: Person | None = None
+    home: str | None = None
+    elsewhere: tuple[Elsewhere, ...] = ()

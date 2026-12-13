@@ -1,14 +1,14 @@
 """The central agent: one assistant behind every channel.
 
-For each message it builds the instructions (persona, channel, person, context from other
-modules), replays the recent history from the journal, streams the model's answer and runs the
-tools it calls, round after round. Everything observable goes to the journal.
+For each message it builds the instructions (persona, the turn's situation: where it speaks, who speaks, who is home
+and its other conversations, then context from other modules), replays the recent history from the journal, streams
+the model's answer and runs the tools it calls, round after round. Everything observable goes to the journal.
 """
 
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -25,6 +25,7 @@ from nestor.modules.channels import (
     MessageEnd,
     Reply,
     Sender,
+    Surface,
 )
 from nestor.modules.cognition.model import (
     Document,
@@ -53,11 +54,12 @@ from nestor.modules.conversation.persona import (
     Instructions,
     Persona,
 )
-from nestor.modules.conversation.ports import ContextProvider, Layer, LocalCommands, TurnContext
+from nestor.modules.conversation.ports import ContextProvider, Layer, LocalCommands, TurnContext, WhoIsHome
 from nestor.modules.conversation.speakers import Speakers
 from nestor.modules.conversation.types import (
     SILENT,
     Attached,
+    Elsewhere,
     FallbackReason,
     Handled,
     Mentioned,
@@ -65,6 +67,7 @@ from nestor.modules.conversation.types import (
     Outgoing,
     Passed,
     ReplyPhase,
+    Situation,
 )
 from nestor.modules.household import Household, Person
 from nestor.modules.identity import Heard, Speaker
@@ -89,18 +92,6 @@ class Silence:
     """The answer to a notification with nothing to tell (`SILENT`): nothing to send, and why."""
 
     reason: str = ""
-
-
-@dataclass(frozen=True, slots=True)
-class ChannelProfile:
-    """What the agent needs to know about a channel to write for it, and to tell its conversations apart."""
-
-    style: str = ""
-    conversation_ends_after_s: float | None = None  # None: the default of each turn's medium
-    sends: frozenset[AttachmentKind] = frozenset()  # the attachments it can deliver (`Channel.sends`)
-
-    def ends_conversation_after_s(self, medium: Medium) -> float:
-        return self.conversation_ends_after_s or medium.conversation_ends_after_s
 
 
 TOLD_CHARS = 1_500  # of each answer of a thread read back
@@ -173,7 +164,8 @@ class Agent(Assistant):
         journal: Journal,
         household: Household,
         toolbox: Toolbox,
-        channels: Mapping[str, ChannelProfile] | None = None,
+        surfaces: Callable[[Address, Medium], Surface] = Surface.bare,
+        presence: WhoIsHome | None = None,
         localizer: Localizer,
         context: Iterable[ContextProvider] = (),
         speakers: Speakers | None = None,
@@ -183,20 +175,19 @@ class Agent(Assistant):
         commands: LocalCommands | None = None,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
-        """`speakers` tells who speaks on shared devices (with recognised voices when it has them); its tools and
-        guidance belong in `toolbox` and `context`. `mentions` finds what a message names with `@`. `attachments` keeps
-        the files sent with messages and records answers to voice messages. `commands`, the home system's own assistant,
-        handles first the requests it serves."""
+        """`surfaces` tells where the assistant speaks at an address, through a medium (`Channel.surface`); `presence`
+        who of the household is home. `speakers` tells who speaks on shared devices (with recognised voices when it has
+        them); its tools and guidance belong in `toolbox` and `context`. `mentions` finds what a message names with
+        `@`. `attachments` keeps the files sent with messages and records answers to voice messages. `commands`, the
+        home system's own assistant, handles first the requests it serves."""
         self.models, self.persona, self.journal, self.clock = models, persona, journal, clock
+        self.surfaces, self.presence = surfaces, presence
         self.conversations = Conversations(
-            journal,
-            ends_after_s=lambda address, medium: self.channel(address).ends_conversation_after_s(medium),
-            clock=clock,
+            journal, ends_after_s=lambda address, medium: surfaces(address, medium).ends_after_s, clock=clock
         )
         self.localizer = localizer
         self.household, self.toolbox = household, toolbox
         self.speakers = speakers or Speakers(journal, household)
-        self._channels = dict(channels or {})
         self.mentions = mentions or Mentions()
         # who speaks and what they name: the agent's own concerns, on every turn
         self._context = (self.speakers, self.mentions, *context)
@@ -286,31 +277,49 @@ class Agent(Assistant):
         turn.end()
         return turn.exchange
 
-    def channel(self, address: Address) -> ChannelProfile:
-        return self._channels.get(address.channel, ChannelProfile())
-
-    async def instructions(
+    async def situation(
         self,
         address: Address,
+        surface: Surface,
         speaker: Speaker,
-        medium: Medium,
-        said: str | None,
         *,
-        shared: bool = False,
-        mentions: tuple[Mentioned, ...] = (),
-    ) -> Instructions:
-        """`shared`: the turn comes from a device anyone at home may use (`address.conversation` is its room);
-        `mentions`: what the person's message names."""
+        unprompted: bool = False,
+        told: Person | None = None,
+    ) -> Situation:
+        """Where the assistant speaks this turn and who is there: on `surface`, to `speaker`, or by itself
+        (`unprompted`) for `told`; who is home, as this speaker may be told (`presence`); its other open
+        conversations."""
         person = self.household.person(speaker.person) if speaker.person else None
-        turn = TurnContext(person=person, speaker=speaker, address=address, said=said, mentions=mentions)
+        home = self.presence.told(speaker.person if speaker.private else None) if self.presence else None
+        elsewhere = tuple(
+            Elsewhere(
+                surface=self.surfaces(o.address, o.medium),
+                people=tuple(self.household.name_of(p, "someone") for p in o.people),
+                last=o.last,
+            )
+            for o in await self.conversations.ongoing(besides=address)
+        )
+        return Situation(
+            surface=surface,
+            speaker=speaker,
+            person=person,
+            unprompted=unprompted,
+            told=told,
+            home=home,
+            elsewhere=elsewhere,
+        )
+
+    async def instructions(
+        self, situation: Situation, address: Address, said: str | None, *, mentions: tuple[Mentioned, ...] = ()
+    ) -> Instructions:
+        """The instructions of a turn at `address`, in `situation`; `said`: what it looks things up with; `mentions`:
+        what the person's message names."""
+        turn = TurnContext(
+            person=situation.person, speaker=situation.speaker, address=address, said=said, mentions=mentions
+        )
         sections = await asyncio.gather(*(p.context(turn) for p in self._context))
         return self.persona.instructions(
-            medium=medium,
-            style=self.channel(address).style,
-            channel=address.channel,
-            person=person,
-            speaker=speaker,
-            room=address.conversation if shared else None,
+            situation=situation,
             now=self.clock(),
             guidance=tuple(g for p in self._context if (g := p.guidance())),
             people=self.household.people,
@@ -347,7 +356,9 @@ class AgentReply(Reply):
         a message goes on with, the person not having been done when it was answered (`continued`), and `before`, the
         words they said in it so far."""
         self._agent, self._address, self._person, self._medium = agent, address, person, medium
-        self._speaker = Speaker.account(person.id) if person else Speaker.unknown()
+        self._surface = agent.surfaces(address, medium)
+        # what Nestor tells by itself on a device anyone at home may use is told to whoever is there
+        self._speaker = Speaker.account(person.id) if person and not self._surface.shared else Speaker.unknown()
         self._opening = opening
         self._final = ""  # what the model wrote in its last round, once it asked for no more tools
         self._mentions: tuple[Mentioned, ...] = ()  # what the person's message names, once it is read
@@ -460,7 +471,7 @@ class AgentReply(Reply):
         answered, or what they said last in `conversation` for what Nestor brings by itself meanwhile, a task's result
         or a question), on a channel that sends them, with a voice to record it."""
         agent = self._agent
-        if AttachmentKind.VOICE not in agent.channel(self._address).sends or not agent.attachments.speaks:
+        if AttachmentKind.VOICE not in self._surface.sends or not agent.attachments.speaks:
             return False
         opening = self._opening
         if isinstance(opening, InboundMessage):
@@ -491,7 +502,7 @@ class AgentReply(Reply):
         told = opening if isinstance(opening, Notification) else None
         attribute(
             purpose=CallPurpose.NOTIFICATION if told else CallPurpose.TURN,
-            person=self._speaker.person,
+            person=self._person.id if self._person else None,
             channel=self._address.channel,
             medium=self._medium,
             session=self._address.session,
@@ -551,15 +562,22 @@ class AgentReply(Reply):
         agent = self._agent
         model = agent.models.of(self._medium)
         opening = self._opening
-        shared = isinstance(opening, InboundMessage) and opening.sender is None
+        unprompted = isinstance(opening, Notification)
 
         async def instructed() -> Instructions:
-            said = await agent.said(self._address, conversation)
+            said, situation = await asyncio.gather(
+                agent.said(self._address, conversation),
+                agent.situation(
+                    self._address,
+                    self._surface,
+                    self._speaker,
+                    unprompted=unprompted,
+                    told=self._person if unprompted else None,
+                ),
+            )
             if isinstance(opening, Notification):  # not in the journal yet
                 said = " ".join(p for p in (said, opening.text) if p)
-            return await agent.instructions(
-                self._address, self._speaker, self._medium, said, shared=shared, mentions=self._mentions
-            )
+            return await agent.instructions(situation, self._address, said, mentions=self._mentions)
 
         history, instructions = await asyncio.gather(
             agent.conversations.history(
@@ -742,8 +760,7 @@ class AgentReply(Reply):
         """What goes with a message: its recording, when the answer goes back in voice, and on the last one the files
         the tools made that the channel can send."""
         made, self._made = (self._made, []) if last else ([], self._made)
-        sends = self._agent.channel(self._address).sends
-        return await self._agent.attachments.outgoing(text, made, sends, voiced=self._voiced)
+        return await self._agent.attachments.outgoing(text, made, self._surface.sends, voiced=self._voiced)
 
     def _end_turn(self) -> None:
         """The reply is over, written or cut: the conversation's silence starts now."""
