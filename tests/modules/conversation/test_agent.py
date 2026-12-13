@@ -378,6 +378,18 @@ async def test_an_unavailable_model_says_no_word_the_surface_shows_it_failed_and
     assert await journal.history(AssistantTurn) == []
 
 
+async def test_what_is_heard_aside_shows_no_failure_when_no_model_answers(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """It may not have been said to the assistant: no error tone at people talking to each other."""
+    agent = make_agent(model=ScriptedModel(fail=ProviderError("openrouter", "503", transient=True)))
+
+    said, signals = await read(agent.respond(message("Tu as vu le match ?", VOICE, aside=True)))
+
+    assert (said, signals) == ("", [])
+    assert len(await journal.history(AnswerFailed)) == 1, "the journal keeps it all the same"
+
+
 async def test_a_model_failing_midway_keeps_what_was_said_and_shows_the_failure(
     make_agent: MakeAgent, journal: Journal
 ) -> None:

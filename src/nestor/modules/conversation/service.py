@@ -720,9 +720,11 @@ class AgentReply(Reply):
 
     async def _failed(self, error: ProviderError) -> None:
         """No model could answer (nor any of its fallbacks): what was written so far stays as said, the surface shows
-        the failure, and the journal keeps why."""
+        the failure (not for what was heard aside: it may not have been said to the assistant), and the journal keeps
+        why."""
         await self._end_message()
-        self._signal(Signal.FAILED)
+        if self._heard:
+            self._signal(Signal.FAILED)
         if self._turn is not None:
             await self._turn.failed(str(error))
 
