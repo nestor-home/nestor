@@ -632,6 +632,19 @@ async def test_the_turn_tells_the_other_conversations_still_open_and_not_those_o
     assert "other conversations" not in later
 
 
+async def test_a_spoken_exchange_is_no_longer_open_elsewhere_once_its_voice_s_silence_passed(
+    make_agent: MakeAgent,
+) -> None:
+    now = [utc_now()]
+    model = ScriptedModel("Oui.", "Oui.")
+    agent = make_agent(model=model, clock=lambda: now[0])
+    await agent.respond(message("Salut", VOICE)).collect()
+    now[0] += timedelta(minutes=10)  # past a spoken conversation's silence, within a written one's
+    await agent.respond(message("Ajoute du pain à la liste")).collect()
+
+    assert "other conversations" not in model.requests[1].messages[0].content
+
+
 async def test_what_nestor_tells_by_itself_on_a_shared_device_is_for_whoever_is_there(make_agent: MakeAgent) -> None:
     class Private(ContextProvider):
         async def context(self, turn: TurnContext) -> Sections:

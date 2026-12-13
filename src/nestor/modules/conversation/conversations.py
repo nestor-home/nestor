@@ -326,8 +326,8 @@ class Conversations:
 
     async def ongoing(self, *, besides: Address, limit: int = ELSEWHERE) -> list[Ongoing]:
         """The conversations still open in the other sessions, the most recent first, at most `limit`: what Nestor is
-        doing elsewhere. Open: its last turn is more recent than the longest silence of its session
-        (`over_after_s`)."""
+        doing elsewhere. Open: its last turn is more recent than the silence that ends a conversation there, through
+        the medium people last spoke in it (written when only Nestor did)."""
         now = self._clock()
         latest = await self.journal.history(
             UserTurn, NotificationTurn, AssistantTurn, newest_first=True, limit=ONGOING_LOOKBACK
@@ -343,11 +343,11 @@ class Conversations:
                 seen.people[event.person] = None
             if isinstance(event, UserTurn) and seen.medium is None:
                 seen.medium = event.medium
-        still = [
-            Ongoing(address, seen.medium or Medium.WRITTEN, tuple(seen.people), seen.last)
-            for address, seen in found.items()
-            if now - seen.last <= timedelta(seconds=self.over_after_s(address))
-        ]
+        still = []
+        for address, seen in found.items():
+            medium = seen.medium or Medium.WRITTEN
+            if now - seen.last <= timedelta(seconds=self._ends_after_s(address, medium)):
+                still.append(Ongoing(address, medium, tuple(seen.people), seen.last))
         return still[:limit]
 
     async def told(self, thread: str, *, limit: int = TOLD) -> list[AssistantTurn]:
