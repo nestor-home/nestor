@@ -1,13 +1,12 @@
 """The agent's persona and the instructions built from it for each turn."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from nestor.core.i18n import Locale, Message
+from nestor.core.i18n import Locale
 from nestor.modules.channels import Medium, Surface
-from nestor.modules.conversation.types import SILENT, Elsewhere, FallbackReason, Handled, Situation
+from nestor.modules.conversation.types import SILENT, Elsewhere, Situation
 from nestor.modules.household import Person
 from nestor.modules.identity import Identified
 
@@ -47,19 +46,6 @@ know is not news."""
 VOICE_ANSWER = """Your answer goes back as a voice message: write it to be heard, briefly, without Markdown, lists, \
 URLs or emoji."""
 
-FALLBACKS: Mapping[FallbackReason, Message] = {
-    FallbackReason.MODEL_UNAVAILABLE: Message.of("fallback-model-unavailable"),
-    FallbackReason.MODEL_SLOW: Message.of("fallback-model-slow"),
-    FallbackReason.RECOGNITION_UNAVAILABLE: Message.of("fallback-recognition-unavailable"),
-    FallbackReason.SYNTHESIS_UNAVAILABLE: Message.of("fallback-synthesis-unavailable"),
-}
-
-# what is said of a request the home system's own assistant took and said nothing of (it answers with words)
-HOME_SAID: Mapping[Handled, Message] = {
-    Handled.ACTED: Message.of("home-done"),
-    Handled.FAILED: Message.of("home-failed"),
-}
-
 
 @dataclass(frozen=True, slots=True)
 class Instructions:
@@ -79,7 +65,7 @@ class Persona:
 
     name: str
     character: str
-    locale: Locale = ENGLISH  # BCP 47: the fixed phrases the assistant says (fallbacks…)
+    locale: Locale = ENGLISH  # BCP 47: the household's language, as the home system's own assistant is asked in
     language: str = "English"  # the household's, as the instructions name it: answered in by default
     timezone: str = "UTC"
     version: str | None = None
@@ -120,8 +106,10 @@ class Persona:
             ),
         )
 
-    def fallback(self, reason: FallbackReason) -> Message:
-        return FALLBACKS[reason]
+    @property
+    def primary_language(self) -> str:
+        """The household's language without its region (`fr` for `fr-FR`)."""
+        return self.locale.split("-")[0].lower()
 
 
 def _where(surface: Surface) -> str:

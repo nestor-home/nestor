@@ -26,6 +26,7 @@ from nestor.adapters.channels.satellites.gateway import Close, Connection
 from nestor.adapters.channels.satellites.wake import SOURCE, Wakefulness
 from nestor.core import Capabilities, ContractError, ProviderError, new_id
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION, Behavior, Body, Expression
+from nestor.modules.channels import Signal
 from nestor.modules.cognition.tools import ToolFailed
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
@@ -35,6 +36,7 @@ from nestor.modules.satellites import (
     IceServers,
     LinkEnd,
     Manifest,
+    Meaning,
     Online,
     PersonDetected,
     Satellite,
@@ -48,6 +50,8 @@ from nestor.modules.satellites import (
 )
 
 logger = logging.getLogger(__name__)
+
+MEANINGS = {Signal.HEARD: Meaning.HEARD, Signal.DONE: Meaning.DONE, Signal.FAILED: Meaning.FAILED}
 
 CLOSED = {Close.REPLACED: LinkEnd.REPLACED, Close.STOPPING: LinkEnd.STOPPED}  # why the core closed a link
 LEFT = frozenset({1000, 1001})  # close codes of a device that closed its link itself
@@ -114,10 +118,9 @@ class SatelliteLink(Online):
         """Ask the device to make itself noticed (it declared and was allowed `device.identify`)."""
         self.send(wire.IdentifyIntent())
 
-    def acknowledge(self) -> None:
-        """Show that a quick action asked aloud was done, without a word (it declared and was allowed
-        `device.acknowledge`)."""
-        self.send(wire.AcknowledgeIntent())
+    def signal(self, signal: Signal) -> None:
+        """Show a signal of the turn without a word (it declared and was allowed `device.acknowledge`)."""
+        self.send(wire.AcknowledgeIntent(meaning=MEANINGS[signal]))
 
     def update(self, version: str) -> None:
         """Ask the device to install `version` of its software (it was allowed `device.update`)."""

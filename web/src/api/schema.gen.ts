@@ -2414,7 +2414,7 @@ export interface components {
          * ChatRole
          * @enum {string}
          */
-        ChatRole: "person" | "assistant" | "note" | "fallback" | "tool";
+        ChatRole: "person" | "assistant" | "note" | "failed" | "tool";
         /**
          * ChatStreamOut
          * @description One line of an answer's stream: `text` words of the message being written, `end` that message complete
@@ -15679,7 +15679,7 @@ export const attachmentKindValues: ReadonlyArray<FlattenedDeepRequired<component
 export const authKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AuthKind"]> = ["oauth2", "secret", "none", "discovered"];
 export const callPurposeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CallPurpose"]> = ["turn", "notification", "title", "alert", "consolidation", "indexing", "enrollment", "task", "search", "unattributed"];
 export const changeKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChangeKind"]> = ["breaking", "feature", "fix", "other"];
-export const chatRoleValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatRole"]> = ["person", "assistant", "note", "fallback", "tool"];
+export const chatRoleValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatRole"]> = ["person", "assistant", "note", "failed", "tool"];
 export const chatStreamOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatStreamOut"]["type"]> = ["text", "end", "failed", "done"];
 export const costBasisValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CostBasis"]> = ["reported", "priced", "free", "nothing", "unknown"];
 export const dayValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Day"]> = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];

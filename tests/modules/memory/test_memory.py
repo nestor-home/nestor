@@ -17,7 +17,6 @@ from nestor.modules.memory.assistant import MemoryTools
 from nestor.modules.memory.episodes import Episodes
 from nestor.modules.memory.recall import RecallSettings
 from nestor.testing.cognition import ScriptedModel
-from nestor.testing.i18n import EchoLocalizer
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 from nestor.testing.memory import InMemoryEpisodeStore, InMemoryMemoryStore, MemoryStoreContract
 
@@ -111,7 +110,6 @@ def agent(journal: Journal, tools: MemoryTools, model: ScriptedModel) -> Agent:
         persona=Persona(name="Richie", character="Tu es Richie."),
         journal=journal,
         household=HOUSEHOLD,
-        localizer=EchoLocalizer(),
         toolbox=Toolbox(journal, providers=[tools]),
         context=[tools],
     )

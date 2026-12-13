@@ -9,7 +9,6 @@ Time budgets are product requirements.
 import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import cast
 
 import numpy as np
@@ -18,7 +17,6 @@ import pytest
 from nestor.adapters.channels.satellites.link import SatelliteLink
 from nestor.adapters.channels.satellites.voice.audio import SatelliteVoice
 from nestor.adapters.channels.satellites.voice.closing import ConversationClosing
-from nestor.adapters.channels.satellites.voice.resilience import load_clips
 from nestor.adapters.channels.satellites.voice.session import SessionSettings
 from nestor.core import ContractError, PersonId, ProviderError
 from nestor.modules.behavior import Behavior
@@ -26,6 +24,7 @@ from nestor.modules.channels import Address
 from nestor.modules.cognition.tools import ToolContext
 from nestor.modules.identity import Heard
 from nestor.modules.satellites import (
+    ACKNOWLEDGE,
     AUDIO_CAPTURE,
     AUDIO_PLAYBACK,
     DIRECT,
@@ -40,7 +39,7 @@ from nestor.modules.satellites import (
     wire,
 )
 
-from .audio import needs_recordings, needs_say, recording, say, tone_wav
+from .audio import needs_recordings, needs_say, recording, say
 from .doubles import FakeAssistant, FakeLink, FakeSpeech, ScriptedSTT, ToneTTS
 from .replay import ReplayTransport, Utterance
 
@@ -50,7 +49,6 @@ LONG_REPLY = (
     "Bonne question. Alors, les ours bruns et les grizzlys sont en fait la même espèce, mais le grizzly vit "
     "à l'intérieur des terres en Amérique du Nord, et sa fourrure a des pointes argentées."
 )
-STT_PHRASE = "Je ne t'entends plus très bien."
 
 
 class Room:
@@ -83,16 +81,8 @@ def voice_of(
     listen_s: float = 5.0,
     idle_s: float = 10.0,
     question_s: float = 10.0,
-    clips: Path | None = None,
 ) -> SatelliteVoice:
-    settings = SessionSettings(
-        stt_phrase=STT_PHRASE,
-        quiet_s=quiet_s,
-        listen_s=listen_s,
-        idle_s=idle_s,
-        question_s=question_s,
-        clips=load_clips(clips),
-    )
+    settings = SessionSettings(quiet_s=quiet_s, listen_s=listen_s, idle_s=idle_s, question_s=question_s)
     return SatelliteVoice("satellites", speech=FakeSpeech(stt, tts), settings=settings)
 
 
@@ -106,10 +96,9 @@ async def serving(
     listen_s: float = 5.0,
     idle_s: float = 10.0,
     question_s: float = 10.0,
-    clips: Path | None = None,
     send_timeout_s: float = 30.0,
 ) -> AsyncGenerator[Room]:
-    voice = voice_of(stt, tts, quiet_s=quiet_s, listen_s=listen_s, idle_s=idle_s, question_s=question_s, clips=clips)
+    voice = voice_of(stt, tts, quiet_s=quiet_s, listen_s=listen_s, idle_s=idle_s, question_s=question_s)
     voice.serve(assistant, {}, ice=DIRECT)
     room = Room(voice, send_timeout_s)
     try:
@@ -357,42 +346,34 @@ async def test_a_satellite_without_a_screen_is_only_spoken_to() -> None:
     assert not [m for m in link.sent if isinstance(m, wire.TextIntent)]
 
 
-async def test_a_transcription_outage_is_announced_instead_of_silence() -> None:
+def failures_shown(link: FakeLink) -> list[wire.Message]:
+    return [m for m in link.sent if isinstance(m, wire.AcknowledgeIntent) and m.meaning == "failed"]
+
+
+@pytest.mark.parametrize("shows", [True, False], ids=["a device that shows it", "one that cannot"])
+async def test_a_transcription_outage_is_shown_on_the_device_never_said(shows: bool) -> None:
+    """No word in a voice of the assistant's that it did not write: the device shows the failure, if it can."""
     transport = ReplayTransport([], tail_s=3)
     tts = ToneTTS(transport.clock)
+    allowed = (AUDIO_CAPTURE, AUDIO_PLAYBACK, *((ACKNOWLEDGE,) if shows else ()))
+    link = FakeLink(*allowed, clock=transport.clock)
     async with serving(FakeAssistant([]), ScriptedSTT(transport, [], fail_at_s=0.5), tts) as channel:
-        await converse(channel, transport, woken_at=0.2)
+        await converse(channel, transport, link, woken_at=0.2)
 
-    assert tts.texts == [STT_PHRASE]
-    first_sound = transport.playback.first_sound_after(0.5)
-    assert first_sound is not None and first_sound - 0.5 < 1.0
-
-
-async def test_a_synthesis_outage_plays_the_prerecorded_clip(tmp_path: Path) -> None:
-    tone_wav(tmp_path / "tts.wav", seconds=1.0)
-    transport = ReplayTransport([], tail_s=4)
-    tts = ToneTTS(transport.clock, down=True)
-    async with serving(FakeAssistant([]), ScriptedSTT(transport, []), tts, clips=tmp_path) as channel:
-        announcement = asyncio.create_task(
-            send_at(channel, transport, 0.5, "Ta lessive est terminée. Pense à l'étendre.")
-        )
-        await converse(channel, transport)
-        await announcement
-
-    first_sound = transport.playback.first_sound_after(0.5)
-    assert first_sound is not None, "no sound: the prerecorded clip was not played"
-    played = transport.playback.sound_stops_after(first_sound, min_gap_s=0.3)
-    assert played is not None and abs(played - first_sound - 1.0) < 0.15, "the clip was not played once, whole"
+    assert tts.texts == [] and not transport.playback.chunks
+    assert len(failures_shown(link)) == (1 if shows else 0)
 
 
-async def test_without_a_clip_a_synthesis_outage_leaves_the_assistant_silent_but_running() -> None:
+async def test_a_synthesis_outage_is_shown_on_the_device_and_the_voice_goes_on() -> None:
     transport = ReplayTransport([], tail_s=2)
+    link = FakeLink(AUDIO_CAPTURE, AUDIO_PLAYBACK, ACKNOWLEDGE, clock=transport.clock)
     async with serving(FakeAssistant([]), ScriptedSTT(transport, []), ToneTTS(transport.clock, down=True)) as channel:
         announcement = asyncio.create_task(send_at(channel, transport, 0.5, "Ta lessive est terminée."))
-        await converse(channel, transport)
+        await converse(channel, transport, link)
         await announcement
 
     assert not transport.playback.chunks
+    assert len(failures_shown(link)) == 1
 
 
 @needs_say
@@ -680,7 +661,7 @@ async def test_hanging_up_a_replaced_link_ends_its_session_only() -> None:
     """A newer link of the device took over: hanging up the old one leaves the newer one's session alone."""
     transport, newer = ReplayTransport([], tail_s=2), ReplayTransport([], tail_s=2)
     speech = FakeSpeech(lambda: ScriptedSTT(transport, []), lambda: ToneTTS(transport.clock))
-    voice = SatelliteVoice("satellites", speech=speech, settings=SessionSettings(stt_phrase=STT_PHRASE))
+    voice = SatelliteVoice("satellites", speech=speech, settings=SessionSettings())
     old_link, new_link = FakeLink(), FakeLink()
     voice.serve(FakeAssistant([]), {new_link.satellite.id: cast(SatelliteLink, new_link)}, ice=DIRECT)
     room = Room(voice, 30.0)

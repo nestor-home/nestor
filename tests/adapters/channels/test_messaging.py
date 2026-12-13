@@ -8,7 +8,7 @@ import pytest
 
 from nestor.adapters.channels.messaging import Incoming, MessagingChannel, split_text, utf16_length
 from nestor.core import ProviderError
-from nestor.modules.channels import Answer
+from nestor.modules.channels import Address, Answer, Medium, Signal
 
 
 def test_split_text_keeps_short_texts_whole() -> None:
@@ -59,3 +59,21 @@ async def test_a_platform_that_asks_to_wait_is_left_alone_that_long(monkeypatch:
     await channel.retry_later(ProviderError("discord", "429", transient=True, retry_after_s=30.0))
     await channel.retry_later(ProviderError("discord", "502", transient=True))
     assert slept == [30.0, 2.0]
+
+
+class Typing(Quiet):
+    typing_every_s = 5.0
+
+
+@pytest.mark.parametrize(
+    ("channel", "signals"),
+    [
+        (Typing("typing", apology="Oops."), {Signal.HEARD, Signal.FAILED}),
+        (Typing("typing", apology=""), {Signal.HEARD}),
+        (Quiet("quiet", apology="Oops."), {Signal.FAILED}),
+    ],
+    ids=["typing and an apology", "no apology", "no typing indicator"],
+)
+def test_the_agent_is_told_the_signals_the_platform_shows(channel: MessagingChannel, signals: set[Signal]) -> None:
+    """A "typing…" where the platform shows it, a failure where there is an apology to write."""
+    assert channel.surface(Address("typing", "1"), Medium.WRITTEN).signals == signals

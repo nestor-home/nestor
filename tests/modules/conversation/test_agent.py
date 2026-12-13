@@ -1,15 +1,14 @@
-"""The central agent: answers, tools, fallbacks, interruptions and history, with doubles only."""
+"""The central agent: answers, tools, signals, interruptions and history, with doubles only."""
 
 import asyncio
 import json
 from collections.abc import AsyncGenerator, Mapping
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from nestor.core import ContractError, Event, PersonId, ProviderError, utc_now
-from nestor.modules.channels import Address, InboundMessage, Medium, Sender, Surface
+from nestor.modules.channels import Address, Medium, Reply, Sender, Signal, Surface
 from nestor.modules.cognition.model import (
     Finished,
     FinishReason,
@@ -27,12 +26,11 @@ from nestor.modules.conversation import (
     About,
     AgentSettings,
     AnswerCut,
+    AnswerFailed,
     AnswerWithheld,
     AssistantTurn,
     ContextProvider,
     Draft,
-    FallbackReason,
-    FallbackSpoken,
     Handled,
     HandledAtHome,
     Layer,
@@ -57,7 +55,18 @@ from nestor.modules.identity import Heard, Speaker
 from nestor.modules.journal import Journal
 from nestor.testing.cognition.model import ScriptedModel
 
-from .conftest import MATHIS, TELEGRAM, VOICE, MakeAgent, message
+from .conftest import MATHIS, TELEGRAM, VOICE, MakeAgent, message, on
+
+
+async def read(reply: Reply) -> tuple[str, list[Signal]]:
+    """What the reply says, and the signals it gives on the way."""
+    words, signals = [], []
+    async for part in reply:
+        if isinstance(part, Signal):
+            signals.append(part)
+        elif isinstance(part, str):
+            words.append(part)
+    return "".join(words), signals
 
 
 def tool(name: str, run, **kwargs) -> Tool:
@@ -287,7 +296,7 @@ async def test_a_tool_asked_for_runs_whatever_reason_the_reply_finishes_with(
 async def test_voice_speaks_the_messages_as_one_text(make_agent: MakeAgent) -> None:
     reply = make_agent(model=Announcing(), tools=[tool("light_on", light_on)]).respond(message("Allume", VOICE, "mic"))
 
-    assert "".join([chunk async for chunk in reply.speech()]) == "Je regarde. C'est allumé."
+    assert "".join([c async for c in reply.speech() if isinstance(c, str)]) == "Je regarde. C'est allumé."
 
 
 async def test_a_cut_across_messages_keeps_what_was_heard_of_each(make_agent: MakeAgent, journal: Journal) -> None:
@@ -354,16 +363,22 @@ async def test_a_model_stuck_calling_tools_is_stopped(make_agent: MakeAgent) -> 
     assert len(model.requests) == 3
 
 
-async def test_an_unavailable_model_is_excused_aloud_and_logged(make_agent: MakeAgent, journal: Journal) -> None:
+async def test_an_unavailable_model_says_no_word_the_surface_shows_it_failed_and_the_journal_keeps_why(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """Every word is the assistant's: no canned excuse in its voice, the surface shows the failure."""
     agent = make_agent(model=ScriptedModel(fail=ProviderError("openrouter", "503", transient=True)))
 
-    answer = await agent.respond(message("Salut", VOICE, "mic")).collect()
+    said, signals = await read(agent.respond(message("Salut", VOICE, "mic")))
 
-    assert answer == ("Désolé, j'ai un trou de connexion. Tu peux répéter ?",)
-    assert [e.reason for e in await journal.history(FallbackSpoken)] == [FallbackReason.MODEL_UNAVAILABLE]
+    assert (said, signals) == ("", [Signal.HEARD, Signal.FAILED])
+    [failed] = await journal.history(AnswerFailed)
+    [user] = await journal.history(UserTurn)
+    assert "503" in failed.reason and failed.exchange == user.exchange
+    assert await journal.history(AssistantTurn) == []
 
 
-async def test_a_model_failing_midway_keeps_what_was_said_and_excuses_the_cut(
+async def test_a_model_failing_midway_keeps_what_was_said_and_shows_the_failure(
     make_agent: MakeAgent, journal: Journal
 ) -> None:
     class Dropping(ScriptedModel):
@@ -371,10 +386,11 @@ async def test_a_model_failing_midway_keeps_what_was_said_and_excuses_the_cut(
             yield TextDelta("Alors, la météo")
             raise ProviderError("openrouter", "connection reset", transient=True)
 
-    (answer,) = await make_agent(model=Dropping()).respond(message("Météo ?")).collect()
+    said, signals = await read(make_agent(model=Dropping()).respond(message("Météo ?")))
 
-    assert answer == "Alors, la météo Désolé, j'ai un trou de connexion. Tu peux répéter ?"
-    assert (await journal.history(AssistantTurn))[0].text == answer
+    assert (said, signals) == ("Alors, la météo", [Signal.HEARD, Signal.FAILED])
+    assert [a.text for a in await journal.history(AssistantTurn)] == ["Alors, la météo"]
+    assert len(await journal.history(AnswerFailed)) == 1
 
 
 async def test_a_reply_can_only_be_read_once(make_agent: MakeAgent) -> None:
@@ -392,36 +408,16 @@ def test_two_tools_cannot_share_a_name(make_agent: MakeAgent) -> None:
         make_agent(tools=[tool("same", noop), tool("same", noop)])
 
 
-async def test_a_slow_model_gets_a_filler_on_voice_only(make_agent: MakeAgent, journal: Journal) -> None:
+async def test_a_message_is_signalled_heard_at_once_and_again_when_the_first_words_are_slow(
+    make_agent: MakeAgent,
+) -> None:
     settings = AgentSettings(slow_after_s=0.02)
-    spoken = (
-        await make_agent(model=ScriptedModel("Voilà.", word_delay_s=0.05), settings=settings)
-        .respond(message("Question", VOICE, "mic"))
-        .collect()
-    )
-    written = (
-        await make_agent(model=ScriptedModel("Voilà.", word_delay_s=0.05), settings=settings)
-        .respond(message("Question"))
-        .collect()
-    )
-    typed_on_voice = (
-        await make_agent(model=ScriptedModel("Voilà.", word_delay_s=0.05), settings=settings)
-        .respond(message("Question", VOICE, "mic", Medium.WRITTEN))
-        .collect()
-    )
+    slow = make_agent(model=ScriptedModel("Voilà.", "Voilà.", word_delay_s=0.05), settings=settings)
+    quick = make_agent(model=ScriptedModel("Voilà."), settings=settings)
 
-    assert spoken == ("Hmm, je rame un peu, laisse-moi une seconde. Voilà.",)
-    assert written == typed_on_voice == ("Voilà.",)
-    assert [e.reason for e in await journal.history(FallbackSpoken)] == [FallbackReason.MODEL_SLOW]
-
-
-async def test_a_composed_message_said_aloud_gets_no_filler(make_agent: MakeAgent, journal: Journal) -> None:
-    """A draft is sent once written: "give me a second" would go out with it, to someone who asked nothing."""
-    slow = make_agent(model=ScriptedModel("Voilà.", word_delay_s=0.05), settings=AgentSettings(slow_after_s=0.02))
-    parcel = Notification("The parcel arrived.", About(Source.ALERT, "a1"))
-
-    assert await slow.compose(VOICE, MATHIS, parcel, Medium.SPOKEN) == Draft("Voilà.")
-    assert await journal.history(FallbackSpoken) == []
+    assert await read(slow.respond(message("Question", VOICE, "mic"))) == ("Voilà.", [Signal.HEARD, Signal.HEARD])
+    assert await read(slow.respond(message("Question"))) == ("Voilà.", [Signal.HEARD, Signal.HEARD]), "written too"
+    assert await read(quick.respond(message("Question"))) == ("Voilà.", [Signal.HEARD])
 
 
 async def test_an_interruption_keeps_only_what_was_heard(make_agent: MakeAgent, journal: Journal) -> None:
@@ -460,7 +456,7 @@ async def test_a_reply_whose_reader_goes_away_stops_and_says_nothing_more(
     await asyncio.sleep(0.5)  # longer than the rest of the answer would take
 
     assert model.interrupted == 1, "the model's stream is closed"
-    assert await journal.history(AssistantTurn) == [] and await journal.history(FallbackSpoken) == []
+    assert await journal.history(AssistantTurn) == [] and await journal.history(AnswerFailed) == []
 
 
 async def test_a_cut_after_the_answer_was_written_rewrites_the_history(make_agent: MakeAgent, journal: Journal) -> None:
@@ -528,7 +524,7 @@ async def test_a_composed_message_raises_rather_than_excuses_itself(make_agent: 
 
     with pytest.raises(ProviderError):
         await agent.compose(TELEGRAM, MATHIS, parcel, Medium.WRITTEN)
-    assert await journal.history(FallbackSpoken) == []
+    assert await journal.history(AnswerFailed) == []
 
 
 @pytest.mark.parametrize(
@@ -744,12 +740,11 @@ async def test_only_what_is_heard_after_an_answer_may_be_kept_silent(make_agent:
         assert "not said to you" not in model.requests[0].messages[0].content
 
 
-async def test_talk_that_may_not_be_said_to_it_gets_no_filler(make_agent: MakeAgent, journal: Journal) -> None:
+async def test_talk_that_may_not_be_said_to_it_signals_nothing(make_agent: MakeAgent) -> None:
     slow = make_agent(
         model=ScriptedModel("[SILENT] they talk", word_delay_s=0.05), settings=AgentSettings(slow_after_s=0.02)
     )
-    assert await slow.respond(message("Tu as vu le match ?", VOICE, aside=True)).collect() == ()
-    assert await journal.history(FallbackSpoken) == []
+    assert await read(slow.respond(message("Tu as vu le match ?", VOICE, aside=True))) == ("", [])
 
 
 async def test_words_said_before_the_answer_was_heard_go_on_in_the_same_turn(
@@ -811,102 +806,88 @@ async def test_an_answer_that_acted_does_not_take_more_words(make_agent: MakeAge
 
 
 class Home(LocalCommands):
-    """Understands the light of the living room, the temperature and the oven (which it cannot light); serves what is
-    said aloud."""
+    """Understands the light of the living room and the oven (which it cannot light); leaves questions to the model;
+    serves what is said aloud."""
 
-    def __init__(self, *, speech: bool = True) -> None:
-        self.asked: list[str] = []
-        self._speech = speech
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, str]] = []
 
     def serves(self, address: Address, medium: Medium) -> bool:
         return medium is Medium.SPOKEN
 
-    async def handle(self, text: str) -> LocalAnswer | Passed:
-        self.asked.append(text)
+    async def handle(self, text: str, language: str) -> LocalAnswer | Passed:
+        self.asked.append((text, language))
         if "lumière du salon" in text:
-            return LocalAnswer(
-                Handled.ACTED, "Lumière du salon allumée" if self._speech else "", "HassTurnOn light.salon"
-            )
+            return LocalAnswer(Handled.ACTED, "Lumière du salon allumée", "HassTurnOn light.salon")
         if "four" in text:
-            return LocalAnswer(Handled.FAILED, "Le four n'a pas répondu" if self._speech else "", "HassTurnOn oven")
+            return LocalAnswer(Handled.FAILED, "Le four n'a pas répondu", "HassTurnOn oven")
         if "température" in text:
-            return LocalAnswer(Handled.ANSWERED, "Il fait 21 degrés")
+            return Passed.QUESTION
         return Passed.NOT_UNDERSTOOD
 
 
-def nodding(text: str, *, aside: bool = False) -> InboundMessage:
-    """Said to a satellite that shows a quick action done with a sign."""
-    return replace(message(text, VOICE, aside=aside), acknowledges=True)
+NODS = on("voice", signals=frozenset(Signal))  # a device of the room that shows the signals: a nod for a quick action
 
 
-async def test_a_quick_action_done_by_the_home_is_acknowledged_without_a_word_and_the_model_knows_it(
+async def test_a_quick_action_done_by_the_home_takes_no_word_the_surface_shows_it_and_the_model_knows_it(
     make_agent: MakeAgent, journal: Journal
 ) -> None:
-    home, model = Home(speech=False), ScriptedModel("Il est midi.")
-    agent = make_agent(model=model, commands=home)
-    reply = agent.respond(nodding("Allume la lumière du salon"))
+    home, model = Home(), ScriptedModel("Il est midi.")
+    agent = make_agent(model=model, commands=home, surfaces=NODS)
 
-    assert await reply.collect() == () and reply.acknowledged
+    assert await read(agent.respond(message("Allume la lumière du salon", VOICE))) == ("", [Signal.HEARD, Signal.DONE])
     assert not model.requests, "the model was not needed"
+    assert home.asked == [("Allume la lumière du salon", "fr")], "asked in the household's language"
     [handled] = await journal.history(HandledAtHome)
-    assert (handled.outcome, handled.done, handled.told) == (Handled.ACTED, "HassTurnOn light.salon", False)
-    assert await agent.respond(nodding("Et quelle heure est-il ?")).collect() == ("Il est midi.",)
+    assert (handled.outcome, handled.done) == (Handled.ACTED, "HassTurnOn light.salon")
+    assert await agent.respond(message("Et quelle heure est-il ?", VOICE)).collect() == ("Il est midi.",)
     note = model.requests[0].messages[2]
     assert note.role is Role.USER, "a note from the home, not words of the assistant"
     assert "without a word: HassTurnOn light.salon" in note.content
 
 
-@pytest.mark.parametrize(
-    ("speech", "said"), [(True, "Lumière du salon allumée"), (False, "C'est fait.")], ids=["its words", "none"]
-)
-async def test_where_no_sign_can_show_it_a_quick_action_done_is_said(
-    make_agent: MakeAgent, journal: Journal, speech: bool, said: str
+async def test_where_the_surface_cannot_show_it_done_the_home_is_never_asked(make_agent: MakeAgent) -> None:
+    """Done without a word where nothing shows it, it would look like no answer: the model acts and says so."""
+    home = Home()
+    agent = make_agent("C'est allumé.", commands=home)
+    assert await agent.respond(message("Allume la lumière du salon", VOICE)).collect() == ("C'est allumé.",)
+    assert home.asked == []
+
+
+async def test_what_the_home_failed_to_do_goes_to_the_model_which_knows_the_attempt_and_never_does_it_again(
+    make_agent: MakeAgent,
 ) -> None:
-    reply = make_agent(commands=Home(speech=speech)).respond(message("Allume la lumière du salon", VOICE))
-    assert await reply.collect() == (said,) and not reply.acknowledged
-    [handled] = await journal.history(HandledAtHome)
-    assert handled.told
+    """It may have done part of it: the model answers in its own words, and the words that go on with the sentence
+    never make it do it again."""
+    model = ScriptedModel("Le four ne répond pas, je n'ai rien pu faire.", "Je l'allume.")
+    agent = make_agent(model=model, commands=Home(), surfaces=NODS)
+    first = agent.respond(message("Allume le four", VOICE))
+
+    assert await read(first) == ("Le four ne répond pas, je n'ai rien pu faire.", [Signal.HEARD])
+    note = model.requests[0].messages[-1]
+    assert "tried and failed" in note.content and "Le four n'a pas répondu" in note.content
+    assert await first.continued(message("à 180 degrés", VOICE)) is None
 
 
-@pytest.mark.parametrize(
-    ("speech", "said"),
-    [(True, "Le four n'a pas répondu"), (False, "Je n'ai pas pu le faire.")],
-    ids=["its words", "none"],
-)
-async def test_what_the_home_failed_to_do_is_said_and_never_done_again(
-    make_agent: MakeAgent, speech: bool, said: str
-) -> None:
-    """It may have done part of it: the words that go on with the sentence never make the model do it again."""
-    agent = make_agent("Je l'allume.", commands=Home(speech=speech))
-    first = agent.respond(nodding("Allume le four"))
-    assert await first.collect() == (said,) and not first.acknowledged
-    assert await first.continued(nodding("à 180 degrés")) is None
-
-
-async def test_what_the_home_answers_is_said_and_what_it_leaves_goes_to_the_model(
+async def test_questions_and_what_the_home_does_not_understand_go_to_the_model(
     make_agent: MakeAgent, journal: Journal
 ) -> None:
     home = Home()
-    model = ScriptedModel("Je ne sais pas.", "Je ne sais pas.", "Une blague.")
-    agent = make_agent(model=model, commands=home, settings=AgentSettings(history_events=2))
-    answered = agent.respond(nodding("Quelle température au salon ?"))
-    assert await answered.collect() == ("Il fait 21 degrés",) and not answered.acknowledged
-    assert await agent.respond(nodding("Raconte une blague")).collect() == ("Je ne sais pas.",)
-    assert await agent.respond(message("Allume la lumière du salon")).collect() == ("Je ne sais pas.",), "typed"
-    assert await agent.respond(nodding("Une autre")).collect() == ("Une blague.",)
-    assert [h.outcome for h in await journal.history(HandledAtHome)] == [Handled.ANSWERED]
-    passed = await journal.history(PassedByHome)
-    assert [p.reason for p in passed] == [Passed.NOT_UNDERSTOOD, Passed.NOT_UNDERSTOOD]
-    assert home.asked == ["Quelle température au salon ?", "Raconte une blague", "Une autre"]
-    read = [m.content for m in model.requests[-1].messages[1:]]
-    assert read == ["Je ne sais pas.", "Une autre"], "what the home passed takes no room in what the model reads"
+    model = ScriptedModel("Il fait 21 degrés.", "Une blague.")
+    agent = make_agent(model=model, commands=home, surfaces=NODS, settings=AgentSettings(history_events=2))
+    assert await agent.respond(message("Quelle température au salon ?", VOICE)).collect() == ("Il fait 21 degrés.",)
+    assert await agent.respond(message("Raconte une blague", VOICE)).collect() == ("Une blague.",)
+    assert await journal.history(HandledAtHome) == []
+    assert [p.reason for p in await journal.history(PassedByHome)] == [Passed.QUESTION, Passed.NOT_UNDERSTOOD]
+    read_by_model = [m.content for m in model.requests[-1].messages[1:]]
+    assert read_by_model == ["Il fait 21 degrés.", "Raconte une blague"], "what the home passed takes no room"
 
 
 async def test_what_may_not_be_said_to_the_assistant_never_reaches_the_home(make_agent: MakeAgent) -> None:
     home = Home()
     said = (
-        await make_agent("[SILENT] they talk", commands=home)
-        .respond(nodding("Allume la lumière du salon", aside=True))
+        await make_agent("[SILENT] they talk", commands=home, surfaces=NODS)
+        .respond(message("Allume la lumière du salon", VOICE, aside=True))
         .collect()
     )
     assert said == () and home.asked == []
@@ -914,12 +895,12 @@ async def test_what_may_not_be_said_to_the_assistant_never_reaches_the_home(make
 
 async def test_words_said_in_two_goes_reach_the_home_together(make_agent: MakeAgent) -> None:
     home = Home()
-    agent = make_agent("Une réponse jamais jouée.", commands=home)
-    first = agent.respond(nodding("Allume la lumière"))
+    agent = make_agent("Une réponse jamais jouée.", commands=home, surfaces=NODS)
+    first = agent.respond(message("Allume la lumière", VOICE))
     await first.collect()
-    reply = await first.continued(nodding("du salon"))
-    assert reply is not None and await reply.collect() == () and reply.acknowledged
-    assert home.asked == ["Allume la lumière", "Allume la lumière du salon"]
+    reply = await first.continued(message("du salon", VOICE))
+    assert reply is not None and await read(reply) == ("", [Signal.HEARD, Signal.DONE])
+    assert [text for text, _ in home.asked] == ["Allume la lumière", "Allume la lumière du salon"]
 
 
 async def test_the_instructions_run_from_what_never_changes_to_what_this_turn_brings(make_agent: MakeAgent) -> None:
@@ -986,7 +967,8 @@ async def test_an_interrupted_turn_frees_the_conversation_for_the_next(make_agen
     agent = make_agent(model=ScriptedModel("Alors voilà une très longue histoire", "D'accord.", word_delay_s=0.05))
     talking = agent.respond(message("Raconte", VOICE))
     stream = aiter(talking)
-    await anext(stream)
+    while not isinstance(await anext(stream), str):  # the first words
+        pass
     await talking.interrupt("Alors")
 
     assert await asyncio.wait_for(agent.respond(message("Stop", VOICE)).collect(), 1) == ("D'accord.",)

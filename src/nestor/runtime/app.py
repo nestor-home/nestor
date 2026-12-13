@@ -305,14 +305,7 @@ class Nestor:
             if voice_model is not None
             else None
         )
-        locale = Locale(config.persona.locale)
-        self.speakers = Speakers(
-            self.journal,
-            self.household,
-            self.voices,
-            say=lambda message: self.localizer.format(message, locale),
-            wait_s=config.voices.wait_s,
-        )
+        self.speakers = Speakers(self.journal, self.household, self.voices, wait_s=config.voices.wait_s)
         self.memories, self.episodes, self._memory_parts = assemble_memories(
             self.journal, self.database, embedder, query_timeout_s=config.memory.query_timeout_s
         )
@@ -382,7 +375,6 @@ class Nestor:
                 written=model("agent.written", roles["written"]),
             ),
             persona=config.persona.to_persona(version=__version__),
-            localizer=self.localizer,
             journal=self.journal,
             household=self.household,
             toolbox=toolbox,

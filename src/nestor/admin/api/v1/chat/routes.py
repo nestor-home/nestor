@@ -65,11 +65,12 @@ async def get_chat(request: Request, caller: Chatter, chat: ChatId) -> ChatThrea
     """A chat's messages, oldest first, with the tools called on the way; empty for a chat not started yet."""
     web = _web(request)
     address = web.chat(_person(caller), chat)
-    entries = await state(request).nestor.journal.log.read(LogQuery(types=THREAD, session=address.session))
+    nestor = state(request).nestor
+    entries = await nestor.journal.log.read(LogQuery(types=THREAD, session=address.session))
     return ChatThreadOut(
         chat=chat,
         session=address.session,
-        messages=thread(entries, caller.phrasebook),
+        messages=thread(entries, caller.phrasebook, nestor.config.persona.name),
         answering=web.following(address) is not None,
     )
 

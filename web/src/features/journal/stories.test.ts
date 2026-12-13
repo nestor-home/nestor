@@ -85,8 +85,8 @@ describe("stories", () => {
   it("gathers events outside any conversation by session, in the turn before them", () => {
     const s = { session: "voice:salon" };
     const items = [
-      ev({ id: "f1", type: "conversation.fallback", kind: "conversation", links: s }),
-      ev({ id: "f2", type: "conversation.fallback", kind: "conversation", links: s }),
+      ev({ id: "f1", type: "conversation.turn.failed", kind: "conversation", links: s }),
+      ev({ id: "f2", type: "conversation.turn.failed", kind: "conversation", links: s }),
     ];
     const thread = buildStories(items)[0] as Thread;
     expect(thread.filter).toEqual({ session: "voice:salon" });

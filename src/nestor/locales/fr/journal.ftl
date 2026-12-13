@@ -15,25 +15,16 @@ journal-assistant-answered = { $assistant } a répondu
 journal-assistant-interrupted = { $assistant } a répondu (interrompu)
 journal-answer-withheld = { $assistant } s'est tu : on ne lui parlait pas
 journal-handled-at-home = { $outcome ->
-    [acted] { $told ->
-        [false] Fait par la maison, signalé sans un mot
-       *[true] Fait par la maison
-    }
-    [answered] Répondu par la maison
+    [acted] Fait par la maison, sans un mot
    *[failed] La maison n'a pas pu le faire
 }
 journal-passed-by-home = { $reason ->
     [guarded] Laissé au modèle : il faut l'accord de la personne
     [unreachable] Laissé au modèle : la maison n'a pas pu être jointe
+    [question] Laissé au modèle : une question, qui demande des mots
    *[not_understood] Laissé au modèle : la maison n'a pas compris
 }
-journal-fallback = Réponse de secours : { $reason ->
-    [model_unavailable] modèle indisponible
-    [model_slow] modèle trop lent
-    [recognition_unavailable] reconnaissance vocale indisponible
-    [synthesis_unavailable] synthèse vocale indisponible
-   *[other] { $reason }
-}
+journal-answer-failed = { $assistant } n'a pas pu répondre : aucun modèle n'a répondu
 journal-answer-cut = Réponse interrompue
 journal-model-fell-back = { $model } a échoué : { $fallback } prend le relais
 journal-conversation-titled = Conversation intitulée « { $title } »
@@ -356,7 +347,7 @@ journal-login-failed = { $known ->
 }
 
 journal-speaker-declared = { $person } a donné son nom
-journal-voice-enrolled = Voix de { $person } enregistrée ({ $where })
+journal-voice-enrolled = Voix de { $person } enregistrée
 journal-voice-forgotten = { $learned ->
     [yes] Apprentissage de la voix de { $person } effacé
    *[no] Voix de { $person } effacée

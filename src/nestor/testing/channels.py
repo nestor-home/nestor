@@ -18,6 +18,7 @@ from nestor.modules.channels import (
     MessageEnd,
     Reply,
     Sender,
+    Signal,
     SpeechModel,
     Surface,
     TranscriptionModel,
@@ -29,28 +30,42 @@ OGG = b"OggS"  # how an OGG recording starts
 
 
 class ScriptedReply(Reply):
-    """Streams `text` word by word, as one message, with `attachments`; stops as soon as it is interrupted."""
+    """Signals the message heard, then streams `text` word by word, as one message, with `attachments`; stops as soon
+    as it is interrupted. `ending`: what it signals then, as the agent does (`Signal.DONE`: done without a word,
+    `Signal.FAILED`: no answer could be written)."""
 
-    def __init__(self, text: str, *, word_delay_s: float = 0.0, attachments: tuple[Attachment, ...] = ()) -> None:
+    def __init__(
+        self,
+        text: str,
+        *,
+        word_delay_s: float = 0.0,
+        attachments: tuple[Attachment, ...] = (),
+        ending: Signal | None = None,
+    ) -> None:
         self._words = text.split()
         self._word_delay_s = word_delay_s
         self._attachments = attachments
+        self._ending = ending
         self.heard: str | None = None
 
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
+    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
+        yield Signal.HEARD
         for i, word in enumerate(self._words):
             if self.heard is not None:
                 return
             await asyncio.sleep(self._word_delay_s)
             yield word if i == 0 else f" {word}"
         yield MessageEnd(attachments=self._attachments)
+        if self._ending is not None:
+            yield self._ending
 
     async def interrupt(self, heard: str) -> None:
         self.heard = heard
 
 
 class ScriptedAssistant(Assistant):
-    """Answers with `answer(message)` and keeps every message and reply for inspection.
+    """Answers with `answer(message)` and keeps every message and reply for inspection; an answer that is a signal
+    is a turn without words that ends with it (`Signal.DONE`, `Signal.FAILED`).
 
     Every account is a household member unless `strangers` lists them; `voice`, when given, is what every speech
     handed to `hear` tells.
@@ -58,7 +73,7 @@ class ScriptedAssistant(Assistant):
 
     def __init__(
         self,
-        answer: Callable[[InboundMessage], str],
+        answer: Callable[[InboundMessage], str | Signal],
         *,
         word_delay_s: float = 0.0,
         strangers: frozenset[str] = frozenset(),
@@ -91,11 +106,13 @@ class ScriptedAssistant(Assistant):
 
     def respond(self, message: InboundMessage) -> ScriptedReply:
         self.messages.append(message)
-        text = self._answer(message)
+        answered = self._answer(message)
+        ending = answered if isinstance(answered, Signal) else None
+        text = "" if ending is not None else str(answered)
         voiced = self._speaks and any(a.kind is AttachmentKind.VOICE for a in message.attachments)
         voice = Attachment(kind=AttachmentKind.VOICE, data=OGG + text.encode(), media_type="audio/ogg")
         attachments = ((voice,) if voiced else ()) + self._files
-        reply = ScriptedReply(text, word_delay_s=self._word_delay_s, attachments=attachments)
+        reply = ScriptedReply(text, word_delay_s=self._word_delay_s, attachments=attachments, ending=ending)
         self.replies.append(reply)
         return reply
 

@@ -32,7 +32,7 @@ from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.core import ProviderError
-from nestor.modules.channels import Address, Assistant, InboundMessage, Medium, Reply
+from nestor.modules.channels import Address, Assistant, InboundMessage, Medium, Reply, Signal
 
 logger = logging.getLogger(__name__)
 
@@ -95,8 +95,8 @@ class AssistantBridge(FrameProcessor):
     - What a turn will look things up with starts while its voice is recognised (`Assistant.anticipate`).
     - `announce` speaks an unprompted message once the device has been asleep, with nobody speaking near it
       and nothing playing, for `quiet_s`.
-    - A reply that did a quick action without a word (`Reply.acknowledged`) is shown by `acknowledge`, a nod or a
-      chime on the device, and keeps the conversation open as an answer does.
+    - The reply's signals (`Signal`) are shown by `signal`, on the device: heard, done, failed. A quick action done
+      without a word (`Signal.DONE`) keeps the conversation open as an answer does.
     - `shown`, when given, receives the words of each reply and announcement as they go to the
       synthesis (a satellite with a screen shows what it says).
     """
@@ -111,10 +111,10 @@ class AssistantBridge(FrameProcessor):
         listener: VoiceListener | None = None,
         quiet_s: float = 0.5,
         shown: Callable[[str], None] | None = None,
-        acknowledge: Callable[[], None] | None = None,
+        signal: Callable[[Signal], None] | None = None,
     ) -> None:
         super().__init__()
-        self._acknowledge = acknowledge
+        self._signal = signal
         self._assistant = assistant
         self._address, self._listener = address, listener
         self._shown = shown
@@ -186,7 +186,6 @@ class AssistantBridge(FrameProcessor):
             text=text,
             medium=Medium.SPOKEN,
             aside=self._gate.answered,
-            acknowledges=self._acknowledge is not None,
         )
         self._assistant.anticipate(message)  # meanwhile: who spoke, what was said before
         wait_s = self._assistant.voice_wait_s
@@ -204,15 +203,22 @@ class AssistantBridge(FrameProcessor):
             said: list[str] = []
             try:
                 async for chunk in reply.speech():
+                    if isinstance(chunk, Signal):
+                        self._signalled(chunk, start)
+                        continue
                     said.append(chunk)
                     await self.push_frame(LLMTextFrame(chunk))
             except Exception:
                 logger.exception("voice: the assistant failed to answer in %s", self._address)
-            if not said and reply.acknowledged and self._acknowledge is not None:
-                self._gate.acknowledged(start.id)
-                self._acknowledge()
+                self._signalled(Signal.FAILED, start)
             await self.push_frame(LLMFullResponseEndFrame())
             self._show("".join(said))
+
+    def _signalled(self, signal: Signal, start: LLMFullResponseStartFrame) -> None:
+        if signal is Signal.DONE:
+            self._gate.acknowledged(start.id)
+        if self._signal is not None:
+            self._signal(signal)
 
     async def _cut(self) -> None:
         await self._tell_heard(await self._drop())

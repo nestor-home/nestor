@@ -112,7 +112,6 @@ async def run_suite[S](
                 transcription=variant.transcription,
                 speech=variant.speech,
                 started=startups[variant.name],
-                localizer=variant.localizer,
                 executors=variant.executors,
                 tools=variant.tools,
                 made_of=variant.made_of,

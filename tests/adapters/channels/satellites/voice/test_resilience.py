@@ -1,58 +1,17 @@
-import logging
-import wave
-from pathlib import Path
-
-import pytest
-from pipecat.frames.frames import ErrorFrame, Frame, OutputAudioRawFrame, TTSSpeakFrame, UserStartedSpeakingFrame
+from pipecat.frames.frames import BotStartedSpeakingFrame, ErrorFrame, Frame, UserStartedSpeakingFrame
 from pipecat.observers.base_observer import FramePushed
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
-from nestor.adapters.channels.satellites.voice.resilience import Injector, Outage, SpeechFallbacks, load_clips
+from nestor.adapters.channels.satellites.voice.resilience import SpeechFailures
+from nestor.modules.channels import Signal
 
-from .audio import tone_wav
-from .doubles import ScriptedSTT
-from .replay import ReplayTransport
-
-
-def test_clips_are_loaded_by_outage_and_a_missing_one_is_reported(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    tone_wav(tmp_path / "tts.wav", seconds=0.5)
-    with caplog.at_level(logging.WARNING):
-        clips = load_clips(tmp_path)
-    assert set(clips) == {Outage.TTS}
-    assert len(clips[Outage.TTS].audio) == 2 * 12000
-    assert "stt outage" in caplog.text
+from .doubles import ScriptedSTT, ToneTTS
+from .replay import ReplayTransport, ScenarioClock
 
 
-def test_without_a_folder_there_is_no_clip_and_nothing_to_say(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.INFO):
-        assert load_clips(None) == {}
-    assert not caplog.records, "a choice, not a fault"
-
-
-def test_a_clip_that_is_not_16_bit_is_refused(tmp_path: Path) -> None:
-    with wave.open(str(tmp_path / "stt.wav"), "wb") as clip:
-        clip.setnchannels(1)
-        clip.setsampwidth(1)
-        clip.setframerate(8000)
-        clip.writeframes(bytes(800))
-    with pytest.raises(ValueError, match="16-bit"):
-        load_clips(tmp_path)
-
-
-class _Recorder(Injector):
-    def __init__(self) -> None:
-        super().__init__()
-        self.injected: list[Frame] = []
-
-    async def inject(self, frame: Frame) -> None:
-        self.injected.append(frame)
-
-
-async def _push(fallbacks: SpeechFallbacks, frame: Frame) -> None:
+async def _push(failures: SpeechFailures, frame: Frame) -> None:
     source = FrameProcessor()
-    await fallbacks.on_push_frame(FramePushed(source, source, frame, FrameDirection.UPSTREAM, 0))
+    await failures.on_push_frame(FramePushed(source, source, frame, FrameDirection.UPSTREAM, 0))
 
 
 def _error_from(processor: FrameProcessor) -> ErrorFrame:
@@ -61,19 +20,24 @@ def _error_from(processor: FrameProcessor) -> ErrorFrame:
     return error
 
 
-async def test_a_transcription_outage_is_announced_once_per_user_turn() -> None:
-    say, play = _Recorder(), _Recorder()
-    fallbacks = SpeechFallbacks(say, play, stt_phrase="Je t'entends mal.", clips={})
-    stt = ScriptedSTT(ReplayTransport([]), [])
-    for frame in (_error_from(stt), _error_from(stt), UserStartedSpeakingFrame(), _error_from(stt)):
-        await _push(fallbacks, frame)
-    assert [f.text for f in say.injected if isinstance(f, TTSSpeakFrame)] == ["Je t'entends mal."] * 2
-    assert not play.injected
+async def test_a_speech_provider_that_fails_is_shown_failed_once_per_user_turn() -> None:
+    shown: list[Signal] = []
+    failures = SpeechFailures(shown.append)
+    stt, tts = ScriptedSTT(ReplayTransport([]), []), ToneTTS(ScenarioClock())
+    for frame in (_error_from(stt), _error_from(tts), UserStartedSpeakingFrame(), _error_from(tts)):
+        await _push(failures, frame)
+    assert shown == [Signal.FAILED] * 2
 
 
-async def test_errors_from_other_parts_of_the_pipeline_are_not_speech_outages() -> None:
-    say, play = _Recorder(), _Recorder()
-    clips = {Outage.STT: OutputAudioRawFrame(bytes(480), 24000, 1)}
-    fallbacks = SpeechFallbacks(say, play, stt_phrase="Je t'entends mal.", clips=clips)
-    await _push(fallbacks, _error_from(FrameProcessor()))
-    assert not (say.injected or play.injected)
+async def test_a_failure_once_the_answer_is_heard_shows_nothing_more() -> None:
+    shown: list[Signal] = []
+    failures = SpeechFailures(shown.append)
+    for frame in (UserStartedSpeakingFrame(), BotStartedSpeakingFrame(), _error_from(ToneTTS(ScenarioClock()))):
+        await _push(failures, frame)
+    assert shown == []
+
+
+async def test_errors_from_other_parts_of_the_pipeline_are_not_speech_failures() -> None:
+    shown: list[Signal] = []
+    await _push(SpeechFailures(shown.append), _error_from(FrameProcessor()))
+    assert shown == []

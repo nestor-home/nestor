@@ -18,6 +18,7 @@ from nestor.modules.channels.types import (
     InboundMessage,
     Medium,
     Sender,
+    Signal,
     Surface,
 )
 from nestor.modules.identity import Heard
@@ -56,24 +57,22 @@ class Reply(ABC):
     """An answer streamed as text chunks, in one or more messages: the assistant ends a message
     when it stops to act and starts another once it knows more ("Je regarde.", then the result).
 
-    A written channel sends each of `messages()` as soon as it is complete. A voice channel speaks
+    Between the words come the signals of the turn (`Signal`), for the surface to show without a word: heard (at once,
+    and again when the first words are slow), done (a quick action, and nothing is said of it), failed (no answer
+    could be written). A surface that shows none ignores them.
+
+    A written channel sends each of `answers()` as soon as it is complete. A voice channel speaks
     `speech()` as it comes and, if the user cuts in, calls `interrupt` with what was actually heard
     so that the assistant remembers only that part.
     """
 
     @abstractmethod
-    def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
-        """Text chunks, each message followed by a `MessageEnd`."""
+    def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
+        """Text chunks, each message followed by a `MessageEnd`, and the turn's signals where they happen."""
 
     @abstractmethod
     async def interrupt(self, heard: str) -> None:
         """Stop the answer; `heard` is the part the user received before cutting in."""
-
-    @property
-    def acknowledged(self) -> bool:
-        """Once read: a quick action was done and nothing is said of it. A voice channel shows it with a sign (a nod,
-        a chime) rather than words."""
-        return False
 
     async def continued(self, message: InboundMessage) -> "Reply | None":
         """The person was not done: `message` goes on with what this answers, of which nothing was heard yet. The
@@ -81,11 +80,13 @@ class Reply(ABC):
         turn. `None` when it cannot (it already acted): the channel then interrupts it and answers `message` alone."""
         return None
 
-    async def answers(self) -> AsyncIterator[Answer]:
-        """Each complete message with its attachments, as soon as it ends."""
+    async def answers(self) -> AsyncIterator[Answer | Signal]:
+        """Each complete message with its attachments, as soon as it ends, and the signals where they happen."""
         chunks: list[str] = []
         async for part in self:
-            if isinstance(part, MessageEnd):
+            if isinstance(part, Signal):
+                yield part
+            elif isinstance(part, MessageEnd):
                 if text := "".join(chunks).strip():
                     yield Answer(text, part.attachments)
                 chunks.clear()
@@ -97,12 +98,16 @@ class Reply(ABC):
     async def messages(self) -> AsyncIterator[str]:
         """Each complete message, as soon as it ends."""
         async for answer in self.answers():
-            yield answer.text
+            if isinstance(answer, Answer):
+                yield answer.text
 
-    async def speech(self) -> AsyncIterator[str]:
-        """The messages as one continuous text, a space between two of them."""
+    async def speech(self) -> AsyncIterator[str | Signal]:
+        """The messages as one continuous text, a space between two of them, and the signals where they happen."""
         ended, last = False, ""
         async for part in self:
+            if isinstance(part, Signal):
+                yield part
+                continue
             if isinstance(part, MessageEnd):
                 ended = bool(last)
                 continue
@@ -154,7 +159,8 @@ class Channel(Component, ABC):
       device that vouches for its place only (`sender=None`);
     - `conversation_ends_after_s` is how long a conversation on it lasts without a turn: what each
       turn's medium suggests, unless its configuration says otherwise;
-    - `surface` is cheap and never raises: the agent reads it for every turn;
+    - `surface` is cheap and never raises: the agent reads it for every turn; it lists the `signals` the channel
+      shows of a reply (`Reply`), and only those: a channel ignores the others;
     - files sent with a message reach the assistant as `InboundMessage.attachments`, downloaded; one it cannot fetch
       is left out, and a message left with nothing is answered with an excuse rather than dropped;
     - `sends` are the attachments it can deliver, and the only ones it is given: one that sends `VOICE` sends a
@@ -166,6 +172,7 @@ class Channel(Component, ABC):
 
     media: frozenset[Medium] = frozenset({Medium.WRITTEN})  # how its turns can travel
     sends: frozenset[AttachmentKind] = frozenset()  # the attachments it can deliver
+    signals: frozenset[Signal] = frozenset()  # what it shows of a reply without a word
     style: str = ""  # how to write for this channel (e.g. expression tags the voice understands)
     titled: bool = False  # its conversations are listed by their title (a chat's history): they get one
 
@@ -206,6 +213,7 @@ class Channel(Component, ABC):
             name=self.channel_id,
             medium=medium,
             abilities=(how, *(SENDS[kind] for kind in AttachmentKind if kind in self.sends)),
+            signals=self.signals,
             style=self.style,
             sends=self.sends,
             conversation_ends_after_s=self.conversation_ends_after_s,

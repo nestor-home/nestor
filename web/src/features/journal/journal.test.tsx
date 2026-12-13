@@ -34,12 +34,19 @@ describe("the journal", () => {
     const thread = await storyWith("turn off the kitchen light");
     expect(within(thread).getByText("Richie, turn off the kitchen light.")).toBeInTheDocument();
     expect(within(thread).getByText("It's off.")).toBeInTheDocument();
-    const between = within(thread).getByRole("button", { name: /What happened: 1 tool · .*fallback answer/ });
+    const between = within(thread).getByRole("button", { name: /What happened: 1 tool · / });
     expect(within(thread).queryByRole("button", { name: "Tool ha_turn_off: details" })).not.toBeInTheDocument();
     await user.click(between);
     expect(within(thread).getByRole("button", { name: "Tool ha_turn_off: details" })).toBeVisible();
     expect(within(thread).getByText(/light\.kitchen: off/)).toBeVisible();
-    expect(thread).toHaveTextContent("Fallback answer: model too slow");
+  });
+
+  it("says of a turn no model could answer that nothing answered, and why when unfolded", async () => {
+    const user = userEvent.setup();
+    renderApp("/journal");
+    const thread = await storyWith("what's on tomorrow");
+    await user.click(within(thread).getByRole("button", { name: "What happened: no model answered" }));
+    expect(thread).toHaveTextContent("HTTP 529: Overloaded");
   });
 
   it("joins live events to their conversation at the top", async () => {

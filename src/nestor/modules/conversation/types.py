@@ -13,18 +13,10 @@ from nestor.modules.journal import BlobRef, FileRef
 NOTIFICATION_CHARS = 8000
 
 
-class FallbackReason(StrEnum):
-    MODEL_UNAVAILABLE = "model_unavailable"
-    MODEL_SLOW = "model_slow"
-    RECOGNITION_UNAVAILABLE = "recognition_unavailable"
-    SYNTHESIS_UNAVAILABLE = "synthesis_unavailable"
-
-
 class Handled(StrEnum):
-    """What the home system's own assistant did with a request it took (`LocalCommands`)."""
+    """What the home system's own assistant did with an action it took (`LocalCommands`)."""
 
     ACTED = "acted"  # it did what was asked: a light, a timer, a scene
-    ANSWERED = "answered"  # it answered a question about the home: what is on, the temperature
     FAILED = "failed"  # it tried and may have done part of it, or nothing: what was done stands
 
 
@@ -34,12 +26,14 @@ class Passed(StrEnum):
     NOT_UNDERSTOOD = "not_understood"  # nothing it knows matched the words
     GUARDED = "guarded"  # it would act on what needs the person's go-ahead, or on what cannot be checked first
     UNREACHABLE = "unreachable"  # it could not be asked
+    QUESTION = "question"  # it would only answer (a temperature, what is on): words are the model's
 
 
 @dataclass(frozen=True, slots=True)
 class LocalAnswer:
-    """A request the home system's own assistant took: what it did, `speech` what it says of it in the household's
-    language (always something when it `ANSWERED`), and `done` what it acted on, for the model (in English)."""
+    """An action the home system's own assistant took: what came of it, `speech` what it wrote of it in the
+    household's language (never said: for the model, who answers when it failed), and `done` what it acted on, for the
+    model (in English)."""
 
     outcome: Handled
     speech: str = ""

@@ -6,10 +6,20 @@ import posixpath
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import StrEnum
+from enum import Enum, StrEnum
 
 from nestor.core import ContractError, PersonId, SessionId, new_id, utc_now
 from nestor.modules.identity import Heard
+
+
+class Signal(Enum):
+    """What a surface shows of a turn without a word (`Reply`, `Surface.signals`): a gesture, a short sound, "typing…",
+    as the channel can. Every word to a person is the assistant's: when none is needed or possible, the surface signals.
+    Not a string, so that a reply's text chunks are never taken for one."""
+
+    HEARD = "heard"  # the turn was heard and the assistant is at work on it (again, when its first words are slow)
+    DONE = "done"  # a quick action was done, and nothing is said of it
+    FAILED = "failed"  # the assistant could not answer
 
 
 class Medium(StrEnum):
@@ -141,9 +151,8 @@ class InboundMessage:
     """A message to the assistant. `sender` is the account the channel authenticated; `None` on a shared device (a
     satellite), which vouches for the place only: whoever is there may speak. `heard` is what their voice told,
     when it was said and voices are recognised. `aside`: heard in a room where the conversation stayed open after an
-    answer, it may be people talking to each other rather than to the assistant. `acknowledges`: where it was said,
-    the channel can show a quick action done with a sign (a nod, a chime), without a word. `text` may be empty when
-    `attachments` carry the message (a photo without a caption, a voice message)."""
+    answer, it may be people talking to each other rather than to the assistant. `text` may be empty when `attachments`
+    carry the message (a photo without a caption, a voice message)."""
 
     address: Address
     sender: Sender | None
@@ -152,7 +161,6 @@ class InboundMessage:
     attachments: tuple[Attachment, ...] = ()
     heard: Heard | None = None
     aside: bool = False
-    acknowledges: bool = False
     id: str = field(default_factory=new_id)
     at: datetime = field(default_factory=utc_now)
 
@@ -165,9 +173,10 @@ class Surface:
     `name` is what a person calls it ("Reachy", "Bot Mathis"); `room`, the room it is in when it is a device
     of the home; `shared`, anyone at home may use it, so it vouches for the place, never for a person. `abilities`,
     `tools` and `state` are short English phrases for the model: what it can do (speak aloud, show text, move its
-    head), the names of its own tools offered this turn, how it stands now (listening). `style` says how to write for
-    it, `sends` the attachments it can deliver, `conversation_ends_after_s` its own silence that ends a conversation
-    (`None`: the medium's)."""
+    head), the names of its own tools offered this turn, how it stands now (listening). `signals` are those it shows
+    (`Signal`): a quick action is done without a word only where it can show it was done. `style` says how to write
+    for it, `sends` the attachments it can deliver, `conversation_ends_after_s` its own silence that ends a
+    conversation (`None`: the medium's)."""
 
     channel: str
     name: str
@@ -177,6 +186,7 @@ class Surface:
     abilities: tuple[str, ...] = ()
     tools: tuple[str, ...] = ()
     state: tuple[str, ...] = ()
+    signals: frozenset[Signal] = frozenset()
     style: str = ""
     sends: frozenset[AttachmentKind] = frozenset()
     conversation_ends_after_s: float | None = None

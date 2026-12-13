@@ -56,7 +56,7 @@ async def start_recording(
     request: Request, caller: Reader, voices: Recognition, person_id: str, body: RecordingIn
 ) -> RecordingOut:
     person = managed_voice(state(request), caller, person_id)
-    enrollment = voices.begin(person, by=caller.person, where="admin", learning=body.learning)
+    enrollment = voices.begin(person, by=caller.person, learning=body.learning)
     return RecordingOut.of(enrollment, caller.phrasebook)
 
 

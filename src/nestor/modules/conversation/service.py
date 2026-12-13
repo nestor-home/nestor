@@ -14,7 +14,6 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from nestor.core import ContractError, PersonId, ProviderError, shorten, utc_now
-from nestor.core.i18n import Localizer
 from nestor.modules.channels import (
     Address,
     Assistant,
@@ -25,6 +24,7 @@ from nestor.modules.channels import (
     MessageEnd,
     Reply,
     Sender,
+    Signal,
     Surface,
 )
 from nestor.modules.cognition.model import (
@@ -47,7 +47,6 @@ from nestor.modules.conversation.mentions import Mentions
 from nestor.modules.conversation.persona import (
     ALREADY_TOLD,
     FILES_GO,
-    HOME_SAID,
     MUST_TELL,
     OVERHEARD,
     VOICE_ANSWER,
@@ -60,7 +59,6 @@ from nestor.modules.conversation.types import (
     SILENT,
     Attached,
     Elsewhere,
-    FallbackReason,
     Handled,
     Mentioned,
     Notification,
@@ -120,7 +118,7 @@ class ModelChoice:
 class AgentSettings:
     max_tool_rounds: int = 6
     history_events: int = 60
-    slow_after_s: float = 4.0  # spoken channels say a filler when the first words take longer
+    slow_after_s: float = 4.0  # the surface shows again that the turn was heard when the first words take longer
     # how long a turn waits for a tool before it goes on in the background: a voice cannot stay silent long
     spoken_tool_wait_s: float = 3.0
     written_tool_wait_s: float = 20.0
@@ -166,7 +164,6 @@ class Agent(Assistant):
         toolbox: Toolbox,
         surfaces: Callable[[Address, Medium], Surface] = Surface.bare,
         presence: WhoIsHome | None = None,
-        localizer: Localizer,
         context: Iterable[ContextProvider] = (),
         speakers: Speakers | None = None,
         mentions: Mentions | None = None,
@@ -185,7 +182,6 @@ class Agent(Assistant):
         self.conversations = Conversations(
             journal, ends_after_s=lambda address, medium: surfaces(address, medium).ends_after_s, clock=clock
         )
-        self.localizer = localizer
         self.household, self.toolbox = household, toolbox
         self.speakers = speakers or Speakers(journal, household)
         self.mentions = mentions or Mentions()
@@ -338,8 +334,13 @@ class AgentReply(Reply):
     saw. A voice channel usually receives a message long before it is played: an interruption that comes after it was
     logged is recorded as an `AnswerCut`, so the history keeps only what the user heard.
 
+    The answer to a message signals (`Signal`): heard as soon as it starts, and again when its first words are slow;
+    done for a quick action the home did without a word; failed when no model could answer, which the journal keeps
+    with why (`AnswerFailed`). What is heard aside (`InboundMessage.aside`) is not signalled heard: it may not be said
+    to the assistant.
+
     The answer to a notification is a draft, logged with its notification by whoever delivers it (`Agent.delivered`):
-    no filler while the model is slow, no excuse when it fails (the delivery fails instead)."""
+    it signals nothing, and fails its delivery when the model fails."""
 
     def __init__(
         self,
@@ -363,7 +364,7 @@ class AgentReply(Reply):
         self._final = ""  # what the model wrote in its last round, once it asked for no more tools
         self._mentions: tuple[Mentioned, ...] = ()  # what the person's message names, once it is read
         self._voiced = False  # the answer goes back as voice messages (`_by_voice`), once the turn starts
-        self._chunks: asyncio.Queue[str | MessageEnd | None] = asyncio.Queue()
+        self._chunks: asyncio.Queue[str | MessageEnd | Signal | None] = asyncio.Queue()
         self._message: list[str] = []  # the message being written
         self._ended: list[tuple[str, AssistantTurn | None]] = []  # the messages written, logged if recorded
         self._made: list[FileRef] = []  # files the tools made, to go with the last message
@@ -376,14 +377,16 @@ class AgentReply(Reply):
         self._acted = False  # it called tools: what they did stands
         self._before = before
         self._words = ""  # the person's words in its turn, once read
-        self._acknowledged = False  # a quick action done aloud, and nothing said of it
         # what is heard aside may not be said to it: the answer may be `SILENT`, so its first words wait (here) until
         # they show it is not; what follows `SILENT` is the reason
         self._may_keep_silent = isinstance(opening, InboundMessage) and opening.aside
+        # only a message said to it shows it was heard: a draft is read once written, and what is heard aside may
+        # not be answered at all
+        self._heard = isinstance(opening, InboundMessage) and not opening.aside
         self._waiting: str | None = "" if self._may_keep_silent else None
         self._silence: str | None = None
 
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
+    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
         if self._worker is not None:
             raise ContractError("a reply can only be read once")
         self._worker = asyncio.create_task(self._produce(), name=f"reply {self._address}")
@@ -443,16 +446,14 @@ class AgentReply(Reply):
                         attachments=(*opening.attachments, *message.attachments))  # fmt: skip
         return AgentReply(self._agent, self._address, self._medium, whole)
 
-    @property
-    def acknowledged(self) -> bool:
-        return self._acknowledged
-
     async def _produce(self) -> None:
         agent = self._agent
         agent.replies.set(self, ReplyPhase.THINKING)
         opening = self._opening
         try:
             if isinstance(opening, InboundMessage):
+                if self._heard:
+                    self._signal(Signal.HEARD)
                 async with agent.conversations.free(self._address):  # after the turn in progress, if any
                     await self._reply_to(opening)
             else:  # a notification's draft belongs to the conversation open there, if any
@@ -530,32 +531,30 @@ class AgentReply(Reply):
         self._opened = True
         agent.speakers.remember(message, said)
         self._words = " ".join(part for part in (self._before, words) if part)
-        if phrase := await agent.speakers.enrolling(message):  # a phrase of a voice being recorded
-            self._say(phrase)
-        elif not await self._handled_at_home(message, self._turn):
+        if not await self._done_at_home(self._turn):
             await self._answer(self._turn.exchange.conversation_id)
         await self._end_message()
 
-    async def _handled_at_home(self, message: InboundMessage, turn: Turn) -> bool:
-        """Whether the home system's own assistant took the words first (`LocalCommands`): what it says is the answer,
-        and a quick action done where a sign can show it (`InboundMessage.acknowledges`) is acknowledged instead. What
-        may not be said to the assistant never goes there. What it leaves goes on to the model."""
+    async def _done_at_home(self, turn: Turn) -> bool:
+        """Whether the home system's own assistant did what the words ask first (`LocalCommands`), in the household's
+        language: only an action, only where the surface shows it was done (`Signal.DONE`), never what may not be said
+        to the assistant. Done, nothing is said and the surface shows it. Tried and failed, the model answers, the
+        attempt in its history; what it left goes on to the model too."""
         agent = self._agent
         commands = agent.commands
-        if commands is None or self._may_keep_silent or not self._words:
+        if commands is None or self._may_keep_silent or not self._words or Signal.DONE not in self._surface.signals:
             return False
         if not commands.serves(self._address, self._medium):
             return False
-        local = await commands.handle(self._words)
+        local = await commands.handle(self._words, agent.persona.primary_language)
         if isinstance(local, Passed):
             await turn.passed_by_home(local)
             return False
-        self._acted = local.outcome is not Handled.ANSWERED  # whatever it may have done stands
-        self._acknowledged = local.outcome is Handled.ACTED and message.acknowledges
-        await turn.at_home(local, told=not self._acknowledged)
-        if not self._acknowledged:
-            said = local.speech or agent.localizer.format(HOME_SAID[local.outcome], agent.persona.locale)
-            self._say(said)
+        self._acted = True  # whatever it may have done stands
+        await turn.at_home(local)
+        if local.outcome is Handled.FAILED:
+            return False
+        self._signal(Signal.DONE)
         return True
 
     async def _answer(self, conversation: str | None) -> None:
@@ -617,10 +616,10 @@ class AgentReply(Reply):
         for _ in range(agent.settings.max_tool_rounds):
             try:
                 text, calls = await self._round(messages)
-            except ProviderError:
+            except ProviderError as error:
                 if isinstance(opening, Notification):  # a draft fails its delivery rather than excuse itself
                     raise
-                await self._fall_back(FallbackReason.MODEL_UNAVAILABLE)
+                await self._failed(error)
                 return
             if self._silence is not None and not calls:  # not said to it: nothing is said
                 if self._turn is not None:
@@ -667,30 +666,20 @@ class AgentReply(Reply):
         calls: list[ToolCall] = []
         model = agent.models.of(self._medium)
         stream = model.stream(request)
-        spoken = self._medium is Medium.SPOKEN
-        draft = isinstance(opening, Notification)  # sent once written: a filler would go out with it
-        # no filler for what may not be said to it
-        filler = (
-            self._slow_filler()
-            if spoken and not draft and not self._may_keep_silent and not self._message and not self._ended
-            else None
-        )
+        slow = self._slow() if self._heard and not self._ended else None  # once words came, nothing more to show
         try:
             async for output in stream:
                 if isinstance(output, TextDelta) and output.text:
-                    if filler:
-                        filler.cancel()
-                        filler = None
-                    chunk = output.text
-                    if not text and self._message and not self._message[-1][-1:].isspace() and not chunk[:1].isspace():
-                        chunk = f" {chunk}"  # after a filler: keep the first word apart
-                    text.append(chunk)
-                    self._pass(chunk)
+                    if slow:
+                        slow.cancel()
+                        slow = None
+                    text.append(output.text)
+                    self._pass(output.text)
                 elif isinstance(output, ToolCallRequested):
                     calls.append(output.call)  # the calls asked for are the signal, whatever reason it finishes with
         finally:
-            if filler:
-                filler.cancel()
+            if slow:
+                slow.cancel()
             await stream.aclose()
         return "".join(text), tuple(calls)
 
@@ -715,22 +704,25 @@ class AgentReply(Reply):
             self._say(waiting)
         self._waiting = "" if self._may_keep_silent and not (self._message or self._ended) else None
 
-    def _slow_filler(self) -> asyncio.Task[None]:
-        async def wait_then_say() -> None:
+    def _slow(self) -> asyncio.Task[None]:
+        """Once the first words are slow to come, the surface shows again that the turn was heard."""
+
+        async def wait_then_signal() -> None:
             await asyncio.sleep(self._agent.settings.slow_after_s)
-            await self._fall_back(FallbackReason.MODEL_SLOW)
+            self._signal(Signal.HEARD)
 
-        return asyncio.create_task(wait_then_say())
+        return asyncio.create_task(wait_then_signal())
 
-    async def _fall_back(self, reason: FallbackReason) -> None:
-        if reason is FallbackReason.MODEL_UNAVAILABLE and self._message:
-            self._say(" ")  # keep what was said, then excuse the cut
-        agent = self._agent
-        self._say(agent.localizer.format(agent.persona.fallback(reason), agent.persona.locale))
+    async def _failed(self, error: ProviderError) -> None:
+        """No model could answer (nor any of its fallbacks): what was written so far stays as said, the surface shows
+        the failure, and the journal keeps why."""
+        await self._end_message()
+        self._signal(Signal.FAILED)
         if self._turn is not None:
-            await self._turn.fell_back(reason)
-        else:
-            await agent.conversations.fell_back(self._address, reason)
+            await self._turn.failed(str(error))
+
+    def _signal(self, signal: Signal) -> None:
+        self._chunks.put_nowait(signal)
 
     def _say(self, text: str) -> None:
         self._message.append(text)

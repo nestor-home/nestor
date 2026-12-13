@@ -31,9 +31,9 @@ from nestor.modules.cognition.tools import ToolCompleted
 from nestor.modules.conversation.events import (
     AnswerAttached,
     AnswerCut,
+    AnswerFailed,
     AnswerWithheld,
     AssistantTurn,
-    FallbackSpoken,
     HandledAtHome,
     NotificationTurn,
     PassedByHome,
@@ -49,7 +49,7 @@ from nestor.modules.conversation.history import (
     seen_attached,
     to_messages,
 )
-from nestor.modules.conversation.types import Attached, FallbackReason, LocalAnswer, Mentioned, Notification, Passed
+from nestor.modules.conversation.types import Attached, LocalAnswer, Mentioned, Notification, Passed
 from nestor.modules.identity import Speaker
 from nestor.modules.journal import Journal
 
@@ -125,8 +125,8 @@ class Turn:
             )
         )
 
-    async def at_home(self, local: LocalAnswer, *, told: bool) -> HandledAtHome:
-        """The home system's own assistant took the words; `told`: what it said was said."""
+    async def at_home(self, local: LocalAnswer) -> HandledAtHome:
+        """The home system's own assistant did the action the words ask, or tried to."""
         return await self._publish(
             HandledAtHome(
                 source=SOURCE,
@@ -135,7 +135,6 @@ class Turn:
                 outcome=local.outcome,
                 speech=local.speech,
                 done=local.done,
-                told=told,
                 exchange=self.exchange,
             )
         )
@@ -172,9 +171,10 @@ class Turn:
             )
         )
 
-    async def fell_back(self, reason: FallbackReason) -> FallbackSpoken:
+    async def failed(self, reason: str) -> AnswerFailed:
+        """No model could answer: `reason`, what the last one said of it."""
         return await self._publish(
-            FallbackSpoken(
+            AnswerFailed(
                 source=SOURCE, session=self.address.session, address=self.address, reason=reason, exchange=self.exchange
             )
         )
@@ -353,12 +353,6 @@ class Conversations:
         turns = {e.exchange for e in notified}
         answers = await self.journal.history(AssistantTurn, since=notified[0].at)
         return [a for a in answers if a.exchange in turns and a.text.strip()]
-
-    async def fell_back(self, address: Address, reason: FallbackReason) -> FallbackSpoken:
-        """A provider failed while drafting outside any turn (a notification's answer)."""
-        event = FallbackSpoken(source=SOURCE, session=address.session, address=address, reason=reason)
-        await self.journal.publish(event)
-        return event
 
     def ended(self, exchange: Exchange, address: Address) -> None:
         """The turn is over (its reply was written): the conversation's silence starts now."""

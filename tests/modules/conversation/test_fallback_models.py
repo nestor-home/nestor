@@ -21,7 +21,7 @@ from nestor.modules.cognition import (
     ToolCall,
     ToolSpec,
 )
-from nestor.modules.conversation import FallbackReason, FallbackSpoken, ModelChoice
+from nestor.modules.conversation import AnswerFailed, ModelChoice
 from nestor.modules.journal import Journal
 from nestor.testing.cognition import LanguageModelContract, ScriptedModel
 from nestor.testing.journal import MemoryEventLog
@@ -55,20 +55,18 @@ async def test_when_a_model_fails_its_fallback_answers_and_the_journal_says_whic
     assert (fell.model, fell.fallback, fell.transient) == ("sonnet", "gemini", True)
     assert "Overloaded" in fell.error
     assert down.requests[0] == backup.requests[0], "the fallback is asked exactly what the model was"
-    assert await journal.history(FallbackSpoken) == []
+    assert await journal.history(AnswerFailed) == []
 
 
-async def test_a_chain_where_every_model_fails_ends_in_the_usual_apology(
-    make_agent: MakeAgent, journal: Journal
-) -> None:
+async def test_a_chain_where_every_model_fails_ends_as_a_failed_turn(make_agent: MakeAgent, journal: Journal) -> None:
     chain = [("sonnet", ScriptedModel(fail=OVERLOADED)), ("gemini", ScriptedModel(fail=OVERLOADED))]
     agent = make_agent(models=ModelChoice.single(FallingBack(chain, journal)))
 
     await agent.respond(asked("Quel temps fait-il ?")).collect()
 
     assert [(e.model, e.fallback) for e in await journal.history(ModelFellBack)] == [("sonnet", "gemini")]
-    [spoken] = await journal.history(FallbackSpoken)
-    assert spoken.reason is FallbackReason.MODEL_UNAVAILABLE
+    [failed] = await journal.history(AnswerFailed)
+    assert "Overloaded" in failed.reason, "what the last model said of it"
 
 
 async def test_a_model_that_fails_once_it_has_spoken_is_not_replaced(make_agent: MakeAgent, journal: Journal) -> None:
@@ -81,7 +79,7 @@ async def test_a_model_that_fails_once_it_has_spoken_is_not_replaced(make_agent:
 
     assert backup.requests == []
     assert await journal.history(ModelFellBack) == []
-    assert len(await journal.history(FallbackSpoken)) == 1
+    assert len(await journal.history(AnswerFailed)) == 1
 
 
 class Reading(ScriptedModel):

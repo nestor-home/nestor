@@ -58,15 +58,6 @@ def test_an_incomplete_or_unknown_configuration_is_rejected(raw: dict, tmp_path:
         plugin.create(raw, "satellites", services(tmp_path))
 
 
-@pytest.mark.parametrize(("configured", "said"), [({}, "voice-stt-down"), ({"stt_fallback": "Pardon ?"}, "Pardon ?")])
-def test_the_transcription_fallback_is_in_the_households_language_unless_configured(
-    tmp_path: Path, configured: dict[str, str], said: str
-) -> None:
-    channel = plugin.create({"voice": {**VOICE, **configured}}, "satellites", services(tmp_path))
-    assert isinstance(channel, SatellitesChannel) and channel._voice is not None
-    assert channel._voice._settings.stt_phrase == said
-
-
 @pytest.mark.parametrize(("configured", "seconds"), [({}, None), ({"conversation_ends_after_s": 120}, 120.0)])
 def test_each_turn_s_medium_decides_how_long_a_conversation_lasts_unless_configured(
     tmp_path: Path, configured: dict[str, int], seconds: float

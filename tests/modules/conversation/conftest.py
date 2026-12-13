@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from nestor.adapters.i18n import FluentLocalizer, catalogue_dirs
 from nestor.core import PersonId, utc_now
 from nestor.core.i18n import Locale
 from nestor.modules.channels import Address, InboundMessage, Medium, Sender, Surface
@@ -38,12 +37,12 @@ type Surfaces = Callable[[Address, Medium], Surface]
 
 
 def on(channel: str | None = None, **fields: Any) -> Surfaces:
-    """The test channels: `voice`, a device of the room its address names, anyone at home may use; the others bare,
-    `channel` with `fields` (`sends`, `conversation_ends_after_s`…)."""
+    """The test channels: `voice`, a device of the room its address names, anyone at home may use; the others bare;
+    `channel` with `fields` (`sends`, `signals`, `conversation_ends_after_s`…)."""
 
     def surface(address: Address, medium: Medium) -> Surface:
         if address.channel == "voice":
-            return Surface(
+            found = Surface(
                 channel="voice",
                 name="Reachy",
                 medium=medium,
@@ -52,8 +51,9 @@ def on(channel: str | None = None, **fields: Any) -> Surfaces:
                 abilities=("speak aloud", "hear the room"),
                 style="Use [laughs] sparingly.",
             )
-        bare = Surface.bare(address, medium)
-        return replace(bare, **fields) if address.channel == channel else bare
+        else:
+            found = Surface.bare(address, medium)
+        return replace(found, **fields) if address.channel == channel else found
 
     return surface
 
@@ -124,7 +124,6 @@ def make_agent(journal: Journal) -> MakeAgent:
             toolbox=Toolbox(
                 journal, tools, [*providers, *([speakers] if speakers else ())], results=results, blobs=blobs
             ),
-            localizer=FluentLocalizer(catalogue_dirs(["nestor"])),
             surfaces=surfaces or on(),
             presence=presence,
             context=context,

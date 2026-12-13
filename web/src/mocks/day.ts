@@ -782,7 +782,7 @@ export function day(now = Date.now()): JournalEvent[] {
     links: { delivery: "d-4" },
   });
 
-  // the kitchen light, with a slow model
+  // the kitchen light
   const s5 = { session: "s-lumiere" };
   const u6 = ev({
     ago: 61,
@@ -793,17 +793,6 @@ export function day(now = Date.now()): JournalEvent[] {
     channels: [VOICE],
     room: LIVING_ROOM,
     links: { ...s5, turn: "u-6", satellite: "reachy-living-room" },
-  });
-  ev({
-    ago: 60.95,
-    type: "conversation.fallback",
-    title: "Fallback answer: model too slow",
-    detail: fr("“One second…”", "« Une seconde… »"),
-    channels: [VOICE],
-    room: LIVING_ROOM,
-    tone: "warning",
-    links: { ...s5, turn: "u-6" },
-    record: { reason: "model_slow", waited_ms: 2500 },
   });
   ev({
     ago: 60.9,
@@ -835,6 +824,30 @@ export function day(now = Date.now()): JournalEvent[] {
     channels: [VOICE],
     room: LIVING_ROOM,
     links: { ...s5, turn: "u-6" },
+  });
+
+  // a question no model could answer: the device showed it failed, nothing was said
+  const failing = { session: "s-panne" };
+  ev({
+    ago: 58,
+    type: "conversation.turn.user",
+    title: "Mathis said",
+    detail: fr("Richie, what's on tomorrow?", "Richie, qu'est-ce qu'on a demain ?"),
+    people: [ref("mathis")],
+    channels: [VOICE],
+    room: LIVING_ROOM,
+    links: { ...failing, turn: "u-panne", satellite: "reachy-living-room" },
+  });
+  ev({
+    ago: 57.9,
+    type: "conversation.turn.failed",
+    title: "Richie could not answer: no model answered",
+    detail: "HTTP 529: Overloaded",
+    channels: [VOICE],
+    room: LIVING_ROOM,
+    tone: "warning",
+    links: { ...failing, turn: "u-panne" },
+    record: { reason: "HTTP 529: Overloaded" },
   });
 
   // two tasks running right now

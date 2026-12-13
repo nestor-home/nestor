@@ -63,13 +63,15 @@ class WhoIsHome(ABC):
 
 
 class LocalCommands(ABC):
-    """The home system's own assistant, for the usual commands it handles without a language model, faster and in
-    every language it speaks (Home Assistant's: its intents, its exposed devices, their aliases and areas). A request
-    it serves goes there first; what it does not understand goes on to the model.
+    """The home system's own assistant, for the usual actions it does without a language model, faster and in every
+    language it speaks (Home Assistant's: its intents, its exposed devices, their aliases and areas). A request it
+    serves goes there first; what it does not understand, and every question, go on to the model, whose words they
+    need.
 
-    Contract: `serves` is cheap; `handle` never raises, and never acts on what the household's rules say needs the
-    person's go-ahead, nor on what it cannot check first: those are `Passed.GUARDED`, left to the model and its
-    confirmations. The home system down or slow is `Passed.UNREACHABLE`, before anything was asked to be done; once it
+    Contract: `serves` is cheap; `handle` never raises, only acts, and never acts on what the household's rules say
+    needs the person's go-ahead, nor on what it cannot check first: those are `Passed.GUARDED`, left to the model and
+    its confirmations. A request that would only be answered is `Passed.QUESTION`, decided before anything runs where
+    it can tell. The home system down or slow is `Passed.UNREACHABLE`, before anything was asked to be done; once it
     was, it is `Handled.FAILED`, since part of it may have been done."""
 
     @abstractmethod
@@ -77,8 +79,8 @@ class LocalCommands(ABC):
         """Whether a request at `address`, said or typed (`medium`), goes to it first."""
 
     @abstractmethod
-    async def handle(self, text: str) -> LocalAnswer | Passed:
-        """What it did with `text`, or why it left it to the model."""
+    async def handle(self, text: str, language: str) -> LocalAnswer | Passed:
+        """What it did with `text`, said in `language` (`fr`), or why it left it to the model."""
 
 
 class MentionSource(ABC):

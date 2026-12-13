@@ -2,14 +2,13 @@
 
 transport in → wake gate (asleep: nothing further) → (voice listener) → STT → user turns (VAD, Smart Turn,
 backchannels) → assistant bridge
-→ response watcher → say → TTS (eager flush) → play → transport out → played text
+→ response watcher → TTS (eager flush) → transport out → played text
 """
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from pipecat.frames.frames import OutputAudioRawFrame
 from pipecat.observers.user_bot_latency_observer import LatencyBreakdown, MeasuredFrom, UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -20,7 +19,7 @@ from nestor.adapters.channels.satellites.settings import IDLE_S, LISTEN_S, QUEST
 from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, PlayedText
 from nestor.adapters.channels.satellites.voice.embodiment import Embodiment
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
-from nestor.adapters.channels.satellites.voice.resilience import Injector, Outage, SpeechFallbacks
+from nestor.adapters.channels.satellites.voice.resilience import SpeechFailures
 from nestor.adapters.channels.satellites.voice.speech import Speech
 from nestor.adapters.channels.satellites.voice.turns import user_turns
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
@@ -28,7 +27,7 @@ from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.adapters.models.pipecat import SAMPLE_RATE
 from nestor.adapters.models.pipecat.eager import ResponseWatcher
 from nestor.modules.behavior import Body
-from nestor.modules.channels import Address, Assistant
+from nestor.modules.channels import Address, Assistant, Signal
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +37,6 @@ OUT_SAMPLE_RATE = 24000
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SessionSettings:
     turns: TurnSettings = field(default_factory=TurnSettings)
-    stt_phrase: str  # said when the transcription fails (`voice-stt-down` in the household's language)
-    clips: Mapping[Outage, OutputAudioRawFrame] = field(default_factory=dict)
     quiet_s: float = 0.5  # silence required before an unprompted message is spoken
     listen_s: float = LISTEN_S  # how long the microphone stays open for speech after a wake or a question
     idle_s: float = IDLE_S  # how long a conversation stays open after an answer with nothing said to the assistant
@@ -60,10 +57,11 @@ class VoiceSession:
         wake: Wakefulness,
         body: Body | None = None,
         shown: Callable[[str], None] | None = None,
-        acknowledge: Callable[[], None] | None = None,
+        signal: Callable[[Signal], None] | None = None,
     ) -> None:
         """`wake` is the device's wake state; `body` is animated in sync with the played audio; `shown` receives what
-        is said, to show it; `acknowledge` shows a quick action done without a word."""
+        is said, to show it; `signal` shows a signal of the turn without a word (the reply's, and a speech provider
+        that failed)."""
         self.address, self.wake = address, wake
         self._gate = gate = WakeGate(
             wake, listen_s=settings.listen_s, idle_s=settings.idle_s, question_s=settings.question_s
@@ -78,9 +76,8 @@ class VoiceSession:
             listener=listener,
             quiet_s=settings.quiet_s,
             shown=shown,
-            acknowledge=acknowledge,
+            signal=signal,
         )
-        say, play = Injector(name="say"), Injector(name="play")
         pipeline = Pipeline(
             [
                 transport.input(),
@@ -90,23 +87,21 @@ class VoiceSession:
                 user_turns(settings.turns),
                 self._bridge,
                 ResponseWatcher(),
-                say,
                 speech.tts(),
-                play,
                 transport.output(),
                 played,
             ]
         )
         latency = UserBotLatencyObserver()
         latency.add_event_handler("on_latency_breakdown", self._log_latency)
-        fallbacks = SpeechFallbacks(say, play, stt_phrase=settings.stt_phrase, clips=settings.clips)
+        failures = [SpeechFailures(signal)] if signal is not None else []
         embodiment = [Embodiment(body, transport.output())] if body is not None else []
         self._worker = PipelineWorker(
             pipeline,
             params=PipelineParams(
                 audio_in_sample_rate=SAMPLE_RATE, audio_out_sample_rate=OUT_SAMPLE_RATE, enable_metrics=True
             ),
-            observers=[latency, fallbacks, *embodiment],
+            observers=[latency, *failures, *embodiment],
             idle_timeout_secs=None,
             enable_rtvi=False,
         )

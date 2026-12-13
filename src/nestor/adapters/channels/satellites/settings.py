@@ -2,13 +2,11 @@
 channel with a `voice` section does, and without the `voice` extra that fails with the requirement to install."""
 
 from dataclasses import dataclass
-from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from nestor.adapters.models.pipecat import PipecatSpeech, PipecatTranscription
 from nestor.core import Component, ContractError
-from nestor.core.i18n import Message
 from nestor.modules.channels import SpeechModel, TranscriptionModel
 from nestor.runtime.config import SPEECH_MODEL, TRANSCRIPTION_MODEL
 from nestor.runtime.plugins import ChannelSettings, Services
@@ -41,8 +39,6 @@ class VoiceSettings(BaseModel):
     transcription: str = Field(json_schema_extra=TRANSCRIPTION_MODEL)  # a model of `models` that hears people
     speech: str = Field(json_schema_extra=SPEECH_MODEL)  # a model of `models` that gives the assistant its voice
     style: str = ""  # how the assistant writes for this voice (e.g. the expression tags it performs)
-    stt_fallback: str | None = None  # said when the transcription fails; default: `voice-stt-down`
-    fallback_clips: Path | None = None  # `stt.wav` and `tts.wav`, played when the synthesis is down
     quiet_s: float = Field(default=0.5, ge=0)  # silence before an unprompted message is spoken
     # How long a device's microphone stays open for speech after it wakes or after a question, before it sleeps
     # again (`intent.sleep {no_speech}`); not measured yet.
@@ -70,7 +66,6 @@ def build(settings: SatellitesSettings, name: str, services: Services) -> Compon
     voice = None
     if settings.voice is not None:
         from nestor.adapters.channels.satellites.voice.audio import SatelliteVoice
-        from nestor.adapters.channels.satellites.voice.resilience import load_clips
         from nestor.adapters.channels.satellites.voice.session import SessionSettings
         from nestor.adapters.channels.satellites.voice.speech import ModelSpeech
 
@@ -85,14 +80,7 @@ def build(settings: SatellitesSettings, name: str, services: Services) -> Compon
             name,
             speech=ModelSpeech(transcription, speech),
             settings=SessionSettings(
-                stt_phrase=said.stt_fallback
-                if said.stt_fallback is not None
-                else services.localizer.format(Message.of("voice-stt-down"), services.locale),
-                quiet_s=said.quiet_s,
-                listen_s=said.listen_s,
-                idle_s=said.idle_s,
-                question_s=said.question_s,
-                clips=load_clips(said.fallback_clips),
+                quiet_s=said.quiet_s, listen_s=said.listen_s, idle_s=said.idle_s, question_s=said.question_s
             ),
         )
     return SatellitesChannel(

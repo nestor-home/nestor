@@ -26,6 +26,7 @@ from nestor.modules.channels import (
     MessageEnd,
     Reply,
     Sender,
+    Signal,
 )
 from nestor.runtime import Services
 from nestor.testing.channels import OGG, MessagingChannelContract, Platform, ScriptedAssistant
@@ -151,9 +152,11 @@ async def eventually(condition: Callable[[], bool], timeout_s: float = 2.0) -> N
             await asyncio.sleep(0.005)
 
 
-def echo(message: InboundMessage) -> str:
+def echo(message: InboundMessage) -> str | Signal:
     if message.text == "boom":
-        raise RuntimeError("the model is down")
+        raise RuntimeError("the assistant broke")
+    if message.text == "no model":
+        return Signal.FAILED
     return f"echo: {message.text}"
 
 
@@ -237,9 +240,10 @@ async def test_a_long_answer_is_sent_in_several_messages_cut_between_sentences(a
     assert all(len(text) <= MESSAGE_LIMIT and text.endswith(".") for text in texts)
 
 
-async def test_a_failing_answer_gets_an_apology_and_the_next_message_is_answered(api: FakeBotApi) -> None:
+@pytest.mark.parametrize("said", ["no model", "boom"], ids=["no model answered", "the assistant broke"])
+async def test_a_failing_answer_gets_an_apology_and_the_next_message_is_answered(api: FakeBotApi, said: str) -> None:
     async with serving(api, ScriptedAssistant(echo), apology="Oops."):
-        api.say("boom")
+        api.say(said)
         api.say("still there?")
         await eventually(lambda: len(api.sent) == 2)
     assert api.texts(ADA) == ["Oops.", "echo: still there?"]
@@ -261,6 +265,32 @@ async def test_a_reply_that_cannot_be_delivered_does_not_stop_the_chat(api: Fake
         api.say("second")
         await eventually(lambda: bool(api.sent))
     assert api.texts(ADA) == ["echo: second"]
+
+
+class _Unheard(Reply):
+    """An answer that never signals it was heard."""
+
+    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
+        await asyncio.sleep(0.1)
+        yield "Voilà."
+        yield MessageEnd()
+
+    async def interrupt(self, heard: str) -> None: ...
+
+
+class _UnheardAssistant(Assistant):
+    def identify(self, address: Address, sender: Sender) -> PersonId | None:
+        return PersonId(sender.id)
+
+    def respond(self, message: InboundMessage) -> Reply:
+        return _Unheard()
+
+
+async def test_typing_starts_only_once_the_assistant_heard_the_message(api: FakeBotApi) -> None:
+    async with serving(api, _UnheardAssistant()):
+        api.say("think hard")
+        await eventually(lambda: bool(api.sent))
+    assert api.actions == []
 
 
 async def test_typing_is_shown_and_renewed_while_the_answer_is_produced(api: FakeBotApi) -> None:
@@ -481,7 +511,8 @@ class _LookingUp(Reply):
     def __init__(self, done: asyncio.Event) -> None:
         self._done = done
 
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
+    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
+        yield Signal.HEARD
         yield "Je regarde où en sont les tests."
         yield MessageEnd()
         await self._done.wait()

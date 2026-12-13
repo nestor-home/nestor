@@ -41,7 +41,7 @@ from typing import Any, Literal
 from nestor.bench.errors import BenchError
 from nestor.bench.ports import Knobs, Suite, Trial
 from nestor.bench.types import Better, Case, CaseResult, Dataset, Finding, Metric, Summary, Unit
-from nestor.core import ContractError, PersonId
+from nestor.core import PersonId
 from nestor.core.i18n import Message
 from nestor.modules.channels import Address, InboundMessage, Sender
 from nestor.modules.cognition import TurnStatus
@@ -53,8 +53,8 @@ from nestor.modules.cognition.tools import Risk, Tool, Toolbox, ToolCalled, Tool
 from nestor.modules.conversation import (
     Agent,
     AgentSettings,
+    AnswerFailed,
     Attachments,
-    FallbackSpoken,
     ModelChoice,
 )
 from nestor.modules.home import Device, HomeContext, Room
@@ -164,7 +164,7 @@ class Routing(Suite[None, RoutingKnobs]):
         }
         tiers = _tiers(case.data["expected"]) or ()
         right = next((routes for tier in tiers if (routes := [r for r in tier if r in offered])), [NONE])
-        events = agent.journal.subscribe(ToolCalled, FallbackSpoken)
+        events = agent.journal.subscribe(ToolCalled, AnswerFailed)
         async with tasks:  # the tasks seeded, as the journal tells them
             reply = agent.respond(
                 InboundMessage(address=CHAT, sender=Sender("bench", person=person.id), text=str(case.data["said"]))
@@ -172,7 +172,7 @@ class Routing(Suite[None, RoutingKnobs]):
             said = "".join([chunk async for chunk in reply if isinstance(chunk, str)]).strip()
         events.close()
         calls = [event async for event in events]
-        failed = any(isinstance(e, FallbackSpoken) for e in calls)
+        failed = any(isinstance(e, AnswerFailed) for e in calls)
         called = [e for e in calls if isinstance(e, ToolCalled)]
         routes = [_route(e) for e in called]
         target, named = case.data.get("target"), str(called[0].arguments.get("name", "")) if called else None
@@ -322,9 +322,7 @@ async def _seed(journal: Journal, task: Mapping[str, Any], owner: PersonId) -> s
 def _agent(trial: Trial[RoutingKnobs]) -> tuple[Agent, TaskManager]:
     """The agent as the runtime builds it, with the variant's persona, written model, executors and tools, for one
     round, its tools never run; and its task manager, to start once the case's tasks are seeded."""
-    config, localizer = trial.config, trial.localizer
-    if localizer is None:
-        raise ContractError("the routing suite runs the agent: it needs the engine's localizer")
+    config = trial.config
     journal = Journal(MemoryEventLog())
     household = Household(p.to_person() for p in config.household)
     tasks = TaskManager(journal, trial.executors)
@@ -340,7 +338,6 @@ def _agent(trial: Trial[RoutingKnobs]) -> tuple[Agent, TaskManager]:
     agent = Agent(
         models=ModelChoice.single(trial.model("written")),
         persona=config.persona.to_persona(),
-        localizer=localizer,
         journal=journal,
         household=household,
         toolbox=Toolbox(journal, tools=tools),

@@ -208,7 +208,7 @@ class SpeakerId(Suite[Household, Knobs]):
 
     async def _enroll(self, voices: Voices, speaker: str, phrases: tuple[Path, ...], needed: int) -> int | None:
         """Say the phrases until the core keeps `needed` of them; how many were said, None when they ran out."""
-        enrollment = voices.begin(PersonId(speaker), by=None, where=f"bench:{speaker}")
+        enrollment = voices.begin(PersonId(speaker), by=None)
         for said, path in enumerate(phrases, start=1):
             phrase = enrollment.next
             assert phrase is not None  # the enrollment is not complete yet

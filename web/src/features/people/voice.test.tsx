@@ -129,7 +129,6 @@ describe("recording a voice", () => {
 
     expect(await within(dialog).findByRole("heading", { name: "I recognise Jules's voice" })).toBeInTheDocument();
     expect(db.voices.jules).toMatchObject({ enrolled: true, learning: false });
-    expect(dialog).toHaveTextContent("say “Richie, learn to recognise my voice”");
     await user.click(within(dialog).getByRole("button", { name: "Try it" }));
     await within(dialog).findByText("Say something…");
     await speak();

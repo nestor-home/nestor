@@ -2,8 +2,8 @@
 
 `ProtocolProbe` plays the core on one link of the satellite under test, once the gateway accepted its
 `hello`: it answers `welcome`, sends one intent of each kind the device may receive
-(`intent.identify` only to a device allowed `device.identify`, `intent.acknowledge` only to one allowed
-`device.acknowledge`, `intent.text` only to one allowed `text.display`, `intent.update` for a version it never
+(`intent.identify` only to a device allowed `device.identify`, `intent.acknowledge` of each meaning only to one
+allowed `device.acknowledge`, `intent.text` only to one allowed `text.display`, `intent.update` for a version it never
 reported only to one allowed `device.update`)
 and expects each to be acknowledged in time, and checks that every message it receives, observations
 and typed text included, follows the contract and what the device was allowed. A device allowed
@@ -31,6 +31,7 @@ from nestor.modules.satellites import (
     UPDATE,
     VIDEO_CAPTURE,
     Manifest,
+    Meaning,
     MediaRelay,
     Online,
     Pairing,
@@ -133,8 +134,9 @@ class ProtocolProbe:
             sent = wire.encode(intent)
             session.send(sent)
             ack = await reader.ack_of(sent["id"], self.ack_deadline_s)
+            named = f"{intent.message_type} {intent.meaning}" if isinstance(intent, wire.AcknowledgeIntent) else None
             findings.add(
-                Message.of("conformance-acknowledges", connection=connection, intent=intent.message_type,
+                Message.of("conformance-acknowledges", connection=connection, intent=named or intent.message_type,
                            seconds=self.ack_deadline_s),
                 ack,
                 Message.of("conformance-no-ack"),
@@ -158,7 +160,7 @@ def _intents_for(capabilities: frozenset[Capability]) -> list[wire.Message]:
     if IDENTIFY in capabilities:
         intents.append(wire.IdentifyIntent())
     if ACKNOWLEDGE in capabilities:
-        intents.append(wire.AcknowledgeIntent())
+        intents += [wire.AcknowledgeIntent(meaning=meaning) for meaning in Meaning]
     if TEXT_DISPLAY in capabilities:
         intents.append(wire.TextIntent(text="Hello."))
     if UPDATE in capabilities:

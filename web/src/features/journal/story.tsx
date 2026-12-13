@@ -282,13 +282,13 @@ function Between({ turn, open, unfolded }: { turn: Turn; open: (position: number
   if (!calls.length && !spawns.length && !others.length) return null;
   const seconds = calls.reduce((n, c) => n + (c.ended?.outcome?.duration_s ?? 0), 0);
   const failed = calls.some((c) => c.ended?.outcome?.ok === false) || others.some((i) => i.tone === "warning");
-  const fallback = others.some((i) => is(i, "fallback"));
+  const unanswered = others.some((i) => is(i, "failed"));
   const memory = others.some((i) => is(i, "memory"));
   const files = [...calls.map((c) => c.ended), ...others].reduce((n, i) => n + (i?.attachments.length ?? 0), 0);
   const parts = [
     calls.length ? `${t("jr-tool-count", { count: calls.length })}${seconds ? ` · ${duration(seconds)}` : ""}` : null,
     files ? t("jr-file-count", { count: files }) : null,
-    fallback ? t("jr-fallback") : null,
+    unanswered ? t("jr-unanswered") : null,
     memory ? t("jr-memory-kept") : null,
   ].filter(Boolean);
   return (
@@ -322,7 +322,7 @@ function Between({ turn, open, unfolded }: { turn: Turn; open: (position: number
               className="size-3.5 transition-transform group-data-panel-open/between:rotate-90"
               aria-hidden="true"
             />
-            {failed || fallback ? (
+            {failed || unanswered ? (
               <span aria-hidden="true" className={cn("size-1.5 rounded-full", failed ? "bg-brick" : "bg-amber")} />
             ) : null}
             {parts.join(" · ") || t("jr-details")}

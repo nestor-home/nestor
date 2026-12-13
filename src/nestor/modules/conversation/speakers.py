@@ -18,12 +18,10 @@ again.
 
 import asyncio
 import logging
-import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from nestor.core import PersonId
-from nestor.core.i18n import Message
 from nestor.modules.channels import InboundMessage
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
@@ -40,15 +38,9 @@ HOW_TO_TELL = (
     'and your answer depends on who it is (their agenda, "remind me", "as usual", something about them), first ask '
     "who it is in a few words, then call speaker_is with the answer. Never ask for what anyone at home may do: "
     "lights, heating, a timer, a shared list, a question. Knowing who speaks personalises your answer; it never "
-    "authorises a sensitive action."
+    "authorises a sensitive action. To be recognised by their voice, a person records it from their own account in the "
+    "admin: never on a satellite, and you cannot start it."
 )
-
-RECORD_VOICE = (
-    "Start recording the voice of whoever speaks, once they said who they are, so that you recognise it on every "
-    "satellite. They agree to keep a voiceprint of it (never the recording), which improves as they talk, and they "
-    "can erase it at any time from the admin. They then repeat five sentences aloud. Only on a satellite."
-)
-_WORD = re.compile(r"\w+")
 
 
 class Speakers(ContextProvider, ToolProvider):
@@ -60,13 +52,11 @@ class Speakers(ContextProvider, ToolProvider):
         household: Household,
         voices: Voices | None = None,
         *,
-        say: Callable[[Message], str] = str,
         wait_s: float = 0.5,
     ) -> None:
-        """`say` renders what is said in the household's language (the phrases to repeat); `wait_s` is how long a
-        turn waits for its voice to be recognised (computed while the speech is transcribed, usually ready before)."""
+        """`wait_s` is how long a turn waits for its voice to be recognised (computed while the speech is transcribed,
+        usually ready before)."""
         self.journal, self.household, self.voices, self.wait_s = journal, household, voices, wait_s
-        self._say = say
         self._learning: set[asyncio.Task[None]] = set()
         self._rooms: dict[str, _Room] = {}  # by session of a shared device: its conversation in progress
 
@@ -103,24 +93,6 @@ class Speakers(ContextProvider, ToolProvider):
     async def close(self) -> None:
         await asyncio.gather(*self._learning, return_exceptions=True)
 
-    async def enrolling(self, message: InboundMessage) -> str | None:
-        """When the room is recording someone's voice and this turn repeats the phrase asked, what to say next;
-        `None` for any other turn, which also ends a recording the person walked away from."""
-        voices = self.voices
-        enrollment = voices.enrolling(message.address.conversation) if voices and message.sender is None else None
-        if voices is None or enrollment is None or (phrase := enrollment.next) is None:
-            return None
-        if not _alike(message.text, self._say(Message.of(enrollment.phrases[phrase]))):
-            voices.abandon(enrollment.id)
-            return None
-        check = voices.take_heard(enrollment.id, phrase, message.heard)
-        following = enrollment.next
-        if following is None:
-            await voices.finish(enrollment.id)
-            return self._say(Message.of("voice-enroll-done"))
-        said = "voice-enroll-next" if check.problem is None else f"voice-again-{check.problem.value.replace('_', '-')}"
-        return self._say(Message.of(said, phrase=self._say(Message.of(enrollment.phrases[following]))))
-
     def name_of(self, speaker: Speaker) -> str | None:
         return self.household.name_of(speaker.person, "") or None
 
@@ -144,11 +116,7 @@ class Speakers(ContextProvider, ToolProvider):
             run=self._declare,
             risk=Risk.READ,
         )
-        if self.voices is None:
-            return (declare,)
-        nothing = {"type": "object", "properties": {}}
-        record = Tool(spec=ToolSpec("record_voice", RECORD_VOICE, nothing), run=self._record, risk=Risk.SENSITIVE)
-        return (declare, record)
+        return (declare,)
 
     async def _declare(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
         if context.speaker.by is Identified.ACCOUNT:
@@ -182,15 +150,6 @@ class Speakers(ContextProvider, ToolProvider):
             await voices.unlearn(mistaken)
         return {"speaker": person.name}
 
-    async def _record(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
-        """Runs once the person confirmed it in writing: the room starts asking for the phrases."""
-        assert self.voices is not None  # offered only with voices
-        if context.person is None:
-            raise ToolFailed("ask who is speaking first, then call speaker_is")
-        enrollment = self.voices.begin(context.person, by=context.person, where=context.address.conversation)
-        first = self._say(Message.of(enrollment.phrases[0]))
-        return {"status": "recording", "say_exactly": self._say(Message.of("voice-enroll-start", phrase=first))}
-
     # --- helpers ---------------------------------------------------------------------------------
 
     async def _learn(self, voices: Voices, heard: Heard, turn: UserTurn) -> None:
@@ -207,12 +166,6 @@ class Speakers(ContextProvider, ToolProvider):
         if found is None:
             raise ToolFailed(f"nobody named {said!r} in the household")
         return found
-
-
-def _alike(said: str, phrase: str) -> bool:
-    """Whether a transcript is an attempt at the phrase: it shares at least a third of its words."""
-    words = {w.casefold() for w in _WORD.findall(phrase)}
-    return bool(words) and len(words & {w.casefold() for w in _WORD.findall(said)}) * 3 >= len(words)
 
 
 @dataclass(frozen=True, slots=True)

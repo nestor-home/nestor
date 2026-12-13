@@ -40,7 +40,6 @@ from nestor.modules.journal import FileRef, Journal
 from nestor.testing.channels import OGG, InMemoryChannel, ScriptedSpeech
 from nestor.testing.cognition import ScriptedModel
 from nestor.testing.home import StaticPresence
-from nestor.testing.i18n import EchoLocalizer
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
 TELEGRAM = Address("telegram", "42")
@@ -86,7 +85,6 @@ def courier(
         persona=Persona(name="Richie", character="Tu es Richie."),
         journal=journal,
         household=Household([MATHIS]),
-        localizer=EchoLocalizer(),
         toolbox=Toolbox(journal),
     )
     return (

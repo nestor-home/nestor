@@ -9,6 +9,7 @@ from nestor.adapters.documents import FileReader
 from nestor.core import ModelType, PersonId
 from nestor.modules.channels import (
     Address,
+    Answer,
     Attachment,
     AttachmentKind,
     InboundMessage,
@@ -260,7 +261,7 @@ async def test_a_picture_a_tool_drew_goes_with_the_last_message_where_the_channe
         blobs=blobs,
         surfaces=on("telegram", sends=sends),
     )
-    [answer] = [a async for a in agent.respond(sent("dessine-moi Nestor")).answers()]
+    [answer] = [a async for a in agent.respond(sent("dessine-moi Nestor")).answers() if isinstance(a, Answer)]
 
     picture = PNG + b"un galet en noeud papillon"
     assert answer.text == "Voilà ton dessin."
@@ -282,7 +283,7 @@ async def test_an_answer_to_a_voice_message_goes_back_recorded_and_written_to_be
     model = ScriptedModel("D'accord.")
     attachments = Attachments(MemoryBlobStore(), transcription=ScriptedTranscription(), speech=speech)
     agent = make_agent(model=model, attachments=attachments, surfaces=surfaces)
-    [answer] = [a async for a in agent.respond(sent("", VOICE_NOTE)).answers()]
+    [answer] = [a async for a in agent.respond(sent("", VOICE_NOTE)).answers() if isinstance(a, Answer)]
     system = model.requests[0].messages[0].content
     assert ("goes back as a voice message" in system) is voiced
     recorded = answer.voice
@@ -295,7 +296,7 @@ async def test_an_answer_that_cannot_be_recorded_is_written(make_agent: MakeAgen
     speech = ScriptedSpeech(failing=True)
     attachments = Attachments(MemoryBlobStore(), transcription=ScriptedTranscription(), speech=speech)
     agent = make_agent(model=ScriptedModel("Le pain est noté."), attachments=attachments, surfaces=SPEAKING)
-    [answer] = [a async for a in agent.respond(sent("", VOICE_NOTE)).answers()]
+    [answer] = [a async for a in agent.respond(sent("", VOICE_NOTE)).answers() if isinstance(a, Answer)]
     assert (answer.text, answer.voice) == ("Le pain est noté.", None)
 
 

@@ -16,25 +16,16 @@ journal-assistant-answered = { $assistant } answered
 journal-assistant-interrupted = { $assistant } answered (interrupted)
 journal-answer-withheld = { $assistant } kept silent: it was not spoken to
 journal-handled-at-home = { $outcome ->
-    [acted] { $told ->
-        [false] Done by the home system, acknowledged without a word
-       *[true] Done by the home system
-    }
-    [answered] Answered by the home system
+    [acted] Done by the home system, without a word
    *[failed] The home system could not do it
 }
 journal-passed-by-home = { $reason ->
     [guarded] Left to the model: it needs the person's go-ahead
     [unreachable] Left to the model: the home system could not be asked
+    [question] Left to the model: a question, which takes words
    *[not_understood] Left to the model: the home system did not understand
 }
-journal-fallback = Fallback answer: { $reason ->
-    [model_unavailable] model unavailable
-    [model_slow] model too slow
-    [recognition_unavailable] speech recognition unavailable
-    [synthesis_unavailable] speech synthesis unavailable
-   *[other] { $reason }
-}
+journal-answer-failed = { $assistant } could not answer: no model answered
 journal-answer-cut = Answer interrupted
 journal-model-fell-back = { $model } failed: { $fallback } takes over
 journal-conversation-titled = Conversation titled “{ $title }”
@@ -354,7 +345,7 @@ journal-login-failed = { $known ->
 }
 
 journal-speaker-declared = { $person } gave their name
-journal-voice-enrolled = { $person }'s voice recorded ({ $where })
+journal-voice-enrolled = { $person }'s voice recorded
 journal-voice-forgotten = { $learned ->
     [yes] Learning of { $person }'s voice erased
    *[no] { $person }'s voice erased

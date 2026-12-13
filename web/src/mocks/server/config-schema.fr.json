@@ -7925,67 +7925,6 @@
                     "help": null
                   }
                 },
-                "stt_fallback": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null,
-                  "title": "Stt Fallback",
-                  "x-nestor": {
-                    "field": "stt_fallback",
-                    "title_id": "config-channel-satellites-voicesettings-stt_fallback",
-                    "help_id": "config-channel-satellites-voicesettings-stt_fallback-help",
-                    "fallback_title_id": "config-field-stt_fallback",
-                    "secret": false,
-                    "secret_values": false,
-                    "advanced": false,
-                    "group": "channel-satellites-voicesettings",
-                    "reference": null,
-                    "model_type": null,
-                    "brands": null,
-                    "suggest_keys": null,
-                    "suggest_values": null,
-                    "variants": null,
-                    "title": "Phrase dite si la transcription échoue",
-                    "help": null
-                  }
-                },
-                "fallback_clips": {
-                  "anyOf": [
-                    {
-                      "format": "path",
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null,
-                  "title": "Fallback Clips",
-                  "x-nestor": {
-                    "field": "fallback_clips",
-                    "title_id": "config-channel-satellites-voicesettings-fallback_clips",
-                    "help_id": "config-channel-satellites-voicesettings-fallback_clips-help",
-                    "fallback_title_id": "config-field-fallback_clips",
-                    "secret": false,
-                    "secret_values": false,
-                    "advanced": false,
-                    "group": "channel-satellites-voicesettings",
-                    "reference": null,
-                    "model_type": null,
-                    "brands": null,
-                    "suggest_keys": null,
-                    "suggest_values": null,
-                    "variants": null,
-                    "title": "Dossier des clips de secours",
-                    "help": "stt.wav et tts.wav, joués si la transcription ou la synthèse tombe en panne."
-                  }
-                },
                 "quiet_s": {
                   "default": 0.5,
                   "minimum": 0,

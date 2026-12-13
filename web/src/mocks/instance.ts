@@ -147,7 +147,6 @@ export function document(): ConfigDocument {
         voice: {
           transcription: "scribe",
           speech: "victor",
-          stt_fallback: "I can't hear you very well, my connection is playing up.",
         },
       },
       { kind: "web" },

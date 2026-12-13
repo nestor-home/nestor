@@ -28,7 +28,6 @@ from nestor.testing.channels import InMemoryChannel
 from nestor.testing.cognition import ScriptedModel
 from nestor.testing.cognition.model import Reply
 from nestor.testing.home import StaticPresence
-from nestor.testing.i18n import EchoLocalizer
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
 # a Telegram bot named as the household calls it: a channel is asked for by its name or its kind
@@ -61,7 +60,6 @@ class Home:
             persona=Persona(name="Richie", character="Tu es Richie."),
             journal=self.journal,
             household=self.household,
-            localizer=EchoLocalizer(),
             toolbox=Toolbox(self.journal, providers=[self.tools]),
             context=[self.tools],
         )

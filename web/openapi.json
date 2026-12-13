@@ -16063,7 +16063,7 @@
           "person",
           "assistant",
           "note",
-          "fallback",
+          "failed",
           "tool"
         ],
         "title": "ChatRole"

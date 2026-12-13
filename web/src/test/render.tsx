@@ -99,7 +99,7 @@ const TITLE_OF: Record<string, string> = {
   "conversation.turn.user": "Jules said",
   "conversation.turn.assistant": "Richie answered",
   "conversation.turn.cut": "Answer cut off",
-  "conversation.fallback": "Fallback answer: model too slow",
+  "conversation.turn.failed": "Richie could not answer: no model answered",
   "agent.tool.called": "Tool weather called",
   "agent.tool.completed": "Tool weather finished in 1.2 s",
   "task.created": "Task T opened with hermes: The quote",

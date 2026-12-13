@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 
-from nestor.modules.channels import LiveAnswer, MessageEnd, Reply
+from nestor.modules.channels import Failed, LiveAnswer, MessageEnd, Reply, Signal
 
 
 class Writing(Reply):
@@ -34,3 +34,18 @@ async def test_stopping_counts_each_message_shown_whole_and_ends_the_answer() ->
     assert len(seen) == 3
     assert reply.heard == "Je regarde. Voici", "the first message whole, then what came of the second"
     assert live.over and over == [live]
+
+
+class NoModel(Reply):
+    """A message heard, which no model could answer."""
+
+    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
+        yield Signal.HEARD
+        yield Signal.FAILED
+
+    async def interrupt(self, heard: str) -> None: ...
+
+
+async def test_an_answer_no_model_could_write_ends_as_failed_for_the_page() -> None:
+    live = LiveAnswer(NoModel(), lambda _: None)
+    assert [part async for part in live.parts()] == [Failed()]

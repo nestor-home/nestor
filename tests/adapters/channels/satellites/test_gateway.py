@@ -22,9 +22,20 @@ from nestor.adapters.channels.satellites.voice.audio import SatelliteVoice
 from nestor.adapters.channels.satellites.voice.session import SessionSettings
 from nestor.core import ContractError, PersonId, ProviderError
 from nestor.modules.behavior import HEAD_MOTION, Behavior, Expression
-from nestor.modules.channels import Address, Assistant, InboundMessage, Medium, MessageEnd, Reply, Sender, Surface
+from nestor.modules.channels import (
+    Address,
+    Assistant,
+    InboundMessage,
+    Medium,
+    MessageEnd,
+    Reply,
+    Sender,
+    Signal,
+    Surface,
+)
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
+    ACKNOWLEDGE,
     AUDIO_CAPTURE,
     AUDIO_PLAYBACK,
     CORE_PEER,
@@ -39,6 +50,7 @@ from nestor.modules.satellites import (
     IceServers,
     LinkEnd,
     Manifest,
+    Meaning,
     Pairing,
     PairingMethod,
     PersonDetected,
@@ -54,6 +66,7 @@ from nestor.modules.satellites import (
     wire,
 )
 from nestor.modules.satellites.types import DeclaredCapability
+from nestor.testing.channels import ScriptedAssistant
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 from nestor.testing.satellites import SOFTWARE
 
@@ -107,7 +120,7 @@ async def home(
     port = _free_port()
     replay = ReplayTransport([])
     speech = FakeSpeech(lambda: ScriptedSTT(replay, []), lambda: ToneTTS(replay.clock, secs_per_char=0.02))
-    said = SatelliteVoice("satellites", speech=speech, settings=SessionSettings(stt_phrase="Je t'entends mal."))
+    said = SatelliteVoice("satellites", speech=speech, settings=SessionSettings())
     channel = SatellitesChannel("satellites", host="127.0.0.1", port=port, voice=said if voice else None, ice=ice)
     channel.host_satellites(pairing, journal, words)
     async with pairing, words, channel:
@@ -226,6 +239,23 @@ async def test_typed_text_is_answered_in_writing_on_a_screen() -> None:
     assert answer == wire.TextIntent(text="Il fait 21 degrés.")
     (message,) = assistant.messages
     assert (message.address, message.text, message.medium) == (KITCHEN, "Quelle température ?", Medium.WRITTEN)
+
+
+@pytest.mark.parametrize(("ending", "meaning"), [(Signal.DONE, Meaning.DONE), (Signal.FAILED, Meaning.FAILED)])
+async def test_a_turn_s_signals_are_shown_by_the_device_it_came_from_when_it_is_allowed_to(
+    ending: Signal, meaning: Meaning
+) -> None:
+    showing = replace(SCREEN, capabilities=(*SCREEN.capabilities, DeclaredCapability(ACKNOWLEDGE)))
+    async with home(voice=False, assistant=ScriptedAssistant(lambda _: ending)) as (channel, pairing, _, url):
+        token = await paired(pairing, showing)
+        async with websockets.connect(link_url(url, showing.device.id)) as link:
+            await link.send(hello(showing, token))
+            await received(link)
+            surface = channel.surface(KITCHEN, Medium.WRITTEN)
+            await link.send(json.dumps(wire.encode(wire.TextInput(text="Allume la lumière"))))
+            shown = [await received(link), await received(link)]
+    assert surface.signals == frozenset(Signal)
+    assert shown == [wire.AcknowledgeIntent(meaning=Meaning.HEARD), wire.AcknowledgeIntent(meaning=meaning)]
 
 
 async def test_typed_text_on_a_device_without_a_screen_is_answered_aloud() -> None:

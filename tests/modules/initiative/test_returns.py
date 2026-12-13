@@ -38,7 +38,6 @@ from nestor.modules.journal import Journal
 from nestor.testing.channels import InMemoryChannel
 from nestor.testing.cognition import FakeRemote, ScriptedExecutor, ScriptedModel, ScriptedRemoteExecutor, turn_ended
 from nestor.testing.cognition.images import PNG
-from nestor.testing.i18n import EchoLocalizer
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
 TELEGRAM = Address("telegram", "42")
@@ -95,7 +94,6 @@ class Home:
             persona=Persona(name="Richie", character="Tu es Richie."),
             journal=self.journal,
             household=self.household,
-            localizer=EchoLocalizer(),
             toolbox=Toolbox(self.journal, tools, blobs=self.blobs),
             settings=AgentSettings(written_tool_wait_s=tool_wait_s),
         )

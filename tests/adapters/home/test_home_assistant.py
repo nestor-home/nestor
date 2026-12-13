@@ -110,6 +110,9 @@ class FakeHomeAssistant:
         self.chatter = False  # True: messages of unknown types are sent between replies
         self.intents: dict[str, dict[str, Any]] = {}  # sentence → what Assist's debug matches (without acting)
         self.answers: dict[str, dict[str, Any]] = {}  # sentence → what Assist's agent answers once it acts
+        # Home Assistant's own language, for a command that names none; the sentences above are French: Assist
+        # matches a sentence only against the intents of the language it is asked in
+        self.language = "en"
         self.processed: list[str] = []  # the sentences Assist was asked to act on
         self.slow_process = False  # True: Assist acts but never answers
         self.attempts = 0
@@ -260,16 +263,23 @@ class FakeHomeAssistant:
             case "subscribe_events":
                 self._subscribers.setdefault(connection, {})[message["event_type"]] = message_id
             case "conversation/agent/homeassistant/debug":
-                result = {"results": [self.intents.get(sentence) for sentence in message["sentences"]]}
+                french = message.get("language", self.language) == "fr"
+                result = {"results": [self.intents.get(s) if french else None for s in message["sentences"]]}
             case "conversation/process":
                 assert message["agent_id"] == "conversation.home_assistant"
                 self.processed.append(message["text"])
                 if self.slow_process:
                     return
-                result = {"response": self.answers.get(message["text"]), "conversation_id": "01JCONV"}
+                french = message.get("language", self.language) == "fr"
+                answer = self.answers.get(message["text"]) if french else _not_understood()
+                result = {"response": answer, "conversation_id": "01JCONV"}
         if kind in self.malformed:
             result = [{"entity_id": 42}]
         await connection.send(json.dumps({"id": message_id, "type": "result", "success": True, "result": result}))
+
+
+def _not_understood() -> dict[str, Any]:
+    return {"response_type": "error", "speech": {"plain": {"speech": "Sorry"}}, "data": {"code": "no_intent_match"}}
 
 
 async def settle(condition: Callable[[], bool], timeout_s: float = 2.0) -> None:

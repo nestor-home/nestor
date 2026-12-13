@@ -22,11 +22,12 @@ from pipecat.services.stt_service import STTService
 from pipecat.services.tts_service import TTSService
 from pipecat.utils.time import time_now_iso8601
 
+from nestor.adapters.channels.satellites.link import MEANINGS
 from nestor.adapters.channels.satellites.voice.speech import Speech
 from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.adapters.models.pipecat.eager import EagerSentenceFlush
 from nestor.core import Capability, PersonId, utc_now
-from nestor.modules.channels import Address, Assistant, InboundMessage, MessageEnd, Reply, Sender
+from nestor.modules.channels import Address, Assistant, InboundMessage, MessageEnd, Reply, Sender, Signal
 from nestor.modules.identity import Heard
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Satellite, Wake, wire
@@ -261,5 +262,5 @@ class FakeLink:
     def identify(self) -> None:
         self.send(wire.IdentifyIntent())
 
-    def acknowledge(self) -> None:
-        self.send(wire.AcknowledgeIntent())
+    def signal(self, signal: Signal) -> None:
+        self.send(wire.AcknowledgeIntent(meaning=MEANINGS[signal]))

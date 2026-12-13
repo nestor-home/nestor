@@ -15,7 +15,7 @@ from nestor.modules.conversation.events import (
     NotificationTurn,
     UserTurn,
 )
-from nestor.modules.conversation.types import Attached, Notification
+from nestor.modules.conversation.types import Attached, Handled, Notification
 from nestor.modules.identity import Identified, Speaker
 from nestor.modules.journal import FileRef
 
@@ -55,10 +55,14 @@ def addressed[E: InExchange](events: Iterable[E]) -> list[E]:
 
 
 def _done_at_home(event: HandledAtHome) -> str:
-    """A quick action the home system's own assistant did without a word, as the model reads it: a note from the home,
-    not words of anyone here nor its own."""
-    what = "; ".join(part for part in (event.done, event.speech) if part)
-    return f"[From the home system, not said by anyone here: its own assistant did it at once, without a word: {what}]"
+    """An action the home system's own assistant took for the turn, as the model reads it: a note from the home, not
+    words of anyone here nor its own. Done, nothing was said of it; failed, part of it may be done."""
+    said = f"; it wrote: {event.speech}" if event.speech else ""
+    if event.outcome is Handled.FAILED:
+        what = f"its own assistant tried and failed, part of it may be done: {event.done}{said}"
+    else:
+        what = f"its own assistant did it at once, without a word: {event.done}"
+    return f"[From the home system, not said by anyone here: {what}]"
 
 
 def heard(events: Iterable[Event]) -> dict[str, str]:
@@ -171,7 +175,7 @@ def to_messages(
             messages.append(notification_message(notification, shown, sees))
         elif isinstance(event, AssistantTurn) and (text := cut.get(event.id, event.text)):
             messages.append(Message(role=Role.ASSISTANT, content=text))
-        elif isinstance(event, HandledAtHome) and not event.told:  # done without a word: the model knows it
+        elif isinstance(event, HandledAtHome):  # what the home did for the turn: the model knows it
             messages.append(Message.user(_done_at_home(event)))
         elif isinstance(event, ToolCalled) and (result := results.get(event.call_id)):
             call = ToolCall(event.call_id, event.name, event.arguments)

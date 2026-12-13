@@ -3,9 +3,7 @@ voice, a name said, or someone of the household nobody knows; the agent asks whe
 
 import json
 
-from nestor.adapters.i18n import FluentLocalizer, catalogue_dirs
 from nestor.core import PersonId
-from nestor.core.i18n import Locale, Message
 from nestor.modules.channels import Address, Medium
 from nestor.modules.cognition.model import ModelRequest, ToolCall
 from nestor.modules.cognition.tools import ToolContext, ToolFailed
@@ -27,12 +25,10 @@ from .conftest import MATHIS, VOICE, MakeAgent, message
 
 LEA = Person(id=PersonId("lea"), name="Léa", accounts=(Account.parse("telegram:7"),))
 HOME = Household([MATHIS, LEA])
-FR = Locale("fr-FR")
 
 
 def speakers(journal: Journal, voices: Voices | None = None) -> Speakers:
-    localizer = FluentLocalizer(catalogue_dirs(["nestor"]))
-    return Speakers(journal, HOME, voices, say=lambda m: localizer.format(m, FR))
+    return Speakers(journal, HOME, voices)
 
 
 async def voices_of(journal: Journal, *people: str) -> Voices:
@@ -40,7 +36,7 @@ async def voices_of(journal: Journal, *people: str) -> Voices:
     found = Voices(TaggedVoices(), MemoryVoiceprintStore(), journal)
     await found.start()
     for person in people:
-        enrollment = found.begin(PersonId(person), by=None, where="admin", learning=True)
+        enrollment = found.begin(PersonId(person), by=None, learning=True)
         for phrase in range(len(enrollment.phrases)):
             await found.take(enrollment.id, phrase, tagged(person, take=100 + phrase))
         await found.finish(enrollment.id)
@@ -268,39 +264,21 @@ async def test_an_account_needs_no_declaration(journal) -> None:
         raise AssertionError("an account cannot be overridden by a name")
 
 
-async def test_a_voice_is_recorded_aloud_on_a_satellite_phrase_by_phrase(journal) -> None:
-    voices = await voices_of(journal)
-    found = speakers(journal, voices)
-    record = {t.name: t for t in found.tools()}["record_voice"]
-    started = await record.run({}, ToolContext(address=VOICE, speaker=Speaker.account(LEA.id)))
-    assert isinstance(started, dict) and str(started["say_exactly"]).startswith(
-        "Je t'écoute. Répète après moi : Nestor, allume"
-    )
-
-    localizer = FluentLocalizer(catalogue_dirs(["nestor"]))
-    phrases = [localizer.format(Message.of(f"voice-phrase-{n}"), FR) for n in range(1, 6)]
-
-    async def say(text: str, take: int) -> str | None:
-        heard = await voices.hear(tagged("lea", take=take))
-        return await found.enrolling(message(text, VOICE, heard=heard))
-
-    answers = [await say(phrases[0], 0), await say("euh", 1)]
-    assert answers[0] is not None and phrases[1] in answers[0]
-    assert answers[1] is None and voices.enrolling("salon") is None, "talking about something else ends it"
-
-    await record.run({}, ToolContext(address=VOICE, speaker=Speaker.account(LEA.id)))
-    short = await found.enrolling(message(phrases[0], VOICE, heard=await voices.hear(tagged("lea", 0.5))))
-    assert short is not None and short.startswith("C'était un peu court")
-    said = [await say(phrase, n) for n, phrase in enumerate(phrases)]
-    assert said[-1] == "C'est fait : je reconnaîtrai ta voix."
-    assert (await voices.hear(tagged("lea", take=9))).person == LEA.id
+async def test_a_voice_is_never_recorded_through_the_agent_which_tells_where_it_is(
+    make_agent: MakeAgent, journal
+) -> None:
+    """Recording a voice is the person's own act, from their account: no tool starts it, whatever the device."""
+    model = ScriptedModel("Depuis ton compte.")
+    agent = make_agent(model=model, household=HOME, speakers=speakers(journal, await voices_of(journal)))
+    assert [t.name for t in agent.speakers.tools()] == ["speaker_is"]
+    await agent.respond(message("Enregistre ma voix", VOICE)).collect()
+    assert "records it from their own account in the admin" in model.requests[0].messages[0].text
 
 
-async def test_without_voices_there_is_nothing_to_record_or_hear(make_agent: MakeAgent, journal) -> None:
+async def test_without_voices_there_is_nothing_to_hear(make_agent: MakeAgent, journal) -> None:
     agent = make_agent(household=HOME, speakers=speakers(journal))
     assert [t.name for t in agent.speakers.tools()] == ["speaker_is"]
     assert await agent.hear(VOICE, tagged("lea")) is None and agent.voice_wait_s is None
-    assert await agent.speakers.enrolling(message("Nestor", VOICE)) is None
 
 
 async def test_the_history_of_a_shared_room_says_who_said_what(make_agent: MakeAgent, journal) -> None:

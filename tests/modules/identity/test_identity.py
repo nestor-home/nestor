@@ -61,7 +61,7 @@ def voices(store: MemoryVoiceprintStore | None = None, **settings: Any) -> tuple
 
 
 async def enroll(voices: Voices, person: PersonId, speaker: str | None = None, *, learning: bool = True) -> None:
-    enrollment = voices.begin(person, by=person, where="admin", learning=learning)
+    enrollment = voices.begin(person, by=person, learning=learning)
     for phrase in range(len(enrollment.phrases)):
         assert (await voices.take(enrollment.id, phrase, tagged(speaker or person, take=100 + phrase))).ok
     await voices.finish(enrollment.id)
@@ -110,7 +110,7 @@ async def test_speech_too_short_or_a_model_that_fails_recognises_nobody() -> Non
 async def test_a_phrase_that_cannot_serve_is_asked_again(audio: bytes, problem: Problem) -> None:
     found, _, _ = voices()
     async with found:
-        enrollment = found.begin(LEA, by=LEA, where="admin")
+        enrollment = found.begin(LEA, by=LEA)
         assert (await found.take(enrollment.id, 0, tagged("lea", take=1))).ok
         check = await found.take(enrollment.id, 1, audio)
         with pytest.raises(ContractError, match="missing"):
@@ -121,14 +121,13 @@ async def test_a_phrase_that_cannot_serve_is_asked_again(audio: bytes, problem: 
 async def test_a_recording_left_alone_is_dropped_and_a_new_one_replaces_it() -> None:
     found, _, clock = voices()
     async with found:
-        first = found.begin(LEA, by=LEA, where="salon")
-        second = found.begin(LEA, by=LEA, where="admin")
-        assert found.enrolling("salon") is None and found.enrolling("admin") is second
+        first = found.begin(LEA, by=LEA)
+        second = found.begin(LEA, by=LEA)
+        with pytest.raises(ContractError):
+            found.enrollment(first.id)
         clock.now += timedelta(minutes=11)
         with pytest.raises(ContractError, match="over"):
             await found.take(second.id, 0, tagged("lea"))
-    with pytest.raises(ContractError):
-        found.enrollment(first.id)
 
 
 async def test_recording_again_replaces_the_voice_and_what_it_learned() -> None:
