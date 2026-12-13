@@ -1,3 +1,6 @@
+import logging
+
+import pytest
 from pipecat.frames.frames import BotStartedSpeakingFrame, ErrorFrame, Frame, UserStartedSpeakingFrame
 from pipecat.observers.base_observer import FramePushed
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
@@ -41,3 +44,9 @@ async def test_errors_from_other_parts_of_the_pipeline_are_not_speech_failures()
     shown: list[Signal] = []
     await _push(SpeechFailures(shown.append), _error_from(FrameProcessor()))
     assert shown == []
+
+
+async def test_a_device_that_shows_no_signal_still_has_the_failure_logged(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING, "nestor.adapters.channels.satellites.voice.resilience"):
+        await _push(SpeechFailures(None), _error_from(ScriptedSTT(ReplayTransport([]), [])))
+    assert [r.getMessage() for r in caplog.records] == ["voice: the transcription failed"]

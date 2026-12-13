@@ -2,7 +2,8 @@
 
 Model failures are the agent's business (it signals them in its reply); the channel covers its own providers: when
 the transcription or the synthesis fails, the device shows that the assistant could not answer (`Signal.FAILED`),
-once per turn, with no word in a voice that may be the one that failed.
+once per turn, with no word in a voice that may be the one that failed. A device that shows no signal (it was not
+allowed `device.acknowledge`) shows nothing: the failure is logged all the same.
 """
 
 import logging
@@ -19,10 +20,10 @@ logger = logging.getLogger(__name__)
 
 
 class SpeechFailures(BaseObserver):
-    """Watches the speech providers' errors and signals at most once per user turn, never over an answer already
-    heard."""
+    """Watches the speech providers' errors, logs them and signals at most once per user turn (`signal`, where the
+    device shows it), never over an answer already heard."""
 
-    def __init__(self, signal: Callable[[Signal], None]) -> None:
+    def __init__(self, signal: Callable[[Signal], None] | None) -> None:
         super().__init__()
         self._signal = signal
         self._signalled_this_turn = False
@@ -42,5 +43,6 @@ class SpeechFailures(BaseObserver):
         if self._signalled_this_turn:
             return
         self._signalled_this_turn = True
-        logger.warning("voice: the %s failed, the device shows it", provider)
-        self._signal(Signal.FAILED)
+        logger.warning("voice: the %s failed%s", provider, ", the device shows it" if self._signal else "")
+        if self._signal is not None:
+            self._signal(Signal.FAILED)

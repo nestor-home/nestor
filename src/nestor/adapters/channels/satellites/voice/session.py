@@ -94,14 +94,13 @@ class VoiceSession:
         )
         latency = UserBotLatencyObserver()
         latency.add_event_handler("on_latency_breakdown", self._log_latency)
-        failures = [SpeechFailures(signal)] if signal is not None else []
         embodiment = [Embodiment(body, transport.output())] if body is not None else []
         self._worker = PipelineWorker(
             pipeline,
             params=PipelineParams(
                 audio_in_sample_rate=SAMPLE_RATE, audio_out_sample_rate=OUT_SAMPLE_RATE, enable_metrics=True
             ),
-            observers=[latency, *failures, *embodiment],
+            observers=[latency, SpeechFailures(signal), *embodiment],
             idle_timeout_secs=None,
             enable_rtvi=False,
         )
