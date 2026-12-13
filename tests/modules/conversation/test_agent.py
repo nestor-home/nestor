@@ -611,19 +611,24 @@ async def test_who_is_home_is_told_on_every_turn_as_far_as_the_speaker_is_known_
 async def test_the_turn_tells_the_other_conversations_still_open_and_not_those_over(
     make_agent: MakeAgent, journal: Journal
 ) -> None:
+    """Whom they are with is told as a person's place is: to someone known for sure; anyone at a shared device learns
+    only that someone is there."""
     now = [utc_now()]  # the journal dates its events itself
     model = ScriptedModel(*["Oui."] * 4)
     agent = make_agent(model=model, clock=lambda: now[0])
+    mathis = Heard(space="s", voiceprint=(1.0,), duration_s=2.0, person=MATHIS.id, score=0.9, margin=0.9)
     await agent.respond(message("Ajoute du pain à la liste")).collect()
     now[0] += timedelta(minutes=3, seconds=30)
     await agent.respond(message("Salut", VOICE)).collect()
+    await agent.respond(message("C'est moi", VOICE, heard=mathis)).collect()
     now[0] += timedelta(hours=5)  # the written one is over, the spoken one too
     await agent.respond(message("Encore moi", VOICE)).collect()
 
-    first, while_open, later = (r.messages[0].content for r in model.requests[:3])
+    first, unknown, recognised, later = (r.messages[0].content for r in model.requests)
     assert "other conversations" not in first
-    assert "Your other conversations still open" in while_open
-    assert "- telegram: with Mathis, 3 min ago" in while_open, "its surface, with whom, how long ago"
+    assert "Your other conversations still open" in unknown
+    assert "- telegram: with someone, 3 min ago" in unknown, "its surface, how long ago, and nobody named"
+    assert "- telegram: with Mathis, 3 min ago" in recognised, "named to a recognised voice"
     assert "other conversations" not in later
 
 

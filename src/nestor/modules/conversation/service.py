@@ -285,13 +285,16 @@ class Agent(Assistant):
     ) -> Situation:
         """Where the assistant speaks this turn and who is there: on `surface`, to `speaker`, or by itself
         (`unprompted`) for `told`; who is home, as this speaker may be told (`presence`); its other open
-        conversations."""
+        conversations, whom they are with named only to someone known for sure (they tell where people are)."""
         person = self.household.person(speaker.person) if speaker.person else None
-        home = self.presence.told(speaker.person if speaker.private else None) if self.presence else None
+        known = speaker.person if speaker.private else None
+        home = self.presence.told(known) if self.presence else None
         elsewhere = tuple(
             Elsewhere(
                 surface=self.surfaces(o.address, o.medium),
-                people=tuple(self.household.name_of(p, "someone") for p in o.people),
+                people=tuple(
+                    dict.fromkeys(self.household.name_of(p, "someone") if known and p else "someone" for p in o.people)
+                ),
                 last=o.last,
             )
             for o in await self.conversations.ongoing(besides=address)

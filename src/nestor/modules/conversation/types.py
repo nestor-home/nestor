@@ -172,7 +172,7 @@ class Mentioned:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Elsewhere:
     """Another conversation of Nestor's still open: on which surface, with whom (by name; `someone` for whoever nobody
-    knows), and when its last turn was."""
+    knows, or whom the turn's speaker may not be told of), and when its last turn was."""
 
     surface: Surface
     people: tuple[str, ...]
