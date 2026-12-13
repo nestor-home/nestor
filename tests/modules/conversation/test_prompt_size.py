@@ -6,14 +6,15 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
 from nestor.core import ModelType
+from nestor.modules.channels import Medium
 from nestor.modules.cognition.model import LanguageModel, ModelRequest, ToolCall, ToolSpec
 from nestor.modules.cognition.tools import FIND_TOOLS, Tool, ToolCompleted, ToolContext, ToolProvider
-from nestor.modules.conversation import ModelChoice
+from nestor.modules.conversation import About, ModelChoice, Notification, Source
 from nestor.modules.journal import Journal
 from nestor.modules.usage import Consumer, Meter, PriceBook, UsageRecorded, metered
 from nestor.testing.cognition.model import ScriptedModel
 
-from .conftest import MakeAgent, message
+from .conftest import MATHIS, TELEGRAM, MakeAgent, message
 
 
 async def done(arguments: Mapping[str, object], context: ToolContext) -> str:
@@ -126,3 +127,18 @@ async def test_find_tools_matches_the_words_of_a_query_not_its_small_words(make_
     restored, automations = (json.loads(r.messages[-1].content) for r in model.requests[1:])
     assert [f["name"] for f in restored["found"]] == ["ha_manage_backup"]
     assert [f["name"] for f in automations["found"]] == ["ha_config_set_automation"]
+
+
+async def test_a_notification_drafted_meanwhile_leaves_the_tools_found_in_the_conversation(
+    make_agent: MakeAgent,
+) -> None:
+    model = ScriptedModel(ToolCall("c1", FIND_TOOLS, {"query": "backup"}), "Je regarde.", "C'est fini.", "Oui.")
+    agent = make_agent(model=model, providers=[HomeComplete()])
+
+    await agent.respond(message("Tu peux sauvegarder la maison ?")).collect()
+    await agent.compose(
+        TELEGRAM, MATHIS, Notification("The backup is done.", About(Source.ALERT, "a1")), Medium.WRITTEN
+    )
+    await agent.respond(message("Merci")).collect()
+
+    assert offered(model.requests[-1]) == [FIND_TOOLS, "ha_manage_backup"], "still the conversation's"

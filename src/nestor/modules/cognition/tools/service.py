@@ -75,7 +75,7 @@ class Toolbox(Component):
         self._results = results
         self._late: set[asyncio.Task[None]] = set()  # deferred calls still running
         # each session's conversation where on-demand tools were found, and their names
-        self._found: dict[SessionId, tuple[str | None, frozenset[str]]] = {}
+        self._found: dict[SessionId, tuple[str, frozenset[str]]] = {}
         self._finder = Tool(
             spec=ToolSpec(
                 FIND_TOOLS,
@@ -253,10 +253,11 @@ class Toolbox(Component):
         return [p.name for p in self._providers if p.on_demand]
 
     def _found_in(self, context: ToolContext) -> frozenset[str]:
-        """The on-demand tools found in `context`'s conversation; those of the session's earlier one are dropped."""
+        """The on-demand tools found in `context`'s conversation; those of the session's earlier one are dropped. A
+        context of no conversation (a notification's draft) has none, and leaves the session's alone."""
         session, conversation = context.address.session, _conversation(context)
         kept = self._found.get(session)
-        if kept is None:
+        if kept is None or conversation is None:
             return frozenset()
         if kept[0] != conversation:
             del self._found[session]
@@ -264,7 +265,8 @@ class Toolbox(Component):
         return kept[1]
 
     def _keep(self, context: ToolContext, names: Iterable[str]) -> None:
-        self._found[context.address.session] = (_conversation(context), self._found_in(context) | set(names))
+        if (conversation := _conversation(context)) is not None:
+            self._found[context.address.session] = (conversation, self._found_in(context) | set(names))
 
     async def _find(self, arguments: Mapping[str, object], context: ToolContext) -> ToolOutput:
         """The on-demand tools whose group, name or description hold the most of the query's words, offered from
