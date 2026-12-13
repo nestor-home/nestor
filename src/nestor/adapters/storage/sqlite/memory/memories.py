@@ -76,12 +76,11 @@ class SQLiteMemoryStore(MemoryStore):
         return [_memory(r) for r in rows]
 
     async def recent(
-        self, *, about: PersonId | None = None, place: Place | None = None, limit: int | None = 20
+        self, *, about: PersonId | None = None, place: Place | None = None, limit: int = 20
     ) -> list[Memory]:
         where, params = _within(about, place)
         return await self._select(
-            f"{'WHERE ' + where if where else ''} ORDER BY m.updated_at DESC, m.rowid DESC LIMIT ?",
-            [*params, -1 if limit is None else limit],  # a negative limit is none
+            f"{'WHERE ' + where if where else ''} ORDER BY m.updated_at DESC, m.rowid DESC LIMIT ?", [*params, limit]
         )
 
     async def everything(self) -> list[Memory]:

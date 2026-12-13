@@ -383,7 +383,7 @@ class AgentReply(Reply):
         self._may_keep_silent = isinstance(opening, InboundMessage) and opening.aside
         # only a message said to it shows it was heard: a draft is read once written, and what is heard aside may
         # not be answered at all
-        self._heard = isinstance(opening, InboundMessage) and not opening.aside
+        self._heard = isinstance(opening, InboundMessage) and not self._may_keep_silent
         self._waiting: str | None = "" if self._may_keep_silent else None
         self._silence: str | None = None
 

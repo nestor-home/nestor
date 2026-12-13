@@ -43,7 +43,6 @@ def on(channel: str | None = None, **fields: Any) -> Surfaces:
     def surface(address: Address, medium: Medium) -> Surface:
         if address.channel == "voice":
             found = Surface(
-                channel="voice",
                 name="Reachy",
                 medium=medium,
                 room=address.conversation,

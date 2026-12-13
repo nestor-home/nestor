@@ -200,6 +200,16 @@ class Ongoing:
 
 
 @dataclass(slots=True)
+class _Seen:
+    """A session's latest conversation, as `Conversations.ongoing` reads it back."""
+
+    conversation: str
+    last: datetime
+    people: dict[PersonId | None, None] = field(default_factory=dict)  # in order, once each
+    medium: Medium | None = None  # of its latest turn a person opened
+
+
+@dataclass(slots=True)
 class _Queue:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     users: int = 0  # holding it or waiting for it
@@ -322,25 +332,21 @@ class Conversations:
         latest = await self.journal.history(
             UserTurn, NotificationTurn, AssistantTurn, newest_first=True, limit=ONGOING_LOOKBACK
         )
-        found: dict[Address, tuple[str, datetime]] = {}  # each session's latest conversation, and its last turn
-        people: dict[Address, dict[PersonId | None, None]] = {}
-        mediums: dict[Address, Medium] = {}
+        found: dict[Address, _Seen] = {}  # each session's latest conversation, the most recent first
         for event in latest:
             if event.exchange is None or event.address == besides:
                 continue
-            address = event.address
-            conversation, _ = found.setdefault(address, (event.exchange.conversation_id, event.at))
-            if event.exchange.conversation_id != conversation:  # an earlier conversation of the session
+            seen = found.setdefault(event.address, _Seen(event.exchange.conversation_id, event.at))
+            if event.exchange.conversation_id != seen.conversation:  # an earlier conversation of the session
                 continue
-            if isinstance(event, UserTurn):
-                people.setdefault(address, {})[event.person] = None
-                mediums.setdefault(address, event.medium)
-            elif isinstance(event, NotificationTurn):
-                people.setdefault(address, {})[event.person] = None
+            if isinstance(event, UserTurn | NotificationTurn):
+                seen.people[event.person] = None
+            if isinstance(event, UserTurn) and seen.medium is None:
+                seen.medium = event.medium
         still = [
-            Ongoing(address, mediums.get(address, Medium.WRITTEN), tuple(people.get(address, {})), last)
-            for address, (_, last) in found.items()
-            if now - last <= timedelta(seconds=self.over_after_s(address))
+            Ongoing(address, seen.medium or Medium.WRITTEN, tuple(seen.people), seen.last)
+            for address, seen in found.items()
+            if now - seen.last <= timedelta(seconds=self.over_after_s(address))
         ]
         return still[:limit]
 

@@ -1,22 +1,13 @@
 """The map of Nestor itself, built at start from the installed plugins and the configuration, and what of it answers a
 question."""
 
-import re
 from collections.abc import Iterable, Sequence
 
-from nestor.core import Health
+from nestor.core import Health, stems
 from nestor.modules.system.selfmap.types import Capability, Part, Standing
 
 RELEVANT = 6  # the parts a question gets in full
-_WORD = re.compile(r"[a-z0-9]+")
-_STEM = 5  # words compared on their first letters: "notified" finds "notifications"
-_IGNORED = frozenset(  # words of any question
-    re.findall(
-        r"\w+",
-        "the and for you your can could would with what how does into from that this are not use has have its any "
-        "nestor",
-    )
-)
+_OWN = stems("nestor")  # in every question about it
 
 
 class SelfMap:
@@ -70,4 +61,4 @@ def _words_of(part: Part) -> str:
 
 
 def _stems(text: str) -> set[str]:
-    return {w[:_STEM] for w in _WORD.findall(text.lower()) if len(w) > 2 and w not in _IGNORED}
+    return stems(text) - _OWN

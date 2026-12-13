@@ -51,8 +51,6 @@ from nestor.modules.satellites import (
 
 logger = logging.getLogger(__name__)
 
-MEANINGS = {Signal.HEARD: Meaning.HEARD, Signal.DONE: Meaning.DONE, Signal.FAILED: Meaning.FAILED}
-
 CLOSED = {Close.REPLACED: LinkEnd.REPLACED, Close.STOPPING: LinkEnd.STOPPED}  # why the core closed a link
 LEFT = frozenset({1000, 1001})  # close codes of a device that closed its link itself
 LOST = {  # why a link was lost, by its close code, for whoever reads the logs
@@ -120,7 +118,7 @@ class SatelliteLink(Online):
 
     def signal(self, signal: Signal) -> None:
         """Show a signal of the turn without a word (it declared and was allowed `device.acknowledge`)."""
-        self.send(wire.AcknowledgeIntent(meaning=MEANINGS[signal]))
+        self.send(wire.AcknowledgeIntent(meaning=Meaning(signal.value)))
 
     def update(self, version: str) -> None:
         """Ask the device to install `version` of its software (it was allowed `device.update`)."""

@@ -11,6 +11,7 @@ from nestor.adapters.models.openai_compatible.language import OpenAICompatibleLa
 from nestor.adapters.models.openai_compatible.speech import OpenAICompatibleSpeech
 from nestor.adapters.models.openai_compatible.transcription import OpenAICompatibleTranscription
 from nestor.adapters.models.openai_compatible.wire import ImageEndpoint
+from nestor.core.i18n import language_of
 from nestor.runtime.plugins import Services
 
 
@@ -113,7 +114,7 @@ def build_transcription(
         api_key=settings.api_key.get_secret_value() if settings.api_key else None,
         model=settings.model,
         language=settings.language,
-        household=services.locale.split("-")[0].lower(),
+        household=language_of(services.locale),
         timeout_s=settings.timeout_s,
         provider=name,
     )

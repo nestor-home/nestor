@@ -17,7 +17,7 @@ from nestor.modules.household import Household
 from nestor.modules.journal import Journal
 from nestor.modules.memory.episodes import Episode, Episodes
 from nestor.modules.memory.episodes.transcript import transcript
-from nestor.modules.memory.recall import RecallSettings, anticipate, for_turn, listed
+from nestor.modules.memory.recall import RecallSettings, anticipate, dated, for_turn, listed
 from nestor.modules.memory.service import Memories, named, placed
 from nestor.modules.memory.ties import Ties
 from nestor.modules.memory.types import Memory, Place, Shelf
@@ -398,8 +398,4 @@ class MemoryTools(ToolProvider, ContextProvider):
 
     def _line(self, memory: Memory) -> str:
         """Dated and placed, so that of two memories that disagree the model can tell the later one."""
-        return f"{self._dated(memory)} ({self._place(memory.place)})"
-
-    def _dated(self, memory: Memory) -> str:
-        tied = f" (while {memory.tied_to} runs)" if memory.tied_to else ""
-        return f"{memory.updated_at:%Y-%m-%d} {memory.text}{tied}"
+        return f"{dated(memory)} ({self._place(memory.place)})"

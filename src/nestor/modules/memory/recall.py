@@ -88,11 +88,15 @@ async def anticipate(memories: Memories, said: str, settings: RecallSettings) ->
     memories.ask(said)
 
 
-def listed(memory: Memory) -> str:
-    """A memory's line with the household: its id, dated, so that of two that disagree the model can tell the later
-    one."""
+def dated(memory: Memory) -> str:
+    """A memory dated, so that of two that disagree the model can tell the later one, and what it lasts while."""
     tied = f" (while {memory.tied_to} runs)" if memory.tied_to else ""
-    return f"- [{memory.id}] {memory.updated_at:%Y-%m-%d} {memory.text}{tied}"
+    return f"{memory.updated_at:%Y-%m-%d} {memory.text}{tied}"
+
+
+def listed(memory: Memory) -> str:
+    """A memory's line with the household: its id, dated."""
+    return f"- [{memory.id}] {dated(memory)}"
 
 
 async def _shelved(memories: Memories, settings: RecallSettings) -> tuple[list[Memory], bool]:

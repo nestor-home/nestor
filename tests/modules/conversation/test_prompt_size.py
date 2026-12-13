@@ -110,3 +110,19 @@ async def test_each_call_records_what_its_request_was_made_of(make_agent: MakeAg
     added = len("ha_manage_backup") + len("Create, list or restore the home's backups")
     assert after.tool_chars - before.tool_chars > added, "its name, description and schema"
     assert after.stable == before.stable, "the same instructions throughout the turn"
+
+
+async def test_find_tools_matches_the_words_of_a_query_not_its_small_words(make_agent: MakeAgent) -> None:
+    """The model writes a few words as it would say them: plurals and small words such as `to` find nothing more."""
+    model = ScriptedModel(
+        ToolCall("c1", FIND_TOOLS, {"query": "how to restore the backups"}),
+        ToolCall("c2", FIND_TOOLS, {"query": "automations"}),
+        "Voilà.",
+    )
+    agent = make_agent(model=model, providers=[HomeComplete()])
+
+    await agent.respond(message("Restaure la sauvegarde d'hier")).collect()
+
+    restored, automations = (json.loads(r.messages[-1].content) for r in model.requests[1:])
+    assert [f["name"] for f in restored["found"]] == ["ha_manage_backup"]
+    assert [f["name"] for f in automations["found"]] == ["ha_config_set_automation"]

@@ -19,6 +19,8 @@ from nestor.modules.memory.index import SearchIndex, recalled
 from nestor.modules.memory.ports import MemoryStore
 from nestor.modules.memory.types import HOUSEHOLD, Memory, Place, Retirement
 
+LATEST_READ = 200  # memories read at first for the latest that fit a budget: more only when they all fit
+
 
 class Memories:
     def __init__(self, journal: Journal, store: MemoryStore, index: SearchIndex[Memory] | None = None) -> None:
@@ -154,22 +156,26 @@ class Memories:
         )
 
     async def recent(
-        self, *, about: PersonId | None = None, place: Place | None = None, limit: int | None = 20
+        self, *, about: PersonId | None = None, place: Place | None = None, limit: int = 20
     ) -> list[Memory]:
         return await self.store.recent(about=about, place=place, limit=limit)
 
     async def latest(self, chars: int, line: Callable[[Memory], str]) -> tuple[list[Memory], bool]:
         """The memories most recently updated first, as many as their `line`s fit in `chars` characters (one line
         each), and whether that is all of them."""
-        every = await self.store.recent(limit=None)
-        kept: list[Memory] = []
-        used = 0
-        for memory in every:
-            used += len(line(memory)) + 1
-            if used > chars:
-                break
-            kept.append(memory)
-        return kept, len(kept) == len(every)
+        limit = LATEST_READ
+        while True:  # read only what may fit: the household's memories grow, the budget does not
+            read = await self.store.recent(limit=limit)
+            kept: list[Memory] = []
+            used = 0
+            for memory in read:
+                used += len(line(memory)) + 1
+                if used > chars:
+                    return kept, False
+                kept.append(memory)
+            if len(read) < limit:
+                return kept, True
+            limit *= 4
 
     async def _existing(self, memory_id: str) -> Memory:
         memory = await self.store.get(memory_id)

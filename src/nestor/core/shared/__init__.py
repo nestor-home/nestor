@@ -2,7 +2,7 @@
 
 from nestor.core.shared.clock import Day, keep_time, local_moment, utc_now
 from nestor.core.shared.ids import PersonId, SessionId, new_id
-from nestor.core.shared.text import byte_size, shorten
+from nestor.core.shared.text import byte_size, shorten, stems
 
 __all__ = [
     "Day",
@@ -13,5 +13,6 @@ __all__ = [
     "local_moment",
     "new_id",
     "shorten",
+    "stems",
     "utc_now",
 ]

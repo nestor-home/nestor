@@ -178,7 +178,6 @@ class Surface:
     for it, `sends` the attachments it can deliver, `conversation_ends_after_s` its own silence that ends a
     conversation (`None`: the medium's)."""
 
-    channel: str
     name: str
     medium: Medium
     room: str | None = None
@@ -194,7 +193,7 @@ class Surface:
     @classmethod
     def bare(cls, address: Address, medium: Medium) -> "Surface":
         """A channel nothing more is known of: named after it."""
-        return cls(channel=address.channel, name=address.channel, medium=medium)
+        return cls(name=address.channel, medium=medium)
 
     @property
     def ends_after_s(self) -> float:

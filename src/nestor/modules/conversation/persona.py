@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from nestor.core.i18n import Locale
+from nestor.core.i18n import Locale, language_of
 from nestor.modules.channels import Medium, Surface
 from nestor.modules.conversation.types import SILENT, Elsewhere, Situation
 from nestor.modules.household import Person
@@ -100,7 +100,8 @@ class Persona:
             turn=_joined(
                 f"Now: {local:%A %d %B %Y, %H:%M} ({self.timezone}).",
                 _where(surface),
-                _who(situation),
+                _speaking(situation),
+                situation.home or "",
                 _elsewhere(situation.elsewhere, now),
                 *turn,
             ),
@@ -109,7 +110,7 @@ class Persona:
     @property
     def primary_language(self) -> str:
         """The household's language without its region (`fr` for `fr-FR`)."""
-        return self.locale.split("-")[0].lower()
+        return language_of(self.locale)
 
 
 def _where(surface: Surface) -> str:
@@ -127,12 +128,8 @@ def _where(surface: Surface) -> str:
     return " ".join(lines)
 
 
-def _who(situation: Situation) -> str:
-    """Who speaks, and how anyone knows (the agent asks when it matters and nobody is known); who is home."""
-    return _joined(_speaking(situation), situation.home or "")
-
-
 def _speaking(situation: Situation) -> str:
+    """Who speaks, and how anyone knows: the agent asks when it matters and nobody is known."""
     person, by, told = situation.person, situation.speaker.by, situation.told
     if situation.unprompted:
         hears = "; anyone there hears it" if situation.surface.shared else ""

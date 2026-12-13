@@ -34,6 +34,11 @@ class Message:
         return cls(id, args)
 
 
+def language_of(locale: Locale | str) -> str:
+    """The language of a locale, without its region: `fr` for `fr-FR`."""
+    return str(locale).replace("_", "-").split("-")[0].lower()
+
+
 def negotiate(wanted: Locale | str, available: Iterable[Locale], default: Locale) -> Locale:
     """The best available locale for `wanted`: exact, then same language, then `default`
     (BCP 47 lookup, RFC 4647 §3.4, without wildcards)."""

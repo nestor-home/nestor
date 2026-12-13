@@ -209,7 +209,6 @@ class Channel(Component, ABC):
         it writes and sends. A channel of devices tells which device, where, and how it stands now."""
         how = "speak aloud" if medium is Medium.SPOKEN else "write messages"
         return Surface(
-            channel=self.channel_id,
             name=self.channel_id,
             medium=medium,
             abilities=(how, *(SENDS[kind] for kind in AttachmentKind if kind in self.sends)),

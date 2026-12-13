@@ -347,7 +347,6 @@ async def test_the_agent_sees_the_room_s_linked_devices_by_name_what_they_may_do
 
     assert (alone.name, alone.state, alone.abilities) == ("a satellite", ("no device connected",), ())
     assert surface == Surface(
-        channel="satellites",
         name="tablet, raspberry-pi-4",
         medium=Medium.SPOKEN,
         room="cuisine",

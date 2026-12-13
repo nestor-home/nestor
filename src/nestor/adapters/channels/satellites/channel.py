@@ -16,6 +16,7 @@ place, not an account: whoever is there may speak, and who it is comes from thei
 import asyncio
 import logging
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from nestor.adapters.channels.satellites.gateway import Connection, SatelliteGateway
@@ -187,18 +188,15 @@ class SatellitesChannel(Channel, SatelliteHost):
             for name, link in zip(names, links, strict=True)
             if link.voice and AUDIO_CAPTURE in link.allowed
         ]
-        return Surface(
-            channel=self.channel_id,
+        return replace(
+            super().surface(address, medium),
             name=", ".join(names) or "a satellite",
-            medium=medium,
             room=room,
             shared=True,
             abilities=tuple(phrase for capability, phrase in ABILITIES.items() if capability in does),
             tools=self._tools.names(room),
             state=tuple(state) if links else ("no device connected",),
             signals=frozenset(Signal) if any(ACKNOWLEDGE in link.allowed for link in links) else frozenset(),
-            style=self.style,
-            conversation_ends_after_s=self.conversation_ends_after_s,
         )
 
     @property
