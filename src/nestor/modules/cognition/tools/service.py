@@ -4,11 +4,12 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from nestor.core import Component, ContractError
+from nestor.core import Component, ContractError, SessionId
 from nestor.modules.channels import Attachment
 from nestor.modules.cognition.model import ToolCall, ToolSpec
 from nestor.modules.cognition.tools.events import ToolCalled, ToolCompleted, ToolDeferred, ToolReturned
@@ -18,6 +19,11 @@ from nestor.modules.cognition.tools.types import Made, Risk, Tool, ToolContext, 
 from nestor.modules.journal import BlobStore, FileRef, Journal
 
 logger = logging.getLogger(__name__)
+
+FIND_TOOLS = "find_tools"
+FOUND_AT_MOST = 8  # tools `find_tools` offers at once, the best matches first
+FOUND_CHARS = 160  # of each one's description, in what it answers: its whole schema comes with the next request
+_WORDS = re.compile(r"[^\W_]{2,}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +53,10 @@ class Toolbox(Component):
       such a conversation. The model never confirms anything itself: it asks, and the person answers;
     - a tool on someone's own data (`owner`) serves them only, and what it finds for a voice nobody recognised is
       written to them rather than said in the room.
+
+    The tools of a provider `on_demand` are offered in a conversation once `find_tools` found them there, or once the
+    model called one by its name (it read of it earlier in the conversation, before a restart), for the rest of that
+    conversation: its next one starts without them. The model is told where to look (`guidance`).
     """
 
     name = "toolbox"
@@ -66,6 +76,21 @@ class Toolbox(Component):
         self.in_writing = in_writing  # set once built: it runs confirmed calls through this toolbox
         self._results = results
         self._late: set[asyncio.Task[None]] = set()  # deferred calls still running
+        # each session's conversation where on-demand tools were found, and their names
+        self._found: dict[SessionId, tuple[str | None, frozenset[str]]] = {}
+        self._finder = Tool(
+            spec=ToolSpec(
+                FIND_TOOLS,
+                "Search the tools kept aside by what they do; those found are offered to you for the rest of the "
+                "conversation.",
+                {
+                    "type": "object",
+                    "properties": {"query": {"type": "string", "description": "A few English keywords"}},
+                    "required": ["query"],
+                },
+            ),
+            run=self._find,
+        )
         self._tools()  # fail early on duplicate names
 
     async def close(self) -> None:
@@ -75,9 +100,22 @@ class Toolbox(Component):
             with contextlib.suppress(asyncio.CancelledError):
                 await task
 
+    def guidance(self) -> str | None:
+        """What the model is told of the tools kept aside, the same on every turn; `None` when there are none."""
+        groups = self._groups()
+        if not groups:
+            return None
+        return (
+            f"More tools than those offered to you are kept aside, from: {', '.join(groups)}. When none of yours fits "
+            f"what is asked, call {FIND_TOOLS}: what it finds is offered to you for the rest of the conversation."
+        )
+
     def specs(self, context: ToolContext | None = None) -> tuple[ToolSpec, ...]:
-        """What the model may call in `context`; without one, the tools offered everywhere."""
-        return tuple(_spec(tool) for tool in self._tools(context).values())
+        """What the model is offered in `context`: those offered everywhere, then the conversation's own and the
+        on-demand tools found in it; without one, the tools offered everywhere."""
+        aside = self._aside()
+        found = self._found_in(context) if context is not None else frozenset()
+        return tuple(_spec(t) for name, t in self._tools(context).items() if name not in aside or name in found)
 
     async def call(
         self, call: ToolCall, context: ToolContext, *, confirmed: bool = False, wait_s: float | None = None
@@ -86,6 +124,8 @@ class Toolbox(Component):
         long the turn waits for it before it goes on in the background; `None`, until it ends. Files it made come with
         it, or with its result when it went on in the background."""
         tool = self._tools(context).get(call.name)
+        if tool is not None and call.name in self._aside():  # called by its name: it is the conversation's now
+            self._keep(context, {call.name})
         await self._journal.publish(
             ToolCalled(
                 source="toolbox",
@@ -192,21 +232,78 @@ class Toolbox(Component):
         return await self.in_writing.confirm(call, context, about=tool.spec.description)
 
     def _tools(self, context: ToolContext | None = None) -> dict[str, Tool]:
-        """The tools offered in `context` (only those offered everywhere without one), by name: a call to any other
-        is refused as unknown. Those offered everywhere come first and those of `context` after, by name, so the
-        model's cached prompt prefix is the same in every conversation. A tool that `looks` is only for a model that
-        sees the pictures it takes."""
+        """The tools that may be called in `context` (only those of every conversation without one), by name: a call
+        to any other is refused as unknown. In the order they are offered: those offered everywhere first, then those
+        of `context` and the on-demand ones, by name, so that the model's cached prompt prefix is the same in every
+        conversation. A tool that `looks` is only for a model that sees the pictures it takes."""
         found: dict[str, Tool] = {}
-        everywhere = (*self._fixed, *(t for p in self._providers for t in p.tools()))
-        here = (
-            sorted((t for p in self._providers for t in p.tools_for(context)), key=lambda t: t.name) if context else ()
-        )
-        for tool in (*everywhere, *here):
+        always = [p for p in self._providers if not p.on_demand]
+        finder = (self._finder,) if self._groups() else ()
+        everywhere = (*self._fixed, *(t for p in always for t in p.tools()), *finder)
+        here = sorted((t for p in self._providers for t in p.tools_for(context)), key=_name) if context else ()
+        aside = sorted((t for p in self._providers if p.on_demand for t in p.tools()), key=_name)
+        for tool in (*everywhere, *here, *aside):
             if tool.name in found:
                 raise ContractError(f"two tools are named {tool.name!r}")
             found[tool.name] = tool
         sees = context is not None and context.sees
         return {name: tool for name, tool in found.items() if sees or not tool.looks}
+
+    def _groups(self) -> list[str]:
+        return [p.name for p in self._providers if p.on_demand]
+
+    def _aside(self) -> frozenset[str]:
+        """The names of the on-demand tools."""
+        return frozenset(t.name for p in self._providers if p.on_demand for t in p.tools())
+
+    def _found_in(self, context: ToolContext) -> frozenset[str]:
+        """The on-demand tools found in `context`'s conversation; those of the session's earlier one are dropped."""
+        session, conversation = context.address.session, _conversation(context)
+        kept = self._found.get(session)
+        if kept is None:
+            return frozenset()
+        if kept[0] != conversation:
+            del self._found[session]
+            return frozenset()
+        return kept[1]
+
+    def _keep(self, context: ToolContext, names: Iterable[str]) -> None:
+        self._found[context.address.session] = (_conversation(context), self._found_in(context) | set(names))
+
+    async def _find(self, arguments: Mapping[str, object], context: ToolContext) -> ToolOutput:
+        """The on-demand tools whose group, name or description hold the most of the query's words, offered from
+        now on in the conversation."""
+        wanted = set(_WORDS.findall(str(arguments.get("query", "")).casefold()))
+        scored = []
+        for provider in (p for p in self._providers if p.on_demand):
+            for tool in provider.tools():
+                if tool.looks and not context.sees:
+                    continue
+                text = f"{provider.name} {tool.name} {tool.spec.description}".casefold().replace("_", " ")
+                if score := sum(word in text for word in wanted):
+                    scored.append((score, provider.name, tool))
+        best = sorted(scored, key=lambda s: -s[0])[:FOUND_AT_MOST]
+        if not best:
+            return {"found": [], "groups": self._groups(), "hint": "nothing matches: try other words"}
+        self._keep(context, (tool.name for _, _, tool in best))
+        return {
+            "found": [
+                {"name": tool.name, "group": group, "description": _shortened(tool.spec.description)}
+                for _, group, tool in best
+            ]
+        }
+
+
+def _name(tool: Tool) -> str:
+    return tool.name
+
+
+def _conversation(context: ToolContext) -> str | None:
+    return context.exchange.conversation_id if context.exchange is not None else None
+
+
+def _shortened(text: str) -> str:
+    return text if len(text) <= FOUND_CHARS else f"{text[: FOUND_CHARS - 1].rstrip()}…"
 
 
 def _spec(tool: Tool) -> ToolSpec:

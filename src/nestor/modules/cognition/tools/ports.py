@@ -10,7 +10,14 @@ from nestor.modules.cognition.tools.types import Tool, ToolContext, ToolOutput
 
 class ToolProvider(Component, ABC):
     """Contract: `tools` and `tools_for` are cheap and reflect the current state (a connection enabled or revoked
-    changes them); tool names are unique across providers, in each context."""
+    changes them); tool names are unique across providers, in each context.
+
+    `on_demand`: its `tools` stay out of the model's requests until `find_tools` finds them, or the model calls one by
+    its name, in a conversation; then they are offered for the rest of it. For a server of many tools that are rarely
+    needed: each request would otherwise carry all their schemas. Its `name` is the group the model is told to look
+    in."""
+
+    on_demand: bool = False
 
     @abstractmethod
     def tools(self) -> Sequence[Tool]:

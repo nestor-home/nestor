@@ -317,7 +317,7 @@ class Agent(Assistant):
         return self.persona.instructions(
             situation=situation,
             now=self.clock(),
-            guidance=tuple(g for p in self._context if (g := p.guidance())),
+            guidance=tuple(g for g in (*(p.guidance() for p in self._context), self.toolbox.guidance()) if g),
             people=self.household.people,
             household=tuple(text for found in sections if (text := found.get(Layer.HOUSEHOLD))),
             turn=tuple(text for found in sections if (text := found.get(Layer.TURN))),

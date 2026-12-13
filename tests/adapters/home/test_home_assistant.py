@@ -665,6 +665,7 @@ async def test_the_plugin_builds_the_home_its_presence_and_its_overview_from_one
     assert overview.unplaced_sensors == ("binary_sensor.hall_motion",)
     assert built.health() is Health.DEGRADED, "its MCP server does not answer here: presence alone"
     assert built.tools is not None and (await built.tools.endpoint())[0] == f"{home.url}/api/mcp", "its own, by default"
+    assert not built.tools.on_demand, "the home's tools are offered on every turn"
 
 
 async def test_the_home_shows_what_home_assistant_exposes_to_assist_by_room_and_device_and_follows_its_changes(
@@ -856,6 +857,7 @@ async def test_another_actions_server_alone_serves_the_home_with_its_settings_an
     built = await started(home_with(home, tmp_path, mcp))
     assert built.tools is not None
     assert {t.name: t.risk for t in built.tools.tools()} == {"home_state": Risk.WRITE, "set_device": Risk.WRITE}
+    assert not built.tools.on_demand, "whichever server acts for the home, its tools are offered on every turn"
     assert built.health() is Health.STARTED, "Home Assistant's own server is never asked"
     assert built.commands is None, "nor its own agent: the home acts through the other server only"
     set_device = next(t for t in built.tools.tools() if t.name == "set_device")

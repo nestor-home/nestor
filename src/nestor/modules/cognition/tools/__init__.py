@@ -7,7 +7,7 @@ back to the conversation. Long work belongs to an executor.
 from nestor.modules.cognition.tools.events import ResultStored, ToolCalled, ToolCompleted, ToolDeferred, ToolReturned
 from nestor.modules.cognition.tools.ports import InWriting, ToolProvider
 from nestor.modules.cognition.tools.results import Results
-from nestor.modules.cognition.tools.service import Called, Toolbox
+from nestor.modules.cognition.tools.service import FIND_TOOLS, Called, Toolbox
 from nestor.modules.cognition.tools.types import (
     TITLE,
     TITLE_CHARS,
@@ -24,6 +24,7 @@ from nestor.modules.cognition.tools.types import (
 )
 
 __all__ = [
+    "FIND_TOOLS",
     "TITLE",
     "TITLE_CHARS",
     "Called",

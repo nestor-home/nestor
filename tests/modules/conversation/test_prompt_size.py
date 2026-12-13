@@ -1,0 +1,86 @@
+"""What a request to the agent's model carries: the tools kept aside until it looks for them."""
+
+import json
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+
+from nestor.modules.cognition.model import ModelRequest, ToolCall, ToolSpec
+from nestor.modules.cognition.tools import FIND_TOOLS, Tool, ToolCompleted, ToolContext, ToolProvider
+from nestor.modules.journal import Journal
+from nestor.testing.cognition.model import ScriptedModel
+
+from .conftest import MakeAgent, message
+
+
+async def done(arguments: Mapping[str, object], context: ToolContext) -> str:
+    return "done"
+
+
+def tool(name: str, description: str) -> Tool:
+    return Tool(spec=ToolSpec(name, description, {"type": "object", "properties": {}}), run=done)
+
+
+class Lights(ToolProvider):
+    name = "lights"
+
+    def tools(self) -> tuple[Tool, ...]:
+        return (tool("light_on", "Turn a light on"),)
+
+
+class HomeComplete(ToolProvider):
+    """A third-party server of many tools, rarely needed."""
+
+    name = "home-complete"
+    on_demand = True
+
+    def tools(self) -> tuple[Tool, ...]:
+        return (
+            tool("ha_config_set_automation", "Create or update an automation of the home"),
+            tool("ha_manage_backup", "Create, list or restore the home's backups"),
+        )
+
+
+def offered(request: ModelRequest) -> list[str]:
+    return [spec.name for spec in request.tools]
+
+
+async def test_tools_kept_aside_are_offered_once_found_and_for_the_rest_of_the_conversation_only(
+    make_agent: MakeAgent,
+) -> None:
+    now = datetime(2026, 12, 13, 18, tzinfo=UTC)
+    model = ScriptedModel(
+        ToolCall("c1", FIND_TOOLS, {"query": "automation"}),
+        ToolCall("c2", "ha_config_set_automation"),
+        "C'est fait.",
+        "Oui.",
+        "Bonjour.",
+    )
+    agent = make_agent(model=model, providers=[Lights(), HomeComplete()], clock=lambda: now)
+
+    await agent.respond(message("Crée une automatisation pour le soir")).collect()
+    await agent.respond(message("Merci")).collect()
+    now += timedelta(hours=5)  # a new conversation
+    await agent.respond(message("Salut")).collect()
+
+    base = ["light_on", FIND_TOOLS]
+    found = [*base, "ha_config_set_automation"]
+    assert [offered(r) for r in model.requests] == [base, found, found, found, base]
+    first = model.requests[0]
+    assert "home-complete" in first.messages[0].text, "the model knows where more tools are"
+    assert "backup" not in first.messages[0].text, "and nothing more of them"
+    result = json.loads(model.requests[1].messages[-1].content)
+    assert [f["name"] for f in result["found"]] == ["ha_config_set_automation"]
+
+
+async def test_a_tool_kept_aside_called_by_its_name_runs_and_stays_offered(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """After a restart, the model may call a tool it found earlier in the conversation by the name it read then."""
+    model = ScriptedModel(ToolCall("c1", "ha_manage_backup"), "Sauvegardé.")
+    agent = make_agent(model=model, providers=[HomeComplete()])
+
+    await agent.respond(message("Fais une sauvegarde")).collect()
+
+    (completed,) = await journal.history(ToolCompleted)
+    assert completed.ok and completed.output == "done"
+    assert offered(model.requests[1]) == [FIND_TOOLS, "ha_manage_backup"]

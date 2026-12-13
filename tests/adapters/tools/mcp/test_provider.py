@@ -544,14 +544,16 @@ def test_settings_keep_header_values_secret() -> None:
 async def test_the_plugin_builds_a_provider_from_its_configuration(served_home: Served, tmp_path: Any) -> None:
     raw = {"url": served_home.url(), "token": TOKEN, "include": ["turn_on"], "risks": {"turn_on": "sensitive"}}
 
-    provider = plugin.create(
-        raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
-    )
+    services = Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
+    provider = plugin.create(raw, "home", services)
 
     assert plugin.family is Family.TOOLS and isinstance(provider, McpToolProvider)
     async with provider:
         assert provider.name == "home"
         assert [(t.name, t.risk) for t in provider.tools()] == [("turn_on", Risk.SENSITIVE)]
+    assert provider.on_demand, "a server's tools are kept aside until the agent looks for them"
+    always = plugin.create({**raw, "always": True}, "home", services)
+    assert isinstance(always, McpToolProvider) and not always.on_demand
 
 
 async def test_some_calls_of_a_tool_are_sensitive_by_what_they_act_on(served_home: Served, tmp_path: Any) -> None:

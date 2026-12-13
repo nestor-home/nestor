@@ -11007,6 +11007,7 @@
             }
           },
           "additionalProperties": false,
+          "description": "A server of the `tools` section: its tools are kept aside until the agent looks for them (`find_tools`), unless\n`always`. A home's own server is always offered.",
           "properties": {
             "kind": {
               "const": "mcp",
@@ -11332,13 +11333,36 @@
                 "title": "Négociation du protocole",
                 "help": "legacy saute la détection de la version 2026-07-28 du protocole."
               }
+            },
+            "always": {
+              "default": false,
+              "title": "Always",
+              "type": "boolean",
+              "x-nestor": {
+                "field": "always",
+                "title_id": "config-tools-mcp-always",
+                "help_id": "config-tools-mcp-always-help",
+                "fallback_title_id": "config-field-always",
+                "secret": false,
+                "secret_values": false,
+                "advanced": false,
+                "group": "tools-mcp",
+                "reference": null,
+                "model_type": null,
+                "brands": null,
+                "suggest_keys": null,
+                "suggest_values": null,
+                "variants": null,
+                "title": "Toujours proposés",
+                "help": "Ses outils dans chaque requête au modèle. Sinon, l'assistant les cherche quand il en a besoin."
+              }
             }
           },
           "required": [
             "kind",
             "url"
           ],
-          "title": "McpSettings",
+          "title": "McpServerSettings",
           "type": "object"
         },
         "open-meteo": {

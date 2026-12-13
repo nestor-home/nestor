@@ -1,5 +1,6 @@
-"""Configuration of an MCP tool provider, as written under `tools:` in the Nestor configuration, or as the server of a
-home's actions (`home.mcp`). Its words are the same wherever it is embedded (`messages`)."""
+"""Configuration of an MCP tool provider, as written under `tools:` in the Nestor configuration
+(`McpServerSettings`), or as the server of a home's actions (`home.mcp`, `McpSettings`). Its words are the same
+wherever it is embedded (`messages`)."""
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, SecretStr
 
@@ -35,7 +36,19 @@ class McpSettings(AdapterSettings):
     negotiation: Negotiation = "auto"  # `legacy` skips the 2026-07-28 discovery probe
 
 
-def build(settings: McpSettings, name: str, services: Services) -> McpToolProvider:
+class McpServerSettings(McpSettings):
+    """A server of the `tools` section: its tools are kept aside until the agent looks for them (`find_tools`), unless
+    `always`. A home's own server is always offered."""
+
+    always: bool = False  # its tools in every request to the model
+
+
+def build(settings: McpServerSettings, name: str, services: Services) -> McpToolProvider:
+    return provider(settings, name, on_demand=not settings.always)
+
+
+def provider(settings: McpSettings, name: str, *, on_demand: bool = False) -> McpToolProvider:
+    """The provider of a server, its tools offered `on_demand` or always."""
     return McpToolProvider(
         settings.url,
         name=name,
@@ -49,4 +62,5 @@ def build(settings: McpSettings, name: str, services: Services) -> McpToolProvid
         sensitive=[calls.rule() for calls in settings.sensitive],
         retry_after_s=settings.retry_after_s,
         negotiation=settings.negotiation,
+        on_demand=on_demand,
     )
