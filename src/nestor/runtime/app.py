@@ -449,7 +449,7 @@ class Nestor:
             assistant=config.persona.name,
             language=config.persona.language,
             timezone=config.persona.timezone,
-            known=config.memory.recent,
+            known_chars=config.memory.shown_chars,
         )
         self.upkeep = (
             Upkeep(

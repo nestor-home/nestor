@@ -17,7 +17,7 @@ from nestor.modules.household import Household
 from nestor.modules.journal import Journal
 from nestor.modules.memory.episodes import Episode, Episodes
 from nestor.modules.memory.episodes.transcript import transcript
-from nestor.modules.memory.recall import RecallSettings, anticipate, for_turn
+from nestor.modules.memory.recall import RecallSettings, anticipate, for_turn, listed
 from nestor.modules.memory.service import Memories, named, placed
 from nestor.modules.memory.ties import Ties
 from nestor.modules.memory.types import Memory, Place, Shelf
@@ -222,10 +222,7 @@ class MemoryTools(ToolProvider, ContextProvider):
             by_place,
             key=lambda p: (SHELVES.index(p.shelf), order.get(PersonId(p.name or ""), len(order)), p.name or ""),
         )
-        return "\n".join(
-            f"{self._place(place)}:\n" + "\n".join(f"- [{m.id}] {self._dated(m)}" for m in by_place[place])
-            for place in places
-        )
+        return "\n".join(f"{self._place(place)}:\n" + "\n".join(map(listed, by_place[place])) for place in places)
 
     def _place(self, place: Place) -> str:
         return named(place, self.household)

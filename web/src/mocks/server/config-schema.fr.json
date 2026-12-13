@@ -613,7 +613,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "Which memories each turn's instructions carry (`memory-recall` bench): the latest up to `recent`, cached\nwith the household, then those the person's last messages find among the others.",
+      "description": "Which memories each turn's instructions carry (`memory-recall` bench): the latest within `shown_chars`\ncharacters, cached with the household, then those the person's last messages find among the others.",
       "properties": {
         "strategy": {
           "$ref": "#/$defs/Strategy",
@@ -637,17 +637,17 @@
             "help": "both : les plus récents, puis ceux que la conversation évoque ; recent : les récents seuls ; search : ceux que la conversation évoque seuls."
           }
         },
-        "recent": {
-          "default": 150,
-          "maximum": 1000,
+        "shown_chars": {
+          "default": 12000,
+          "maximum": 200000,
           "minimum": 0,
-          "title": "Recent",
+          "title": "Shown Chars",
           "type": "integer",
           "x-nestor": {
-            "field": "recent",
-            "title_id": "config-memory-recent",
-            "help_id": "config-memory-recent-help",
-            "fallback_title_id": "config-field-recent",
+            "field": "shown_chars",
+            "title_id": "config-memory-shown_chars",
+            "help_id": "config-memory-shown_chars-help",
+            "fallback_title_id": "config-field-shown_chars",
             "secret": false,
             "secret_values": false,
             "advanced": false,
@@ -658,8 +658,8 @@
             "suggest_keys": null,
             "suggest_values": null,
             "variants": null,
-            "title": "Souvenirs récents par tour",
-            "help": null
+            "title": "Souvenirs toujours fournis (caractères)",
+            "help": "Les plus récents d'abord, à chaque tour. Au-delà, ceux que la conversation évoque."
           }
         },
         "found": {

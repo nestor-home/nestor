@@ -1,7 +1,7 @@
 """Remembering, recalling, correcting, moving, forgetting and retiring, every change logged before it applies.
 Recall is hybrid when an index is plugged in (words and meaning, see `index`), by words only without."""
 
-from collections.abc import Awaitable, Collection
+from collections.abc import Awaitable, Callable, Collection
 
 from nestor.core import ContractError, PersonId
 from nestor.modules.channels import Address, Exchange
@@ -154,9 +154,22 @@ class Memories:
         )
 
     async def recent(
-        self, *, about: PersonId | None = None, place: Place | None = None, limit: int = 20
+        self, *, about: PersonId | None = None, place: Place | None = None, limit: int | None = 20
     ) -> list[Memory]:
         return await self.store.recent(about=about, place=place, limit=limit)
+
+    async def latest(self, chars: int, line: Callable[[Memory], str]) -> tuple[list[Memory], bool]:
+        """The memories most recently updated first, as many as their `line`s fit in `chars` characters (one line
+        each), and whether that is all of them."""
+        every = await self.store.recent(limit=None)
+        kept: list[Memory] = []
+        used = 0
+        for memory in every:
+            used += len(line(memory)) + 1
+            if used > chars:
+                break
+            kept.append(memory)
+        return kept, len(kept) == len(every)
 
     async def _existing(self, memory_id: str) -> Memory:
         memory = await self.store.get(memory_id)

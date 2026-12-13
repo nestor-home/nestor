@@ -331,11 +331,11 @@ _RECALL = RecallSettings()
 
 
 class MemoryConfig(Section):
-    """Which memories each turn's instructions carry (`memory-recall` bench): the latest up to `recent`, cached
-    with the household, then those the person's last messages find among the others."""
+    """Which memories each turn's instructions carry (`memory-recall` bench): the latest within `shown_chars`
+    characters, cached with the household, then those the person's last messages find among the others."""
 
     strategy: Strategy = _RECALL.strategy
-    recent: int = Field(default=_RECALL.recent, ge=0, le=1000)
+    shown_chars: int = Field(default=_RECALL.shown_chars, ge=0, le=200_000)
     found: int = Field(default=_RECALL.found, ge=0, le=50)
     recent_episodes: int = Field(default=_RECALL.recent_episodes, ge=0, le=20)  # whoever speaks: latest conversations
     found_episodes: int = Field(default=_RECALL.found_episodes, ge=0, le=20)  # and older ones their words find
@@ -360,7 +360,7 @@ class MemoryConfig(Section):
     def recall(self) -> RecallSettings:
         return RecallSettings(
             strategy=self.strategy,
-            recent=self.recent,
+            shown_chars=self.shown_chars,
             found=self.found,
             recent_episodes=self.recent_episodes,
             found_episodes=self.found_episodes,

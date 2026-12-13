@@ -178,7 +178,7 @@ async def test_beyond_its_budget_a_turn_adds_what_its_words_find_to_the_latest()
     memories = Memories(Journal(MemoryEventLog()), InMemoryMemoryStore())
     await memories.remember("Le portail s'ouvre avec le code 1234")
     await memories.remember("Mathilde est végétarienne", place=Place.of(MATHILDE.id))
-    tools = memory_tools(memories, memories.journal, recall=RecallSettings(recent=1))
+    tools = memory_tools(memories, memories.journal, recall=RecallSettings(shown_chars=100))  # room for one line
 
     def turn(said: str | None) -> TurnContext:
         return TurnContext(person=MATHIS, speaker=Speaker.account(MATHIS.id), address=TELEGRAM, said=said)

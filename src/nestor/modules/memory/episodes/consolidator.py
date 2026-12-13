@@ -25,7 +25,7 @@ from nestor.modules.memory.episodes.service import Episodes
 from nestor.modules.memory.episodes.transcript import transcript
 from nestor.modules.memory.episodes.types import Episode, how
 from nestor.modules.memory.service import Memories, filed, placed
-from nestor.modules.memory.types import HOUSEHOLD, Place
+from nestor.modules.memory.types import HOUSEHOLD, SHOWN_CHARS, Memory, Place
 from nestor.modules.usage import CallPurpose, attributed
 
 log = logging.getLogger("nestor.memory")
@@ -102,7 +102,7 @@ class Consolidator(Component):
         assistant: str,
         language: str = "English",
         timezone: str = "UTC",
-        known: int = 150,
+        known_chars: int = SHOWN_CHARS,
         tick_s: float = 30.0,
         lookback: timedelta = timedelta(days=7),
         clock: Callable[[], datetime] = utc_now,
@@ -110,7 +110,7 @@ class Consolidator(Component):
         self.journal, self.model, self.memories, self.episodes = journal, model, memories, episodes
         self.household, self._over_after_s = household, over_after_s
         self.assistant, self.language, self.timezone = assistant, language, timezone
-        self._known, self._tick_s, self._lookback, self._clock = known, tick_s, lookback, clock
+        self._known_chars, self._tick_s, self._lookback, self._clock = known_chars, tick_s, lookback, clock
         self._open: dict[str, _Open] = {}
         self._done: set[str] = set()  # summarized: never followed again
         self._read_since = clock()  # turns are read from here; following one twice changes nothing
@@ -151,10 +151,8 @@ class Consolidator(Component):
         due = [c for c in due if c not in silent]
         if not due:
             return 0
-        known = (
-            "\n".join(f"- {m.place}: {m.text}" for m in await self.memories.recent(limit=self._known))
-            or "- nothing yet"
-        )
+        known_memories, _ = await self.memories.latest(self._known_chars, _known)
+        known = "\n".join(map(_known, known_memories)) or "- nothing yet"
         done = 0
         for conversation in due:
             try:
@@ -264,6 +262,10 @@ class Consolidator(Component):
         except ProviderError as error:
             log.warning("conversation not summarized: %s", error)
             return None
+
+
+def _known(memory: Memory) -> str:
+    return f"- {memory.place}: {memory.text}"
 
 
 def _consolidation(answer: dict[str, Any] | None, household: Household) -> Consolidation | None:

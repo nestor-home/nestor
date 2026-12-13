@@ -41,7 +41,7 @@ class InMemoryMemoryStore(MemoryStore):
         return [m for score, m in sorted(scored, key=lambda s: -s[0]) if score][:limit]
 
     async def recent(
-        self, *, about: PersonId | None = None, place: Place | None = None, limit: int = 20
+        self, *, about: PersonId | None = None, place: Place | None = None, limit: int | None = 20
     ) -> list[Memory]:
         return sorted(self._within(about, place), key=lambda m: m.updated_at, reverse=True)[:limit]
 
@@ -127,7 +127,9 @@ class MemoryStoreContract:
             for text in ("premier", "deuxième", "troisième"):
                 await store.put(Memory(text=text))
             recent = await store.recent(limit=2)
+            every = await store.recent(limit=None)
         assert [m.text for m in recent] == ["troisième", "deuxième"]
+        assert [m.text for m in every] == ["troisième", "deuxième", "premier"], "no limit: all of them"
 
     async def test_several_memories_are_read_at_once_and_all_of_them_listed(self) -> None:
         async with self.store() as store:

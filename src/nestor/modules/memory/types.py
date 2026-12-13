@@ -27,6 +27,7 @@ class Shelf(StrEnum):
 
 
 NAMED = frozenset({Shelf.PEOPLE, Shelf.PROJECTS, Shelf.TOPICS})  # the shelves holding named places
+SHOWN_CHARS = 12_000  # the memories every turn carries, latest first: about 3,000 tokens
 _SEPARATORS = re.compile(r"[\s_/]+")
 _LEFT_OUT = re.compile(r"[^\w-]+")
 

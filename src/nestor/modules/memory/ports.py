@@ -38,8 +38,9 @@ class MemoryStore(Component, ABC):
 
     @abstractmethod
     async def recent(
-        self, *, about: PersonId | None = None, place: Place | None = None, limit: int = 20
-    ) -> list[Memory]: ...
+        self, *, about: PersonId | None = None, place: Place | None = None, limit: int | None = 20
+    ) -> list[Memory]:
+        """The latest updated first, `limit` at most (all with `None`)."""
 
     @abstractmethod
     async def everything(self) -> list[Memory]: ...
