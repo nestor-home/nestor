@@ -175,8 +175,8 @@ class SatellitesChannel(Channel, SatelliteHost):
 
     def surface(self, address: Address, medium: Medium) -> Surface:
         """The devices linked in the room `address` names: what they are called, what they were allowed to do, the
-        tools they offer, whether they listen, and the signals they show (all of them, for a device allowed
-        `device.acknowledge`)."""
+        tools they offer, whether they listen, and the signals they show (all of them, when every device there was
+        allowed `device.acknowledge`)."""
         room = address.conversation
         links = sorted(
             (link for link in self._links.values() if link.satellite.room == room), key=lambda link: link.satellite.id
@@ -196,7 +196,8 @@ class SatellitesChannel(Channel, SatelliteHost):
             abilities=tuple(phrase for capability, phrase in ABILITIES.items() if capability in does),
             tools=self._tools.names(room),
             state=tuple(state) if links else ("no device connected",),
-            signals=frozenset(Signal) if any(ACKNOWLEDGE in link.allowed for link in links) else frozenset(),
+            # a turn's signals go to the device it came from: the room shows them only if whichever it is does
+            signals=frozenset(Signal) if links and all(ACKNOWLEDGE in link.allowed for link in links) else frozenset(),
         )
 
     @property

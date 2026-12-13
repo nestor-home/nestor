@@ -258,6 +258,24 @@ async def test_a_turn_s_signals_are_shown_by_the_device_it_came_from_when_it_is_
     assert shown == [wire.AcknowledgeIntent(meaning=Meaning.HEARD), wire.AcknowledgeIntent(meaning=meaning)]
 
 
+async def test_a_room_shows_signals_only_when_every_device_there_can_show_them() -> None:
+    """A turn's signals go to the device it came from: a room claims them (and so a quick action done without a word)
+    only when that device shows them, whichever it is."""
+    showing = replace(SCREEN, capabilities=(*SCREEN.capabilities, DeclaredCapability(ACKNOWLEDGE)))
+    async with home() as (channel, pairing, _, url):
+        tokens = {SPEAKER.device.id: await paired(pairing, SPEAKER), showing.device.id: await paired(pairing, showing)}
+        async with websockets.connect(link_url(url, showing.device.id)) as screen:
+            await screen.send(hello(showing, tokens[showing.device.id]))
+            await received(screen)
+            alone = channel.surface(KITCHEN, Medium.SPOKEN)
+            async with websockets.connect(link_url(url, SPEAKER.device.id)) as speaker:
+                await speaker.send(hello(SPEAKER, tokens[SPEAKER.device.id]))
+                await received(speaker)
+                together = channel.surface(KITCHEN, Medium.SPOKEN)
+    assert alone.signals == frozenset(Signal)
+    assert together.signals == frozenset(), "the speaker cannot show them"
+
+
 async def test_typed_text_on_a_device_without_a_screen_is_answered_aloud() -> None:
     assistant = FakeAssistant(["Il fait 21 degrés."], ttft_s=0.01)
     async with home(assistant=assistant) as (channel, pairing, _, url):
