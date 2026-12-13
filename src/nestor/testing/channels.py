@@ -4,6 +4,7 @@ and the contracts of the transcription and speech models."""
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 
 from nestor.core import PersonId, ProviderError, Unit, Usage, report
 from nestor.modules.channels import (
@@ -18,6 +19,7 @@ from nestor.modules.channels import (
     Reply,
     Sender,
     SpeechModel,
+    Surface,
     TranscriptionModel,
 )
 from nestor.modules.identity import Heard
@@ -134,6 +136,11 @@ class InMemoryChannel(Channel):
     @property
     def rooms(self) -> frozenset[str]:
         return frozenset({self.room}) if self.room else frozenset()
+
+    def surface(self, address: Address, medium: Medium) -> Surface:
+        """A spoken one is a device of its room, anyone there may use."""
+        found = super().surface(address, medium)
+        return replace(found, room=self.room, shared=True) if self.room else found
 
     async def send(
         self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...], *, listen: bool = False

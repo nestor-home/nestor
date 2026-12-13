@@ -6,11 +6,20 @@ speech-to-speech model each implement `Channel`, so every channel reaches the sa
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass
 
 from nestor.core import Component, ContractError, Model, ModelType, PersonId
-from nestor.modules.channels.types import Address, Attachment, AttachmentKind, InboundMessage, Medium, Sender
+from nestor.modules.channels.types import (
+    SENDS,
+    Address,
+    Attachment,
+    AttachmentKind,
+    InboundMessage,
+    Medium,
+    Sender,
+    Surface,
+)
 from nestor.modules.identity import Heard
 
 
@@ -145,6 +154,7 @@ class Channel(Component, ABC):
       device that vouches for its place only (`sender=None`);
     - `conversation_ends_after_s` is how long a conversation on it lasts without a turn: what each
       turn's medium suggests, unless its configuration says otherwise;
+    - `surface` is cheap and never raises: the agent reads it for every turn;
     - files sent with a message reach the assistant as `InboundMessage.attachments`, downloaded; one it cannot fetch
       is left out, and a message left with nothing is answered with an excuse rather than dropped;
     - `sends` are the attachments it can deliver, and the only ones it is given: one that sends `VOICE` sends a
@@ -187,6 +197,20 @@ class Channel(Component, ABC):
         `listen`: said aloud to the person known to be there, so a spoken channel may hear the room for the answer to a
         question it ends with; a written channel ignores it."""
 
+    def surface(self, address: Address, medium: Medium) -> Surface:
+        """Where the assistant speaks at `address` through `medium`, for the agent: by default the channel itself, what
+        it writes and sends. A channel of devices tells which device, where, and how it stands now."""
+        how = "speak aloud" if medium is Medium.SPOKEN else "write messages"
+        return Surface(
+            channel=self.channel_id,
+            name=self.channel_id,
+            medium=medium,
+            abilities=(how, *(SENDS[kind] for kind in AttachmentKind if kind in self.sends)),
+            style=self.style,
+            sends=self.sends,
+            conversation_ends_after_s=self.conversation_ends_after_s,
+        )
+
     @property
     def rooms(self) -> frozenset[str]:
         """Rooms (home area ids) where a spoken channel can be heard right now: its satellites' rooms."""
@@ -205,6 +229,18 @@ class Channel(Component, ABC):
         """What `send` checks first: a `ContractError` for an address it does not serve."""
         if not self.serves(to, medium):
             raise ContractError(f"{to} is not on channel {self.channel_id!r} {medium}")
+
+
+def surfaces(channels: Iterable[Channel]) -> Callable[[Address, Medium], Surface]:
+    """Where the assistant speaks at an address, through a medium: as its channel describes it (`Channel.surface`),
+    bare for a channel no longer configured (an old conversation of the journal)."""
+    by_id = {channel.channel_id: channel for channel in channels}
+
+    def surface(address: Address, medium: Medium) -> Surface:
+        found = by_id.get(address.channel)
+        return found.surface(address, medium) if found else Surface.bare(address, medium)
+
+    return surface
 
 
 class TranscriptionModel(Model, ABC):

@@ -157,6 +157,50 @@ class InboundMessage:
     at: datetime = field(default_factory=utc_now)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Surface:
+    """Where and how the assistant speaks in a turn, as its channel describes it (`Channel.surface`): what the agent
+    needs to know to write for it, and to tell its conversations apart.
+
+    `name` is what a person calls it ("Reachy", "Bot Mathis"); `room`, the room it is in when it is a device
+    of the home; `shared`, anyone at home may use it, so it vouches for the place, never for a person. `abilities`,
+    `tools` and `state` are short English phrases for the model: what it can do (speak aloud, show text, move its
+    head), the names of its own tools offered this turn, how it stands now (listening). `style` says how to write for
+    it, `sends` the attachments it can deliver, `conversation_ends_after_s` its own silence that ends a conversation
+    (`None`: the medium's)."""
+
+    channel: str
+    name: str
+    medium: Medium
+    room: str | None = None
+    shared: bool = False
+    abilities: tuple[str, ...] = ()
+    tools: tuple[str, ...] = ()
+    state: tuple[str, ...] = ()
+    style: str = ""
+    sends: frozenset[AttachmentKind] = frozenset()
+    conversation_ends_after_s: float | None = None
+
+    @classmethod
+    def bare(cls, address: Address, medium: Medium) -> "Surface":
+        """A channel nothing more is known of: named after it."""
+        return cls(channel=address.channel, name=address.channel, medium=medium)
+
+    @property
+    def ends_after_s(self) -> float:
+        """The silence after which the next turn on it opens a new conversation."""
+        return self.conversation_ends_after_s or self.medium.conversation_ends_after_s
+
+
+# what a channel can deliver, as the model is told
+SENDS: dict[AttachmentKind, str] = {
+    AttachmentKind.IMAGE: "send pictures",
+    AttachmentKind.VOICE: "send voice messages",
+    AttachmentKind.AUDIO: "send audio files",
+    AttachmentKind.FILE: "send files",
+}
+
+
 # what a channel announces when it does not know: the file is identified by its content and its name instead
 UNKNOWN_TYPES = frozenset(
     {"", "application/octet-stream", "application/binary", "binary/octet-stream", "application/x-binary"}

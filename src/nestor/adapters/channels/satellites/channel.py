@@ -7,6 +7,8 @@ place, not an account: whoever is there may speak, and who it is comes from thei
 
 - A typed turn is answered in writing on a device allowed `text.display`, otherwise aloud (T3).
 - A device's own tools (`device.tools`) are offered in its room's conversation (`tools`).
+- The agent sees the room's devices as its surface: their names, what they were allowed to do, their tools, whether
+  they listen.
 - An unprompted message in writing goes to every device of the room that shows text; aloud, to the
   most recent voice session of the room.
 """
@@ -21,16 +23,29 @@ from nestor.adapters.channels.satellites.link import SatelliteLink
 from nestor.adapters.channels.satellites.server import DeviceServer
 from nestor.adapters.channels.satellites.tools import DeviceTools
 from nestor.core import Capability, ContractError, ProviderError
-from nestor.modules.channels import Address, Assistant, Attachment, Channel, InboundMessage, Medium, MessageEnd
+from nestor.modules.behavior import EXPRESSION, HEAD_MOTION
+from nestor.modules.channels import (
+    Address,
+    Assistant,
+    Attachment,
+    Channel,
+    InboundMessage,
+    Medium,
+    MessageEnd,
+    Surface,
+)
 from nestor.modules.cognition.tools import ToolProvider
 from nestor.modules.journal import Journal, Subscription
 from nestor.modules.satellites import (
     ACKNOWLEDGE,
     AUDIO,
     AUDIO_CAPTURE,
+    AUDIO_PLAYBACK,
     DIRECT,
     MEDIA_INDICATOR,
+    PERSON_DETECTION,
     TEXT_DISPLAY,
+    TEXT_INPUT,
     VIDEO_CAPTURE,
     IceServers,
     Manifest,
@@ -51,6 +66,17 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PROVIDER = "satellites"
+HEARD = frozenset({AUDIO_CAPTURE, AUDIO_PLAYBACK})  # what a device does only when the core talks with it
+ABILITIES = {  # what a device allowed a capability lets the assistant do there, as the model is told
+    AUDIO_PLAYBACK: "speak aloud",
+    AUDIO_CAPTURE: "hear the room",
+    TEXT_DISPLAY: "show text",
+    TEXT_INPUT: "read what people type on it",
+    HEAD_MOTION: "move its head",
+    EXPRESSION: "show emotions with its body",
+    VIDEO_CAPTURE: "see the room through a camera",
+    PERSON_DETECTION: "notice people nearby",
+}
 
 
 class SatellitesChannel(Channel, SatelliteHost):
@@ -144,6 +170,33 @@ class SatellitesChannel(Channel, SatelliteHost):
         finally:
             changes.close()
             await telling
+
+    def surface(self, address: Address, medium: Medium) -> Surface:
+        """The devices linked in the room `address` names: what they are called, what they were allowed to do, the
+        tools they offer, and whether they listen."""
+        room = address.conversation
+        links = sorted(
+            (link for link in self._links.values() if link.satellite.room == room), key=lambda link: link.satellite.id
+        )
+        names = [link.satellite.name or link.satellite.model for link in links]
+        does = {c for link in links for c in link.allowed if link.voice or c not in HEARD}
+        state = [
+            f"{name + ': ' if len(links) > 1 else ''}{'listening' if link.wake.awake else 'not listening'}"
+            for name, link in zip(names, links, strict=True)
+            if link.voice and AUDIO_CAPTURE in link.allowed
+        ]
+        return Surface(
+            channel=self.channel_id,
+            name=", ".join(names) or "a satellite",
+            medium=medium,
+            room=room,
+            shared=True,
+            abilities=tuple(phrase for capability, phrase in ABILITIES.items() if capability in does),
+            tools=self._tools.names(room),
+            state=tuple(state) if links else ("no device connected",),
+            style=self.style,
+            conversation_ends_after_s=self.conversation_ends_after_s,
+        )
 
     @property
     def rooms(self) -> frozenset[str]:
@@ -252,6 +305,10 @@ class SatellitesChannel(Channel, SatelliteHost):
             message, written = "".join(written).strip(), []
             if message:
                 link.show(message, final=part.last)
+
+
+def _device(link: SatelliteLink) -> str:
+    return link.satellite.id
 
 
 def _media(links: dict[str, SatelliteLink], voice: "SatelliteVoice | None", ice: IceServers) -> "SatelliteMedia | None":
