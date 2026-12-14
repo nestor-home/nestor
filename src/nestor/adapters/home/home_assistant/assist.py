@@ -3,8 +3,9 @@ in every language it speaks, the devices it exposes, their aliases and areas) ar
 not understand, and every question, go on to Nestor's model, whose words they need. As Home Assistant's own "prefer
 handling commands locally".
 
-Recognise first, act second, over Home Assistant's WebSocket API, both in the language of the turn (Home Assistant's
-own may be another: a sentence is matched only against the intents of the language it is said in):
+Recognise first, act second, over Home Assistant's WebSocket API, both in the household's language (Home Assistant's
+own may be another: a sentence is matched only against the intents of the language it is asked in, so a request in
+another language goes on to the model):
 
 1. `conversation/agent/homeassistant/debug` matches the words without doing anything (what Assist's debug view in the
    developer tools shows): the intent, where it comes from and the entities it would act on.

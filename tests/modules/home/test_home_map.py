@@ -69,6 +69,12 @@ async def test_who_is_home_is_told_to_anyone_coarsely_to_someone_nobody_knows_an
 
     stranger = context.told(None)
     assert stranger is not None and stranger.splitlines()[1:] == ["- Mathis: home", "- Mathilde: away"]
+    rooms = StaticPresence(Granularity.OCCUPIED_ROOMS).set("mathis", home=True)
+    rooms.occupied.add("chambre")
+    by_rooms = HomeContext(home(rooms), sharing)
+    assert "- Mathis: home" in (by_rooms.told(None) or "")
+    assert "Occupied rooms" not in (by_rooms.told(None) or ""), "no room to someone nobody knows"
+    assert "Occupied rooms: Chambre" in (by_rooms.told(MATHIS.id) or "")
     assert gone.told(MATHIS.id) is None
     assert await gone.context(turn(Speaker.account(MATHIS.id))) == {}
 

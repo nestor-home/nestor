@@ -49,7 +49,7 @@ class HomeContext(ContextProvider, WhoIsHome):
         # someone the turn does not know for sure learns only who is home or away: no room, no place
         told = presence.told(overview.rooms, self.household.places_told(to)) if to else presence.told(())
         lines = [f"- {self.household.name_of(p, p)}: {said}" for p, said in told.items()]
-        if presence.granularity is Granularity.OCCUPIED_ROOMS:
+        if to and presence.granularity is Granularity.OCCUPIED_ROOMS:
             names = [r.name for r in overview.rooms if r.id in presence.occupied_rooms]
             lines.append(f"Occupied rooms: {', '.join(names) or 'none'}")
         return f"{WHO}\n" + "\n".join(lines) if lines else None

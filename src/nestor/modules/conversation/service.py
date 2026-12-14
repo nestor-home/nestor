@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from nestor.core import ContractError, PersonId, ProviderError, shorten, utc_now
+from nestor.core import ContractError, PersonId, ProviderError, new_id, shorten, utc_now
 from nestor.modules.channels import (
     Address,
     Assistant,
@@ -386,7 +386,7 @@ class AgentReply(Reply):
         self._interrupted = False
         self._over = False
         self._turn: Turn | None = turn  # the turn this reply writes in, once a message opened it
-        self._drafted_in: str | None = None  # the conversation a notification's draft belongs to, if any
+        self._drafted_in: str | None = None  # the conversation a notification's draft belongs to
         self._opened = turn is not None  # its opening words are in the journal
         self._writing: asyncio.Future[UserTurn] | None = None  # its opening words on their way to the journal
         self._acted = False  # it called tools: what they did stands
@@ -471,7 +471,8 @@ class AgentReply(Reply):
                 async with agent.conversations.free(self._address):  # after the turn in progress, if any
                     await self._reply_to(opening)
             else:  # a notification's draft belongs to the conversation open there, if any
-                conversation = self._drafted_in = await agent.conversations.current(self._address, self._medium)
+                conversation = await agent.conversations.current(self._address, self._medium)
+                self._drafted_in = conversation or new_id()  # none open: what it finds holds for the draft alone
                 self._voiced = await self._by_voice(conversation)
                 self._attribute(conversation)
                 await self._answer(conversation)

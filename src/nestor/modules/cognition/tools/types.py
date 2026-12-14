@@ -34,11 +34,11 @@ _NOBODY = Speaker.unknown()
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ToolContext:
-    """Who asked, and in which conversation: `exchange` is the turn the call belongs to, for the events
-    the tool writes; `drafted_in`, the conversation open where a notification is drafted, which has no turn until it is
-    delivered. `speaker` says how sure anyone is of who asked; `thread`, what a notification that opened the turn
-    continues, for what the tool starts that comes back later; `sees`, whether the model answering looks at pictures
-    (only then is a tool that `looks` offered)."""
+    """Who asked, and in which conversation: `exchange` is the turn the call belongs to, for the events the tool
+    writes; `drafted_in`, the conversation a notification is drafted in, which has no turn until it is delivered: the
+    one open there, or the draft's own. `speaker` says how sure anyone is of who asked; `thread`, what a notification
+    that opened the turn continues, for what the tool starts that comes back later; `sees`, whether the model answering
+    looks at pictures (only then is a tool that `looks` offered)."""
 
     address: Address
     speaker: Speaker = _NOBODY
