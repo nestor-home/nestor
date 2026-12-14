@@ -34,8 +34,13 @@ def heard(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json={"text": f" {recording.decode()} "})
 
 
+PCM = b"\x01\x00" * 4800  # 0.2 s of 24 kHz mono 16-bit audio
+
+
 def spoken(request: httpx.Request) -> httpx.Response:
     body = json.loads(request.content)
+    if body["response_format"] == "pcm":
+        return httpx.Response(200, content=PCM)
     if body["response_format"] != "opus":
         return httpx.Response(200, content=b"ID3 an mp3")  # the API's default
     return httpx.Response(200, content=OGG + body["input"].encode())
@@ -94,3 +99,21 @@ async def test_a_recording_s_language_is_found_unless_one_is_set(
         assert await ears.transcribe(b"bonjour", "audio/ogg") == "bonjour"
     body = api.calls.last.request.content
     assert (sent in body) if sent else (b'name="language"' not in body), "a language sent is a language forced"
+
+
+@pytest.mark.parametrize(("base_url", "audio"), [(BASE_URL, PCM), ("https://down.test/v1", b"")])
+async def test_the_satellites_voice_speaks_in_the_server_s_own_voice_or_says_it_cannot(
+    api: respx.MockRouter, base_url: str, audio: bytes
+) -> None:
+    from pipecat.frames.frames import ErrorFrame, TTSAudioRawFrame, TTSSpeakFrame
+    from pipecat.tests.utils import run_test
+
+    mouth = OpenAICompatibleSpeech(base_url=base_url, api_key=None, model="kokoro", voice="ff_siwis")
+    down, up = await run_test(mouth.tts(), frames_to_send=[TTSSpeakFrame("Bonjour.")])
+
+    played = [frame for frame in down if isinstance(frame, TTSAudioRawFrame)]
+    assert b"".join(frame.audio for frame in played) == audio
+    assert all(frame.sample_rate == 24000 and frame.num_channels == 1 for frame in played)
+    assert json.loads(api.calls.last.request.content)["voice"] == "ff_siwis", "a voice OpenAI does not have"
+    told = [frame.error for frame in up if isinstance(frame, ErrorFrame)]
+    assert any("overloaded" in error for error in told) == (not audio), "an outage is told with the server's reason"
