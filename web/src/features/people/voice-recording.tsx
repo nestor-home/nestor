@@ -51,9 +51,7 @@ export function VoiceRecordingDialog({
 // -- the microphone, while the flow needs it ------------------------------------------------------
 
 type MicrophoneState =
-  | { status: "opening" }
-  | { status: "open"; microphone: Microphone }
-  | { status: "failed"; problem: MicrophoneProblem };
+  { status: "opening" } | { status: "open"; microphone: Microphone } | { status: "failed"; problem: MicrophoneProblem };
 
 function useMicrophone(active: boolean, device: string | null, attempt: number) {
   const [state, setState] = useState<MicrophoneState>({ status: "opening" });

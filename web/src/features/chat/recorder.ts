@@ -9,7 +9,8 @@ const TYPES = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/mp4"];
 export type RecorderState =
   | { state: "idle" }
   | { state: "recording"; seconds: number; level: number }
-  | { state: "refused" }; // no microphone, or the browser refused it
+  // no microphone, or the browser refused it
+  | { state: "refused" };
 
 interface Session {
   recorder: MediaRecorder;

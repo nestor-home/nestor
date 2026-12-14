@@ -20,7 +20,8 @@ export interface ToolCall {
 export type Step =
   | { type: "event"; item: JournalItem }
   | { type: "call"; call: ToolCall }
-  | { type: "spawn"; item: JournalItem }; // started a story of its own (a task, an alert)
+  // started a story of its own (a task, an alert)
+  | { type: "spawn"; item: JournalItem };
 
 export interface Turn {
   id: Id;
