@@ -1,11 +1,12 @@
 """What the agent knows of the home without asking it: its rooms and what its system shows in each, with Nestor's own
 satellites, in the household layer (it changes when the home does, so a provider's prompt cache keeps it); who is home
-now, in the turn's, for someone of the household only. No state of a device: the home's tools read it when it matters,
-as Home Assistant's Assist does."""
+now, for the turn's situation, to whoever speaks, as each person's sharing rule lets them know it. No state of a
+device: the home's tools read it when it matters, as Home Assistant's Assist does."""
 
 from collections.abc import Callable, Iterable
 
-from nestor.modules.conversation import ContextProvider, Layer, Sections, TurnContext
+from nestor.core import PersonId
+from nestor.modules.conversation import ContextProvider, Layer, Sections, TurnContext, WhoIsHome
 from nestor.modules.home.ports import Home
 from nestor.modules.home.types import Device, Granularity, HomeOverview, Room
 from nestor.modules.household import Household
@@ -25,7 +26,7 @@ LIMIT = 8000  # characters: past it, the parts go, then the devices that do not 
 type Satellites = Callable[[], Iterable[tuple[str, str]]]  # each satellite: the room it is in, as named, and its name
 
 
-class HomeContext(ContextProvider):
+class HomeContext(ContextProvider, WhoIsHome):
     """The home's map and who is home. `satellites`: Nestor's own devices and where they are; `limit`: the most the
     map may take, in characters."""
 
@@ -38,10 +39,20 @@ class HomeContext(ContextProvider):
         overview = self.home.overview()
         if not overview.rooms and not overview.devices:
             return {}  # never connected: nothing known of the house
-        sections = {Layer.HOUSEHOLD: self._map(overview)}  # the last known while it reconnects: the house is the same
-        if overview.connected and turn.speaker.private and (who := self._who(overview, turn)):
-            sections[Layer.TURN] = who
-        return sections
+        return {Layer.HOUSEHOLD: self._map(overview)}  # the last known while it reconnects: the house is the same
+
+    def told(self, to: PersonId | None) -> str | None:
+        overview = self.home.overview()
+        if not overview.connected:
+            return None
+        presence = self.home.presence.presence()
+        # someone the turn does not know for sure learns only who is home or away: no room, no place
+        told = presence.told(overview.rooms, self.household.places_told(to)) if to else presence.told(())
+        lines = [f"- {self.household.name_of(p, p)}: {said}" for p, said in told.items()]
+        if to and presence.granularity is Granularity.OCCUPIED_ROOMS:
+            names = [r.name for r in overview.rooms if r.id in presence.occupied_rooms]
+            lines.append(f"Occupied rooms: {', '.join(names) or 'none'}")
+        return f"{WHO}\n" + "\n".join(lines) if lines else None
 
     def _map(self, overview: HomeOverview) -> str:
         satellites: dict[str, list[str]] = {}
@@ -56,16 +67,6 @@ class HomeContext(ContextProvider):
             return brief
         kept = brief[: self.limit - len(CUT) - 1].rsplit("\n", 1)[0]  # whole lines only, the note within the limit
         return f"{kept}\n{CUT}"
-
-    def _who(self, overview: HomeOverview, turn: TurnContext) -> str | None:
-        presence = self.home.presence.presence()
-        places = self.household.places_told(turn.person.id if turn.person else None)
-        told = presence.told(overview.rooms, places)
-        lines = [f"- {self.household.name_of(p, p)}: {said}" for p, said in told.items()]
-        if presence.granularity is Granularity.OCCUPIED_ROOMS:
-            names = [r.name for r in overview.rooms if r.id in presence.occupied_rooms]
-            lines.append(f"Occupied rooms: {', '.join(names) or 'none'}")
-        return f"{WHO}\n" + "\n".join(lines) if lines else None
 
 
 def _render(overview: HomeOverview, satellites: dict[str, list[str]], *, parts: bool) -> str:

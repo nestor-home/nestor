@@ -7,15 +7,25 @@ from collections.abc import Mapping
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from nestor.adapters.channels.openai_api.wire import completion, error, last_user_message, model, stream, thread, whole
+from nestor.adapters.channels.openai_api.wire import (
+    FAILED,
+    completion,
+    error,
+    last_user_message,
+    model,
+    stream,
+    thread,
+    whole,
+)
 from nestor.core import ProviderError
-from nestor.modules.channels import Address, Assistant, Attachment, Channel, InboundMessage, Medium, Sender
+from nestor.modules.channels import Address, Assistant, Attachment, Channel, InboundMessage, Medium, Sender, Signal
 from nestor.runtime.server import EmbeddedServer
 
 
 class OpenAIApiChannel(Channel):
     name = "openai-api"
     brand = "openai"
+    signals = frozenset({Signal.FAILED})  # an error to the client, as OpenAI's own when it cannot answer
 
     def __init__(
         self,
@@ -61,7 +71,9 @@ class OpenAIApiChannel(Channel):
             reply = assistant.respond(message)
             if body.get("stream"):
                 return StreamingResponse(stream(reply), media_type="text/event-stream")
-            return JSONResponse(completion(await whole(reply)))
+            if (text := await whole(reply)) is None:
+                return error(503, FAILED["code"], FAILED["message"])
+            return JSONResponse(completion(text))
 
         return app
 

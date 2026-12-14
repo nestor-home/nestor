@@ -36,7 +36,7 @@ from nestor.core import Component, ContractError, Model, ModelType, ProviderErro
 from nestor.core.i18n import Locale
 from nestor.modules.accounts import Accounts
 from nestor.modules.activity import ActivityMonitor
-from nestor.modules.channels import Channel, ChatChannel, SpeechModel, TranscriptionModel
+from nestor.modules.channels import Channel, ChatChannel, SpeechModel, TranscriptionModel, surfaces
 from nestor.modules.cognition import Executor, FallingBack, LanguageModel, ToolCall
 from nestor.modules.cognition.delegation import ExecutorKeys, NestorTools, TaskArchived
 from nestor.modules.cognition.delegation.assistant import Delegation
@@ -49,7 +49,6 @@ from nestor.modules.conversation import (
     Agent,
     AgentSettings,
     Attachments,
-    ChannelProfile,
     ConversationTitles,
     Mentions,
     ModelChoice,
@@ -306,14 +305,7 @@ class Nestor:
             if voice_model is not None
             else None
         )
-        locale = Locale(config.persona.locale)
-        self.speakers = Speakers(
-            self.journal,
-            self.household,
-            self.voices,
-            say=lambda message: self.localizer.format(message, locale),
-            wait_s=config.voices.wait_s,
-        )
+        self.speakers = Speakers(self.journal, self.household, self.voices, wait_s=config.voices.wait_s)
         self.memories, self.episodes, self._memory_parts = assemble_memories(
             self.journal, self.database, embedder, query_timeout_s=config.memory.query_timeout_s
         )
@@ -376,21 +368,20 @@ class Nestor:
             results=(results := Results(self.journal, self.blobs, budget=config.agent.tool_result_chars)),
             blobs=self.blobs,
         )
+        home_context = HomeContext(self.home, self.household, self._satellites) if self.home else None
         self.agent = Agent(
             models=ModelChoice(
                 spoken=model("agent.spoken", roles["spoken"]),
                 written=model("agent.written", roles["written"]),
             ),
-            persona=config.persona.to_persona(),
-            localizer=self.localizer,
+            persona=config.persona.to_persona(version=__version__),
             journal=self.journal,
             household=self.household,
             toolbox=toolbox,
-            channels={
-                c.channel_id: ChannelProfile(c.style, c.conversation_ends_after_s, c.sends) for c in self.channels
-            },
+            surfaces=surfaces(self.channels),
+            presence=home_context,
             context=[
-                *([HomeContext(self.home, self.household, self._satellites)] if self.home else []),
+                *([home_context] if home_context else []),
                 delegation,
                 memory,
                 alert_tools,
@@ -458,7 +449,7 @@ class Nestor:
             assistant=config.persona.name,
             language=config.persona.language,
             timezone=config.persona.timezone,
-            known=config.memory.recent,
+            known_chars=config.memory.shown_chars,
         )
         self.upkeep = (
             Upkeep(

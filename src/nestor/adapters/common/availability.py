@@ -5,6 +5,8 @@ import logging
 import time
 from collections.abc import Callable
 
+from nestor.core import duration
+
 
 class Availability:
     """Whether a service an adapter depends on answers. `lost` logs a WARNING when it stops answering, with what that
@@ -31,12 +33,5 @@ class Availability:
         if self._since is None:
             return False
         gone, self._since = time.monotonic() - self._since, None
-        self._logger.info("%s: back after %s%s", self._name(), _duration(gone), f", {detail}" if detail else "")
+        self._logger.info("%s: back after %s%s", self._name(), duration(gone), f", {detail}" if detail else "")
         return True
-
-
-def _duration(seconds: float) -> str:
-    if seconds < 60:
-        return f"{seconds:.0f} s"
-    minutes = seconds / 60
-    return f"{minutes:.0f} min" if minutes < 60 else f"{minutes / 60:.1f} h"

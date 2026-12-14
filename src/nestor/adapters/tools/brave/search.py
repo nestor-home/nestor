@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from nestor.adapters.common.http import JsonApi
 from nestor.adapters.common.text import html_to_text
+from nestor.core.i18n import language_of
 from nestor.modules.web import Found, WebSearch
 
 API = "https://api.search.brave.com/res/v1"
@@ -19,7 +20,7 @@ class BraveSearch(WebSearch):
     async def search(self, query: str, *, limit: int) -> Sequence[Found]:
         params: dict[str, str | int | float] = {"q": query, "count": limit}
         if self._language:
-            params["search_lang"] = self._language.split("-")[0].lower()
+            params["search_lang"] = language_of(self._language)
         answer = await self._api.get("/web/search", params)
         return [
             Found(

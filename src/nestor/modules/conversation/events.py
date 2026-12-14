@@ -3,7 +3,7 @@ and the turn it belongs to (`exchange`)."""
 
 from nestor.core import Event, PersonId
 from nestor.modules.channels import Address, Exchange, Medium
-from nestor.modules.conversation.types import About, Attached, FallbackReason, Handled, Mentioned, Passed
+from nestor.modules.conversation.types import About, Attached, Handled, Mentioned, Passed
 from nestor.modules.identity import Speaker
 from nestor.modules.journal import FileRef
 
@@ -71,15 +71,14 @@ class AnswerWithheld(Event, event_type="conversation.turn.withheld"):
 
 
 class HandledAtHome(Event, event_type="conversation.turn.home"):
-    """The home system's own assistant took the turn's words (`LocalCommands`): what it did, what it said of it and
-    what it acted on (`done`). A quick action done where a sign can show it is not said (`told` false): the device
-    acknowledges it."""
+    """The home system's own assistant did the action the turn's words ask (`LocalCommands`), as Nestor's own: what
+    came of it, what it wrote of it (`speech`, never said) and what it acted on (`done`). Done, nothing was said and
+    the surface showed it; failed, the model answered, knowing."""
 
     address: Address
     outcome: Handled
     speech: str = ""
     done: str = ""
-    told: bool = True
     exchange: Exchange
 
 
@@ -91,12 +90,13 @@ class PassedByHome(Event, event_type="conversation.turn.home.passed"):
     exchange: Exchange
 
 
-class FallbackSpoken(Event, event_type="conversation.fallback"):
-    """A provider failed or stalled and the assistant said so instead of staying silent."""
+class AnswerFailed(Event, event_type="conversation.turn.failed"):
+    """No model could answer the turn, nor any of its fallbacks: the surface showed it failed (`Signal.FAILED`), and
+    nothing was said in Nestor's name. `reason` is what the last model said of it."""
 
     address: Address
-    reason: FallbackReason
-    exchange: Exchange | None = None  # None outside a turn: composed, or cut before its turn began
+    reason: str
+    exchange: Exchange
 
 
 class AnswerCut(Event, event_type="conversation.turn.cut"):

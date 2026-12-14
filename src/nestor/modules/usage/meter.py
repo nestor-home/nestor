@@ -100,6 +100,7 @@ class Meter(Component):
                 conversation=said.conversation,
                 turn=said.turn,
                 origin=said.origin,
+                prompt=said.prompt,
             )
         )
 

@@ -31,7 +31,6 @@ from nestor.modules.journal import Journal
 from nestor.testing.channels import InMemoryChannel
 from nestor.testing.cognition import ScriptedModel
 from nestor.testing.cognition.model import Reply
-from nestor.testing.i18n import EchoLocalizer
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
 CHAT = Address("telegram", "42")
@@ -93,7 +92,6 @@ class Home:
             persona=Persona(name="Richie", character="Tu es Richie."),
             journal=self.journal,
             household=self.household,
-            localizer=EchoLocalizer(),
             toolbox=self.toolbox,
             context=[self.confirmations],
         )

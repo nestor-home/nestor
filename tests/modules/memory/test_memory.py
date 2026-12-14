@@ -16,8 +16,8 @@ from nestor.modules.memory import Memories, MemoryCorrected, MemoryForgotten, Me
 from nestor.modules.memory.assistant import MemoryTools
 from nestor.modules.memory.episodes import Episodes
 from nestor.modules.memory.recall import RecallSettings
+from nestor.modules.memory.service import LATEST_READ
 from nestor.testing.cognition import ScriptedModel
-from nestor.testing.i18n import EchoLocalizer
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 from nestor.testing.memory import InMemoryEpisodeStore, InMemoryMemoryStore, MemoryStoreContract
 
@@ -111,7 +111,6 @@ def agent(journal: Journal, tools: MemoryTools, model: ScriptedModel) -> Agent:
         persona=Persona(name="Richie", character="Tu es Richie."),
         journal=journal,
         household=HOUSEHOLD,
-        localizer=EchoLocalizer(),
         toolbox=Toolbox(journal, providers=[tools]),
         context=[tools],
     )
@@ -180,7 +179,7 @@ async def test_beyond_its_budget_a_turn_adds_what_its_words_find_to_the_latest()
     memories = Memories(Journal(MemoryEventLog()), InMemoryMemoryStore())
     await memories.remember("Le portail s'ouvre avec le code 1234")
     await memories.remember("Mathilde est végétarienne", place=Place.of(MATHILDE.id))
-    tools = memory_tools(memories, memories.journal, recall=RecallSettings(recent=1))
+    tools = memory_tools(memories, memories.journal, recall=RecallSettings(shown_chars=100))  # room for one line
 
     def turn(said: str | None) -> TurnContext:
         return TurnContext(person=MATHIS, speaker=Speaker.account(MATHIS.id), address=TELEGRAM, said=said)
@@ -190,3 +189,16 @@ async def test_beyond_its_budget_a_turn_adds_what_its_words_find_to_the_latest()
     asked = await tools.context(turn("Quel code pour le portail ?"))
     assert "1234" in asked[Layer.TURN] and "végétarienne" not in asked[Layer.TURN], "found, without what is shown"
     assert Layer.TURN not in await tools.context(turn(None))
+
+
+async def test_a_household_of_many_short_memories_within_its_budget_has_them_all_shown() -> None:
+    memories = Memories(Journal(MemoryEventLog()), InMemoryMemoryStore())
+    for n in range(LATEST_READ + 1):  # more than one read takes
+        await memories.remember(f"Fait numéro {n}")
+    tools = memory_tools(memories, memories.journal, recall=RecallSettings(shown_chars=100_000))
+
+    sections = await tools.context(
+        TurnContext(person=MATHIS, speaker=Speaker.account(MATHIS.id), address=TELEGRAM, said="Fait numéro 0 ?")
+    )
+    assert "Fait numéro 0\n" in sections[Layer.HOUSEHOLD] + "\n", "the oldest too: they all fit"
+    assert Layer.TURN not in sections, "all shown: nothing is searched"

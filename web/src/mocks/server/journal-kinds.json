@@ -3,7 +3,7 @@
   "conversation.turn.notification": "conversation",
   "conversation.turn.assistant": "conversation",
   "conversation.turn.attached": "conversation",
-  "conversation.fallback": "conversation",
+  "conversation.turn.failed": "conversation",
   "conversation.turn.cut": "conversation",
   "conversation.turn.withheld": "conversation",
   "conversation.turn.home": "conversation",

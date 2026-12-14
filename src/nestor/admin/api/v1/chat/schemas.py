@@ -16,10 +16,10 @@ from nestor.modules.channels import AttachmentKind, Ended, Failed, Part, Written
 from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolDeferred, ToolReturned
 from nestor.modules.conversation import (
     AnswerAttached,
+    AnswerFailed,
     AssistantTurn,
     Attached,
     ConversationTitled,
-    FallbackSpoken,
     Mentioned,
     MentionKind,
     NotificationTurn,
@@ -31,7 +31,7 @@ TURNS = frozenset({UserTurn.event_type, NotificationTurn.event_type, AssistantTu
 # what a chat's list reads: the turns that open an exchange (a message, or Nestor coming back) and the title
 LISTED = frozenset({UserTurn.event_type, NotificationTurn.event_type, ConversationTitled.event_type})
 THREAD = TURNS | {
-    e.event_type for e in (AnswerAttached, FallbackSpoken, ToolCalled, ToolCompleted, ToolDeferred, ToolReturned)
+    e.event_type for e in (AnswerAttached, AnswerFailed, ToolCalled, ToolCompleted, ToolDeferred, ToolReturned)
 }
 TITLE_LENGTH = 60  # as conversations' titles
 FILE_LIMIT = 20_000_000  # what a message may carry, per file (20 MB), as a messaging app takes it
@@ -70,7 +70,7 @@ class ChatRole(StrEnum):
     PERSON = "person"  # what the person wrote or said
     ASSISTANT = "assistant"
     NOTE = "note"  # what Nestor brought in by itself (a task's result), before its answer
-    FALLBACK = "fallback"  # the assistant could not answer and said so
+    FAILED = "failed"  # the assistant could not answer
     TOOL = "tool"
 
 
@@ -152,8 +152,8 @@ def chats(entries: Sequence[Entry], under: str, answering: frozenset[str]) -> li
     return sorted(found.values(), key=lambda c: c.updated_at, reverse=True)
 
 
-def thread(entries: Sequence[Entry], words: Phrasebook) -> list[ChatMessageOut]:
-    """A chat's messages in the order they were written, each tool call where it was made."""
+def thread(entries: Sequence[Entry], words: Phrasebook, assistant: str) -> list[ChatMessageOut]:
+    """A chat's messages in the order they were written, each tool call where it was made; `assistant` is its name."""
     messages: list[ChatMessageOut] = []
     answers: dict[str, ChatMessageOut] = {}
     calls: dict[str, ChatToolOut] = {}
@@ -176,9 +176,9 @@ def thread(entries: Sequence[Entry], words: Phrasebook) -> list[ChatMessageOut]:
             case AnswerAttached():
                 if (answer := answers.get(event.answer)) is not None:
                     answer.files += [ChatFileOut.at(entry.position, i, a) for i, a in enumerate(event.files)]
-            case FallbackSpoken():
-                said = words.text(Message.of("journal-fallback", reason=event.reason))
-                messages.append(_message(entry, event, ChatRole.FALLBACK, said))
+            case AnswerFailed():
+                said = words.text(Message.of("journal-answer-failed", assistant=assistant))
+                messages.append(_message(entry, event, ChatRole.FAILED, said))
             case ToolCalled() | ToolDeferred():
                 call = calls.get(event.call_id)
                 if call is None:

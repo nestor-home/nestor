@@ -262,7 +262,7 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
     from nestor.modules.cognition.delegation import TaskCreated, TurnEnded, TurnStarted
     from nestor.modules.cognition.tools import ToolCalled, ToolCompleted
     from nestor.modules.connectors import ConnectionChanged, Status
-    from nestor.modules.conversation import AnswerCut, FallbackReason, FallbackSpoken
+    from nestor.modules.conversation import AnswerCut, AnswerFailed
     from nestor.modules.home import PresenceChanged
     from nestor.modules.initiative import (
         AlertCreated,
@@ -305,7 +305,12 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
         await pairing.revoke("reachy-salon", by=mathis)
         for event in (
             AssistantTurn(source="agent", address=MATHIS_CHAT, text="Je surveille.", interrupted=True),
-            FallbackSpoken(source="agent", address=MATHIS_CHAT, reason=FallbackReason.MODEL_SLOW),
+            AnswerFailed(
+                source="agent",
+                address=MATHIS_CHAT,
+                reason="HTTP 529: Overloaded",
+                exchange=Exchange(conversation_id="c1", turn_id="t0"),
+            ),
             AnswerCut(source="agent", answer="t1", heard="Je surv"),
             ToolCalled(source="toolbox", address=MATHIS_CHAT, call_id="c1", name="create_alert", arguments={}),
             ToolCompleted(source="toolbox", call_id="c1", name="create_alert", output="ok", ok=True, duration_s=0.2),
@@ -404,7 +409,7 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
         told = [m for i in found for m in (i["message"], i["detail_message"]) if m is not None]
         for message_id, args in (
             ("journal-assistant-interrupted", {}),
-            ("journal-fallback", {"reason": "model_slow"}),
+            ("journal-answer-failed", {}),
             ("journal-answer-cut", {}),
             ("journal-detail-heard", {"heard": "Je surv"}),
             ("journal-tool-called", {"tool": "create_alert"}),

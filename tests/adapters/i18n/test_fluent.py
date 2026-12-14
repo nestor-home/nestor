@@ -78,7 +78,7 @@ def test_every_message_of_nestor_exists_in_every_locale() -> None:
 
 
 def test_a_plugin_cannot_reword_a_message_of_the_core(tmp_path: Path) -> None:
-    plugin = catalogues(tmp_path / "locales", {"en/plugin.ftl": "fallback-model-slow = Lag!\n"})
+    plugin = catalogues(tmp_path / "locales", {"en/plugin.ftl": "channel-apology = Oops!\n"})
     with pytest.raises(ContractError, match="defined twice"):
         FluentLocalizer([*catalogue_dirs(["nestor"]), plugin])
 

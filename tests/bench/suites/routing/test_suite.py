@@ -123,7 +123,6 @@ def trial(
         models={"written": model},
         repetition=0,
         seed=0,
-        localizer=EchoLocalizer(),
         executors=tuple(executors),
         tools=tuple(tools),
         made_of=SelfMap([]),

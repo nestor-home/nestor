@@ -259,11 +259,11 @@ describe("the configuration", () => {
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { name: "Memory" })).toBeInTheDocument();
     // what applies when the file says nothing is shown, not left blank
-    expect(screen.getByText("Default (150)")).toBeInTheDocument();
+    expect(screen.getByText("Default (12000)")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Memory/ })).toHaveAttribute("href", "/config/memory");
     await user.click(screen.getByRole("button", { name: "Edit Memory" }));
-    const field = await screen.findByRole("spinbutton", { name: "Latest memories per turn" });
-    expect(field).toHaveAttribute("placeholder", "150");
+    const field = await screen.findByRole("spinbutton", { name: "Memories always carried (characters)" });
+    expect(field).toHaveAttribute("placeholder", "12000");
   });
 });
 

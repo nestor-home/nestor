@@ -9,7 +9,7 @@ const IDS = {
   answer: ["journal-assistant-answered", "journal-assistant-interrupted"],
   interrupted: ["journal-assistant-interrupted"],
   cut: ["journal-answer-cut"],
-  fallback: ["journal-fallback"],
+  failed: ["journal-answer-failed"],
   toolCalled: ["journal-tool-called"],
   toolDone: ["journal-tool-completed", "journal-tool-failed"],
   taskStarted: ["journal-task-created"],

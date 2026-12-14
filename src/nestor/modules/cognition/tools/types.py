@@ -34,14 +34,16 @@ _NOBODY = Speaker.unknown()
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ToolContext:
-    """Who asked, and in which conversation: `exchange` is the turn the call belongs to, for the events
-    the tool writes. `speaker` says how sure anyone is of who asked; `thread`, what a notification that opened the turn
-    continues, for what the tool starts that comes back later; `sees`, whether the model answering looks at pictures
-    (only then is a tool that `looks` offered)."""
+    """Who asked, and in which conversation: `exchange` is the turn the call belongs to, for the events the tool
+    writes; `drafted_in`, the conversation a notification is drafted in, which has no turn until it is delivered: the
+    one open there, or the draft's own. `speaker` says how sure anyone is of who asked; `thread`, what a notification
+    that opened the turn continues, for what the tool starts that comes back later; `sees`, whether the model answering
+    looks at pictures (only then is a tool that `looks` offered)."""
 
     address: Address
     speaker: Speaker = _NOBODY
     exchange: Exchange | None = None
+    drafted_in: str | None = None
     thread: str | None = None  # what the turn continues, when a notification opened it (`Notification.thread`)
     asked: bool = False  # a person opened the turn, rather than Nestor: what the call starts is theirs to hear of
     sees: bool = False
@@ -49,6 +51,11 @@ class ToolContext:
     @property
     def person(self) -> PersonId | None:
         return self.speaker.person
+
+    @property
+    def conversation(self) -> str | None:
+        """The conversation the call belongs to: its turn's, or the one a notification is drafted in."""
+        return self.exchange.conversation_id if self.exchange is not None else self.drafted_in
 
     @property
     def live(self) -> bool:

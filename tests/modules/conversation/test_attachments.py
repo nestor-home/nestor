@@ -9,6 +9,7 @@ from nestor.adapters.documents import FileReader
 from nestor.core import ModelType, PersonId
 from nestor.modules.channels import (
     Address,
+    Answer,
     Attachment,
     AttachmentKind,
     InboundMessage,
@@ -23,7 +24,6 @@ from nestor.modules.conversation import (
     About,
     AnswerAttached,
     Attachments,
-    ChannelProfile,
     Draft,
     Notification,
     Source,
@@ -40,11 +40,11 @@ from nestor.testing.cognition.model import ScriptedModel
 from nestor.testing.documents import text_pdf
 from nestor.testing.journal import MemoryBlobStore
 
-from .conftest import MATHIS, TELEGRAM, MakeAgent
+from .conftest import MATHIS, TELEGRAM, MakeAgent, Surfaces, on
 
 PHOTO = Attachment(kind=AttachmentKind.IMAGE, data=b"jpeg bytes", media_type="image/jpeg")
 VOICE_NOTE = Attachment(kind=AttachmentKind.VOICE, data=b"rappelle-moi le pain", media_type="audio/ogg")
-SPEAKING = {"telegram": ChannelProfile(sends=frozenset({AttachmentKind.VOICE}))}
+SPEAKING = on("telegram", sends=frozenset({AttachmentKind.VOICE}))
 
 
 PDF = "application/pdf"
@@ -200,7 +200,7 @@ async def test_what_comes_back_by_itself_follows_how_its_recipient_speaks_not_th
         model=model,
         household=Household([MATHIS, lea]),
         attachments=Attachments(MemoryBlobStore(), speech=ScriptedSpeech()),
-        channels=SPEAKING,
+        surfaces=SPEAKING,
     )
     await agent.respond(InboundMessage(address=group, sender=Sender("42"), text="lance la mise à jour")).collect()
     await agent.respond(
@@ -259,9 +259,9 @@ async def test_a_picture_a_tool_drew_goes_with_the_last_message_where_the_channe
         tools=ImageTools(ScriptedImages()).tools(),
         attachments=Attachments(blobs),
         blobs=blobs,
-        channels={"telegram": ChannelProfile(sends=sends)},
+        surfaces=on("telegram", sends=sends),
     )
-    [answer] = [a async for a in agent.respond(sent("dessine-moi Nestor")).answers()]
+    [answer] = [a async for a in agent.respond(sent("dessine-moi Nestor")).answers() if isinstance(a, Answer)]
 
     picture = PNG + b"un galet en noeud papillon"
     assert answer.text == "Voilà ton dessin."
@@ -273,17 +273,17 @@ async def test_a_picture_a_tool_drew_goes_with_the_last_message_where_the_channe
 
 
 @pytest.mark.parametrize(
-    ("channels", "speech", "voiced"),
-    [(SPEAKING, ScriptedSpeech(), True), (None, ScriptedSpeech(), False), (SPEAKING, None, False)],
+    ("surfaces", "speech", "voiced"),
+    [(SPEAKING, ScriptedSpeech(), True), (on(), ScriptedSpeech(), False), (SPEAKING, None, False)],
     ids=["channel-and-voice", "channel-without-voice-messages", "no-voice"],
 )
 async def test_an_answer_to_a_voice_message_goes_back_recorded_and_written_to_be_heard(
-    make_agent: MakeAgent, channels: dict | None, speech: ScriptedSpeech | None, voiced: bool
+    make_agent: MakeAgent, surfaces: Surfaces, speech: ScriptedSpeech | None, voiced: bool
 ) -> None:
     model = ScriptedModel("D'accord.")
     attachments = Attachments(MemoryBlobStore(), transcription=ScriptedTranscription(), speech=speech)
-    agent = make_agent(model=model, attachments=attachments, channels=channels)
-    [answer] = [a async for a in agent.respond(sent("", VOICE_NOTE)).answers()]
+    agent = make_agent(model=model, attachments=attachments, surfaces=surfaces)
+    [answer] = [a async for a in agent.respond(sent("", VOICE_NOTE)).answers() if isinstance(a, Answer)]
     system = model.requests[0].messages[0].content
     assert ("goes back as a voice message" in system) is voiced
     recorded = answer.voice
@@ -295,8 +295,8 @@ async def test_an_answer_to_a_voice_message_goes_back_recorded_and_written_to_be
 async def test_an_answer_that_cannot_be_recorded_is_written(make_agent: MakeAgent) -> None:
     speech = ScriptedSpeech(failing=True)
     attachments = Attachments(MemoryBlobStore(), transcription=ScriptedTranscription(), speech=speech)
-    agent = make_agent(model=ScriptedModel("Le pain est noté."), attachments=attachments, channels=SPEAKING)
-    [answer] = [a async for a in agent.respond(sent("", VOICE_NOTE)).answers()]
+    agent = make_agent(model=ScriptedModel("Le pain est noté."), attachments=attachments, surfaces=SPEAKING)
+    [answer] = [a async for a in agent.respond(sent("", VOICE_NOTE)).answers() if isinstance(a, Answer)]
     assert (answer.text, answer.voice) == ("Le pain est noté.", None)
 
 

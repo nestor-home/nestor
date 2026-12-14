@@ -6,8 +6,9 @@ A voice model (`SpeakerModel`) turns speech into a voiceprint; everything else i
   agreed to) weighing a fixed share so that learning cannot drift away from it;
 - learning: a turn recognised with a clear margin adds to the person's voice, at most `keep` of them, at most
   `per_room` from one room; a correction takes back what its conversation taught;
-- enrolling: a session asks for a few phrases, checks each one (long enough, loud enough, the same voice as
-  the others) and keeps their voiceprints as the anchor, never the audio.
+- enrolling: a session asks for a few phrases, said from the person's own account (the admin, a phone's microphone),
+  checks each one (long enough, loud enough, the same voice as the others) and keeps their voiceprints as the anchor,
+  never the audio.
 """
 
 import asyncio
@@ -79,7 +80,6 @@ class Enrollment:
     id: str
     person: PersonId
     by: PersonId | None
-    where: str  # "admin", or the room of a satellite
     learning: bool
     phrases: tuple[str, ...]
     expires_at: datetime
@@ -245,16 +245,15 @@ class Voices(Component):
 
     # --- enrolling ----------------------------------------------------------------------------------
 
-    def begin(self, person: PersonId, *, by: PersonId | None, where: str, learning: bool = False) -> Enrollment:
+    def begin(self, person: PersonId, *, by: PersonId | None, learning: bool = False) -> Enrollment:
         """Start recording a person's voice; a previous recording of theirs that was not finished is dropped."""
         self._drop_expired()
-        for found in [e for e in self._enrollments.values() if e.person == person or e.where == where]:
+        for found in [e for e in self._enrollments.values() if e.person == person]:
             del self._enrollments[found.id]
         enrollment = Enrollment(
             id=new_id(),
             person=person,
             by=by,
-            where=where,
             learning=learning,
             phrases=PHRASES,
             expires_at=self._clock() + timedelta(seconds=self.settings.enrollment_s),
@@ -269,27 +268,12 @@ class Voices(Component):
         except KeyError:
             raise ContractError("this voice recording is over: start again") from None
 
-    def enrolling(self, where: str) -> Enrollment | None:
-        """The recording going on in a room, if any."""
-        self._drop_expired()
-        return next((e for e in self._enrollments.values() if e.where == where), None)
-
     async def take(self, enrollment_id: str, phrase: int, audio: bytes) -> Check:
         """Check one phrase of a recording (its audio, from a browser) and keep its voiceprint when it passes."""
         enrollment = self._phrase(enrollment_id, phrase)
         problem = self._problem(audio)
         if problem is None:
             problem = self._keep_phrase(enrollment, phrase, unit(await self.embedder.embed(audio)))
-        return Check(problem=problem, taken=len(enrollment.taken), total=len(enrollment.phrases))
-
-    def take_heard(self, enrollment_id: str, phrase: int, heard: Heard | None) -> Check:
-        """Check one phrase said to a satellite, from what its voice already gave (the turn's `Heard`)."""
-        enrollment = self._phrase(enrollment_id, phrase)
-        voiceprint = heard.voiceprint if heard is not None and heard.space == self.embedder.space.id else None
-        if voiceprint is None or heard is None or heard.duration_s < self.settings.min_phrase_s:
-            problem: Problem | None = Problem.TOO_SHORT
-        else:
-            problem = self._keep_phrase(enrollment, phrase, voiceprint)
         return Check(problem=problem, taken=len(enrollment.taken), total=len(enrollment.phrases))
 
     def _phrase(self, enrollment_id: str, phrase: int) -> Enrollment:
@@ -323,7 +307,6 @@ class Voices(Component):
                 source=self.name,
                 person=enrollment.person,
                 by=enrollment.by,
-                where=enrollment.where,
                 learning=enrollment.learning,
             )
         )

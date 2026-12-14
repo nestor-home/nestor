@@ -12,6 +12,7 @@ from nestor.modules.satellites import (
     Device,
     DeviceTool,
     Manifest,
+    Meaning,
     PairingMethod,
     PairingState,
     PairingStatus,
@@ -102,7 +103,7 @@ MESSAGES: list[wire.Message] = [
     wire.WakeObservation(by=Wake.LISTEN),
     wire.WakeCancelled(),
     wire.ListenIntent(),
-    wire.AcknowledgeIntent(),
+    wire.AcknowledgeIntent(meaning=Meaning.DONE),
     wire.SleepIntent(reason=SleepReason.NO_SPEECH),
 ]
 

@@ -141,7 +141,7 @@ class SatelliteVoice(AudioOffers):
                 await previous.wake.audio(False)  # its earlier connection is gone: the device sleeps (W4)
         body = RemoteBody(link)
         shown = link.show if TEXT_DISPLAY in link.allowed else None
-        acknowledge = link.acknowledge if ACKNOWLEDGE in link.allowed else None
+        signal = link.signal if ACKNOWLEDGE in link.allowed else None
         session = VoiceSession(
             transport,
             speech=self.speech,
@@ -151,7 +151,7 @@ class SatelliteVoice(AudioOffers):
             wake=link.wake,
             body=body,
             shown=shown,
-            acknowledge=acknowledge,
+            signal=signal,
         )
         self._sessions[device.id] = session
         self._by_transport[transport] = session

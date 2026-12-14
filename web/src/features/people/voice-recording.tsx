@@ -412,7 +412,6 @@ function RecordingFlow({
             ) : null}
           </div>
           <FormError error={error} />
-          <p className="text-meta text-ink-muted">{t("recording-satellite", { assistant })}</p>
         </div>
       ) : null}
     </GuidedDialog>

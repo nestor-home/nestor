@@ -57,7 +57,7 @@ CONCEPTS = Plugin(
 )
 SEARCHING = "models: {sens: {type: embedding, provider: concepts}}\n"
 SEARCHING += "memory: {strategy: search, recent_episodes: 0, embedder: sens}\n"
-NOTHING = "{strategy: recent, recent: 0, recent_episodes: 0, found_episodes: 0}"  # remembers, never carries
+NOTHING = "{strategy: recent, shown_chars: 0, recent_episodes: 0, found_episodes: 0}"  # remembers, never carries
 BLIND = f"models: {{sens: {{type: embedding, provider: concepts}}}}\nmemory: {NOTHING}\n"
 
 

@@ -28,10 +28,12 @@ from nestor.core.shared import (
     PersonId,
     SessionId,
     byte_size,
+    duration,
     keep_time,
     local_moment,
     new_id,
     shorten,
+    stems,
     utc_now,
 )
 
@@ -57,10 +59,12 @@ __all__ = [
     "byte_size",
     "counted",
     "counting",
+    "duration",
     "keep_time",
     "local_moment",
     "new_id",
     "report",
     "shorten",
+    "stems",
     "utc_now",
 ]

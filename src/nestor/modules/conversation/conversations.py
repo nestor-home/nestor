@@ -31,9 +31,9 @@ from nestor.modules.cognition.tools import ToolCompleted
 from nestor.modules.conversation.events import (
     AnswerAttached,
     AnswerCut,
+    AnswerFailed,
     AnswerWithheld,
     AssistantTurn,
-    FallbackSpoken,
     HandledAtHome,
     NotificationTurn,
     PassedByHome,
@@ -49,13 +49,15 @@ from nestor.modules.conversation.history import (
     seen_attached,
     to_messages,
 )
-from nestor.modules.conversation.types import Attached, FallbackReason, LocalAnswer, Mentioned, Notification, Passed
+from nestor.modules.conversation.types import Attached, LocalAnswer, Mentioned, Notification, Passed
 from nestor.modules.identity import Speaker
 from nestor.modules.journal import Journal
 
 SOURCE = "agent"
 TOLD = 3  # the last answers of a thread read back before its next notification is answered
 SAID_LOOKBACK = 20  # the latest turns of a session looked through for what one person said last
+ELSEWHERE = 5  # the other open conversations a turn is told of
+ONGOING_LOOKBACK = 200  # the latest turns of all sessions looked through for them
 IMAGES = 4  # the last images of a conversation a model that sees them looks at again, every turn
 DOCUMENT_BYTES = 10_000_000  # a document larger than this is read as text, never sent whole
 DOCUMENTS = 2  # the last documents of a conversation a model that reads them whole reads again, every turn
@@ -123,8 +125,8 @@ class Turn:
             )
         )
 
-    async def at_home(self, local: LocalAnswer, *, told: bool) -> HandledAtHome:
-        """The home system's own assistant took the words; `told`: what it said was said."""
+    async def at_home(self, local: LocalAnswer) -> HandledAtHome:
+        """The home system's own assistant did the action the words ask, or tried to."""
         return await self._publish(
             HandledAtHome(
                 source=SOURCE,
@@ -133,7 +135,6 @@ class Turn:
                 outcome=local.outcome,
                 speech=local.speech,
                 done=local.done,
-                told=told,
                 exchange=self.exchange,
             )
         )
@@ -170,9 +171,10 @@ class Turn:
             )
         )
 
-    async def fell_back(self, reason: FallbackReason) -> FallbackSpoken:
+    async def failed(self, reason: str) -> AnswerFailed:
+        """No model could answer: `reason`, what the last one said of it."""
         return await self._publish(
-            FallbackSpoken(
+            AnswerFailed(
                 source=SOURCE, session=self.address.session, address=self.address, reason=reason, exchange=self.exchange
             )
         )
@@ -184,6 +186,27 @@ class Turn:
     async def _publish[E: Event](self, event: E) -> E:
         await self._journal.publish(event)
         return event
+
+
+@dataclass(frozen=True, slots=True)
+class Ongoing:
+    """A conversation still open in a session: where, the medium of its latest turn a person opened (written when only
+    Nestor spoke), who spoke or was told in it (`None` for whoever nobody knew), and when its last turn was."""
+
+    address: Address
+    medium: Medium
+    people: tuple[PersonId | None, ...]
+    last: datetime
+
+
+@dataclass(slots=True)
+class _Seen:
+    """A session's latest conversation, as `Conversations.ongoing` reads it back."""
+
+    conversation: str
+    last: datetime
+    people: dict[PersonId | None, None] = field(default_factory=dict)  # in order, once each
+    medium: Medium | None = None  # of its latest turn a person opened
 
 
 @dataclass(slots=True)
@@ -301,6 +324,32 @@ class Conversations:
         opening = (e for e in addressed(reversed(latest)) if isinstance(e, UserTurn | NotificationTurn))
         return [e.text for e in opening if e.exchange.conversation_id == conversation and e.text.strip()][-limit:]
 
+    async def ongoing(self, *, besides: Address, limit: int = ELSEWHERE) -> list[Ongoing]:
+        """The conversations still open in the other sessions, the most recent first, at most `limit`: what Nestor is
+        doing elsewhere. Open: its last turn is more recent than the silence that ends a conversation there, through
+        the medium people last spoke in it (written when only Nestor did)."""
+        now = self._clock()
+        latest = await self.journal.history(
+            UserTurn, NotificationTurn, AssistantTurn, newest_first=True, limit=ONGOING_LOOKBACK
+        )
+        found: dict[Address, _Seen] = {}  # each session's latest conversation, the most recent first
+        for event in latest:
+            if event.exchange is None or event.address == besides:
+                continue
+            seen = found.setdefault(event.address, _Seen(event.exchange.conversation_id, event.at))
+            if event.exchange.conversation_id != seen.conversation:  # an earlier conversation of the session
+                continue
+            if isinstance(event, UserTurn | NotificationTurn):
+                seen.people[event.person] = None
+            if isinstance(event, UserTurn) and seen.medium is None:
+                seen.medium = event.medium
+        still = []
+        for address, seen in found.items():
+            medium = seen.medium or Medium.WRITTEN
+            if self._open_at(address, medium, seen.last, now):
+                still.append(Ongoing(address, medium, tuple(seen.people), seen.last))
+        return still[:limit]
+
     async def told(self, thread: str, *, limit: int = TOLD) -> list[AssistantTurn]:
         """What was answered to the last `limit` notifications of `thread`, oldest first, wherever they went: what the
         person already knows of it. A notification withheld left no answer."""
@@ -310,12 +359,6 @@ class Conversations:
         turns = {e.exchange for e in notified}
         answers = await self.journal.history(AssistantTurn, since=notified[0].at)
         return [a for a in answers if a.exchange in turns and a.text.strip()]
-
-    async def fell_back(self, address: Address, reason: FallbackReason) -> FallbackSpoken:
-        """A provider failed while drafting outside any turn (a notification's answer)."""
-        event = FallbackSpoken(source=SOURCE, session=address.session, address=address, reason=reason)
-        await self.journal.publish(event)
-        return event
 
     def ended(self, exchange: Exchange, address: Address) -> None:
         """The turn is over (its reply was written): the conversation's silence starts now."""
@@ -337,8 +380,11 @@ class Conversations:
 
     def _live(self, address: Address, medium: Medium, now: datetime) -> _Open | None:
         current = self._open.get(address.session)
-        ends_after = timedelta(seconds=self._ends_after_s(address, medium))
-        return current if current is not None and now - current.last <= ends_after else None
+        return current if current is not None and self._open_at(address, medium, current.last, now) else None
+
+    def _open_at(self, address: Address, medium: Medium, last: datetime, now: datetime) -> bool:
+        """Whether a conversation whose last turn was at `last` is still open `now`, for a turn through `medium`."""
+        return now - last <= timedelta(seconds=self._ends_after_s(address, medium))
 
     async def _load(self, session: SessionId) -> None:
         if session in self._loaded:

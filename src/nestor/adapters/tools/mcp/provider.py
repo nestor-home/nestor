@@ -152,7 +152,8 @@ class McpToolProvider(ToolProvider):
     writing: MCP holds any tool that writes destructive unless it says otherwise, and Home Assistant marks turning on
     a light so, so the hint cannot tell what needs a person's go-ahead. What does is the household's to say: `risks`
     sets a tool's risk by its name, `sensitive` makes some calls of a tool sensitive by what they act on (a lock, the
-    garage), where the tool also drives lights.
+    garage), where the tool also drives lights. `on_demand`: its tools are kept aside until the agent looks for them
+    (`ToolProvider.on_demand`).
     """
 
     def __init__(
@@ -171,8 +172,9 @@ class McpToolProvider(ToolProvider):
         sensitive: Sequence[SensitiveWhen] = (),
         retry_after_s: float = 30.0,
         negotiation: Negotiation = "auto",
+        on_demand: bool = False,
     ) -> None:
-        self.name, self.prefix = name, prefix
+        self.name, self.prefix, self.on_demand = name, prefix, on_demand
         self._url, self._transport, self._auth = url, transport, auth
         self._headers = dict(headers or {})
         self._timeout_s, self._retry_after_s = timeout_s, retry_after_s

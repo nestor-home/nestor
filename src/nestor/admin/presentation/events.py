@@ -56,11 +56,11 @@ from nestor.modules.conversation import (
     About,
     AnswerAttached,
     AnswerCut,
+    AnswerFailed,
     AnswerWithheld,
     AssistantTurn,
     Attached,
     ConversationTitled,
-    FallbackSpoken,
     HandledAtHome,
     NotificationTurn,
     PassedByHome,
@@ -169,7 +169,7 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         NotificationTurn,
         AssistantTurn,
         AnswerAttached,
-        FallbackSpoken,
+        AnswerFailed,
         AnswerCut,
         AnswerWithheld,
         HandledAtHome,
@@ -345,7 +345,7 @@ class EventDescriber:
             ),
             HandledAtHome: lambda e: self._line(
                 e,
-                Message.of("journal-handled-at-home", outcome=e.outcome, told=str(e.told).lower()),
+                Message.of("journal-handled-at-home", outcome=e.outcome),
                 detail=e.speech or e.done,
                 channels=[e.address],
             ),
@@ -358,8 +358,12 @@ class EventDescriber:
                 detail=e.reason,
                 channels=[e.address],
             ),
-            FallbackSpoken: lambda e: self._line(
-                e, Message.of("journal-fallback", reason=e.reason), channels=[e.address], tone=Tone.WARNING
+            AnswerFailed: lambda e: self._line(
+                e,
+                Message.of("journal-answer-failed", assistant=self.assistant),
+                detail=e.reason,
+                channels=[e.address],
+                tone=Tone.WARNING,
             ),
             ConversationTitled: lambda e: self._line(e, Message.of("journal-conversation-titled", title=e.title)),
             UsageRecorded: lambda e: self._line(
@@ -801,7 +805,7 @@ class EventDescriber:
             ),
             VoiceEnrolled: lambda e: self._line(
                 e,
-                Message.of("journal-voice-enrolled", person=self.name(e.person), where=e.where),
+                Message.of("journal-voice-enrolled", person=self.name(e.person)),
                 people=[e.person],
             ),
             VoiceForgotten: lambda e: self._line(

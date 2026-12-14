@@ -8,7 +8,7 @@ logged.
 """
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 
 from nestor.adapters.channels.satellites.link import SatelliteLink
 from nestor.modules.cognition.model import ToolSpec
@@ -37,20 +37,29 @@ class DeviceTools(ToolProvider):
         if context.address.channel != self._channel_id:
             return ()
         room = context.address.conversation
-        offered: dict[str, Tool] = {}
+        offered: list[Tool] = []
+        for name, device, declared in self._declared(room):
+            offered.append(_tool(name, device, declared, self._links))
+            if (before := self._owners.get((room, name))) != device:
+                self._owners[room, name] = device
+                if before is not None:
+                    logger.info("satellites: %s of %s now runs on %s, not %s", name, room, device, before)
+        return tuple(offered)
+
+    def names(self, room: str) -> tuple[str, ...]:
+        """The names of the tools offered in `room`'s conversation."""
+        return tuple(name for name, _, _ in self._declared(room))
+
+    def _declared(self, room: str) -> Iterator[tuple[str, str, DeviceTool]]:
+        """Each tool offered in `room`, as the model names it, with the device that runs it and what it declared."""
+        seen: set[str] = set()
         for device, link in sorted(self._links.items()):
             if link.satellite.room != room or TOOLS not in link.allowed:
                 continue
             for declared in link.manifest.tools:
-                name = PREFIX + declared.name
-                if name in offered:
-                    continue
-                offered[name] = _tool(name, device, declared, self._links)
-                if (before := self._owners.get((room, name))) != device:
-                    self._owners[room, name] = device
-                    if before is not None:
-                        logger.info("satellites: %s of %s now runs on %s, not %s", name, room, device, before)
-        return tuple(offered.values())
+                if (name := PREFIX + declared.name) not in seen:
+                    seen.add(name)
+                    yield name, device, declared
 
 
 def _tool(name: str, device_id: str, declared: DeviceTool, links: Mapping[str, SatelliteLink]) -> Tool:

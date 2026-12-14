@@ -14,7 +14,7 @@ from pydantic import Field, SecretStr
 
 from nestor.adapters.channels import web
 from nestor.admin import AdminSettings, create_app
-from nestor.core import PersonId
+from nestor.core import PersonId, ProviderError
 from nestor.core.i18n import Message
 from nestor.modules.accounts import Account, Role
 from nestor.modules.channels import Medium
@@ -156,8 +156,10 @@ class Harness:
         voices: bool = False,
         home: bool = True,
         fallback: bool = False,
+        down: bool = False,
     ) -> None:
         self.confirms_stop, self.replies, self.word_delay_s, self.chat = confirms_stop, replies, word_delay_s, chat
+        self.down = ProviderError("scripted", "HTTP 503: Service Unavailable", transient=True) if down else None
         self.titles = titles  # what the model that titles conversations answers, in turn
         self.provider = FakeProvider()
         self.mail = ScriptedConnector()
@@ -271,7 +273,7 @@ class Harness:
                     Family.MODEL,
                     "scripted",
                     NoSettings,
-                    lambda s, n, x: ScriptedModel(*self.replies, word_delay_s=self.word_delay_s),
+                    lambda s, n, x: ScriptedModel(*self.replies, word_delay_s=self.word_delay_s, fail=self.down),
                     serves=LanguageModel,
                     card=DOUBLE,
                 ),

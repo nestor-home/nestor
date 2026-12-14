@@ -17,10 +17,8 @@ from nestor.modules.conversation import (
     About,
     Agent,
     AnswerCut,
+    AnswerFailed,
     AssistantTurn,
-    ChannelProfile,
-    FallbackReason,
-    FallbackSpoken,
     Notification,
     Source,
     UserTurn,
@@ -34,7 +32,7 @@ from nestor.testing.cognition import ScriptedExecutor
 from nestor.testing.cognition.model import ScriptedModel
 from nestor.testing.memory import InMemoryEpisodeStore, InMemoryMemoryStore
 
-from .conftest import MATHIS, TELEGRAM, VOICE, MakeAgent, message
+from .conftest import MATHIS, TELEGRAM, VOICE, MakeAgent, message, on
 
 TELEGRAM_42: dict[str, JSON] = {"channel": "telegram", "conversation": "42"}
 
@@ -99,9 +97,9 @@ async def test_a_channel_without_a_profile_gets_the_default_of_writing(
 
 
 async def test_a_channel_may_set_its_own_window(make_agent: MakeAgent, journal: Journal, clock: Clock) -> None:
-    channels = {"telegram": ChannelProfile(conversation_ends_after_s=60)}
+    telegram = on("telegram", conversation_ends_after_s=60)
     await two_turns(
-        make_agent("Oui.", "Oui.", clock=clock, channels=channels), TELEGRAM, "42", timedelta(minutes=2), clock
+        make_agent("Oui.", "Oui.", clock=clock, surfaces=telegram), TELEGRAM, "42", timedelta(minutes=2), clock
     )
 
     first, second = await conversation_of_each_turn(journal)
@@ -140,8 +138,7 @@ async def test_a_typed_follow_up_to_a_spoken_question_stays_in_its_conversation(
 
 
 def test_a_conversation_is_over_once_no_medium_could_follow_it_up(make_agent: MakeAgent) -> None:
-    channels = {"telegram": ChannelProfile(conversation_ends_after_s=60)}
-    conversations = make_agent(channels=channels).conversations
+    conversations = make_agent(surfaces=on("telegram", conversation_ends_after_s=60)).conversations
     assert conversations.over_after_s(VOICE) == 4 * 3600, "a spoken question may still get a typed answer"
     assert conversations.over_after_s(TELEGRAM) == 60
 
@@ -212,9 +209,7 @@ async def test_every_event_of_a_turn_carries_its_conversation_and_its_turn(
     assert [t.asked for t in await journal.history(TaskCreated)] == [True], "Mathis asked for it: always told"
 
 
-async def test_a_fallback_and_a_cut_belong_to_the_turn_they_happened_in(
-    make_agent: MakeAgent, journal: Journal
-) -> None:
+async def test_a_failure_and_a_cut_belong_to_the_turn_they_happened_in(make_agent: MakeAgent, journal: Journal) -> None:
     down = ScriptedModel(fail=ProviderError("openrouter", "503", transient=True))
     await make_agent(model=down).respond(message("Allô ?")).collect()
     reply = make_agent("Une longue réponse.").respond(message("Dis", VOICE, "mic"))
@@ -222,9 +217,9 @@ async def test_a_fallback_and_a_cut_belong_to_the_turn_they_happened_in(
     await reply.interrupt("Une")
 
     failed, said = await journal.history(UserTurn)
-    [fallback] = await journal.history(FallbackSpoken)
+    [failure] = await journal.history(AnswerFailed)
     [cut] = await journal.history(AnswerCut)
-    assert fallback.reason is FallbackReason.MODEL_UNAVAILABLE and fallback.exchange == failed.exchange
+    assert failure.exchange == failed.exchange
     assert cut.exchange == said.exchange
     assert cut.answer == (await journal.history(AssistantTurn))[-1].id
 

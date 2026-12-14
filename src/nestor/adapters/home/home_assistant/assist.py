@@ -1,22 +1,28 @@
-"""Home Assistant's own conversation agent, asked first: what Assist handles without a language model (its intents in
-every language it speaks, the devices it exposes, their aliases and areas) is done there, at once; what it does not
-understand goes on to Nestor's model. As Home Assistant's own "prefer handling commands locally".
+"""Home Assistant's own conversation agent, asked first: the actions Assist does without a language model (its intents
+in every language it speaks, the devices it exposes, their aliases and areas) are done there, at once; what it does
+not understand, and every question, go on to Nestor's model, whose words they need. As Home Assistant's own "prefer
+handling commands locally".
 
-Recognise first, act second, over Home Assistant's WebSocket API:
+Recognise first, act second, over Home Assistant's WebSocket API, both in the household's language (Home Assistant's
+own may be another: a sentence is matched only against the intents of the language it is asked in, so a request in
+another language goes on to the model):
 
 1. `conversation/agent/homeassistant/debug` matches the words without doing anything (what Assist's debug view in the
    developer tools shows): the intent, where it comes from and the entities it would act on.
-2. Nothing matched: the model answers. A match whose effect cannot be checked first (a sentence trigger of an
-   automation, an intent of the installation's own, `intent_script`, which may run anything) or that would act on an
-   entity the household's `sensitive` rules cover (or one Nestor does not know) is left to the model too, whose tool
-   calls ask the person's go-ahead as for any action. Anyone in the room may otherwise act on the home, as through the
-   model.
+2. Nothing matched: the model answers. A question (an intent that reads: `HassGetState`, `HassGetWeather`,
+   `HassTimerStatus`…) is left to the model, nothing run. A match whose effect cannot be checked first (a sentence
+   trigger of an automation, an intent of the installation's own, `intent_script`, which may run anything) or that
+   would act on an entity the household's `sensitive` rules cover (or one Nestor does not know) is left to the model
+   too, whose tool calls ask the person's go-ahead as for any action. Anyone in the room may otherwise act on the
+   home, as through the model.
 3. `conversation/process` with `agent_id` `conversation.home_assistant`, its built-in agent: `action_done` (with the
-   targets that `failed`), `query_answer`, or `error` with a code (`failed_to_handle`: it understood and failed).
+   targets that `failed`), or `error` with a code (`failed_to_handle`: it understood and failed). A `query_answer`
+   from an intent the name did not tell is left to the model as a question: answering did nothing.
 """
 
 import asyncio
 import logging
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -38,6 +44,9 @@ MATCH = "conversation/agent/homeassistant/debug"
 PROCESS = "conversation/process"
 UNDERSTOOD_AND_FAILED = "failed_to_handle"
 OWN_INTENTS = "Hass"  # Home Assistant's own intents (`HassTurnOn`, `HassStartTimer`): they do what their targets say
+# its own intents that only read (`HassGetState`, `HassClimateGetTemperature`, `HassTimerStatus`,
+# `HassShoppingListLastItems`): an answer, which takes words
+QUESTIONS = re.compile(r"Get|Status$|LastItems$")
 
 type Guarded = Callable[[str], bool]  # entity id → acting on it needs the person's go-ahead, or it is unknown
 
@@ -64,23 +73,25 @@ class HomeAssistantCommands(LocalCommands):
         channels = self._settings.channels
         return (medium is Medium.SPOKEN or self._settings.written) and (not channels or address.channel in channels)
 
-    async def handle(self, text: str) -> LocalAnswer | Passed:
+    async def handle(self, text: str, language: str) -> LocalAnswer | Passed:
         done: str | None = None  # what it was asked to act on: past that, what it did is unknown, not nothing
         async with self._lock:  # one request at a time on the session, which a failure closes
             try:
                 async with asyncio.timeout(self._settings.timeout_s):
                     session = await self._open()
-                    found = await session.ask(MATCH, sentences=[text])
+                    found = await session.ask(MATCH, sentences=[text], language=language)
                     if found is None:  # a version or a token that cannot match without acting
                         return Passed.UNREACHABLE
                     matched = _match(found)
                     if matched is None:
                         return Passed.NOT_UNDERSTOOD
+                    if QUESTIONS.search(intent := str(matched["intent"].get("name", ""))):
+                        return Passed.QUESTION
                     targets = _targets(matched)
                     if targets is None or any(self._guarded(entity) for entity in targets):
                         return Passed.GUARDED
-                    done = f"{matched['intent'].get('name', '')} {', '.join(targets)}".strip()
-                    answer = await session.command(PROCESS, text=text, agent_id=AGENT)
+                    done = f"{intent} {', '.join(targets)}".strip()
+                    answer = await session.command(PROCESS, text=text, language=language, agent_id=AGENT)
             except (TimeoutError, SessionLost, AuthenticationRejected) as error:
                 await self._drop()  # an answer coming late is never read as another's
                 logger.warning("Home Assistant's agent did not answer: %s", error or "too slow")
@@ -128,8 +139,8 @@ def _read(answer: Any, *, done: str) -> LocalAnswer | Passed:
     match response.get("response_type"):
         case "action_done":
             return LocalAnswer(Handled.FAILED if data.get("failed") else Handled.ACTED, speech, done)
-        case "query_answer":
-            return LocalAnswer(Handled.ANSWERED, speech, done) if speech else Passed.NOT_UNDERSTOOD
+        case "query_answer":  # a question its name did not tell: answering did nothing
+            return Passed.QUESTION
         case "error" if data.get("code") == UNDERSTOOD_AND_FAILED:
             return LocalAnswer(Handled.FAILED, speech, done)
         case _:

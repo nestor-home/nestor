@@ -15,7 +15,7 @@ type Argument = str | int | float
 class Message:
     """Something to tell a person, by id, with its arguments; rendered by a `Localizer`.
 
-    Ids are kebab-case and namespaced by what owns them (`delivery-in-room`, `voice-stt-down`);
+    Ids are kebab-case and namespaced by what owns them (`delivery-in-room`, `channel-apology`);
     arguments are plain values so messages can travel in events and over the API. `None` is not one:
     Fluent cannot format it, so a message that may lack a value says so with an argument of its own
     (`chosen = "no"`) and selects its wording on it; a `Message` refuses any other value at once.
@@ -32,6 +32,11 @@ class Message:
     @classmethod
     def of(cls, id: str, /, **args: Argument) -> "Message":
         return cls(id, args)
+
+
+def language_of(locale: Locale | str) -> str:
+    """The language of a locale, without its region: `fr` for `fr-FR`."""
+    return str(locale).replace("_", "-").split("-")[0].lower()
 
 
 def negotiate(wanted: Locale | str, available: Iterable[Locale], default: Locale) -> Locale:

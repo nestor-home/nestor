@@ -88,7 +88,6 @@ async def test_a_case_runs_through_the_variant_s_persona_and_model(tmp_path: Pat
             models={"written": model},
             repetition=0,
             seed=0,
-            localizer=EchoLocalizer(),
         )
 
     assert await suite.run(case, None, trial("richie", model)) == {

@@ -1,8 +1,10 @@
 """A chat served by a page (the admin's): people signed in write to the assistant, in as many chats as they like, each
 its own session (`<channel>:<person>/<chat>`); the assistant's memory is the same in all of them.
 
-The page hands each message over (`say`) and streams the answer as it is written. The answer goes on when the page is
-left, and a page that comes back follows it again (`following`). Chats are read from the journal: what Nestor sends
+The page hands each message over (`say`) and streams the answer as it is written; one the assistant could not write
+ends as failed (`Signal.FAILED`), which the page shows. That the message was heard needs no signal: the page shows it
+waits from the moment it sends. The answer goes on when the page is left, and a page that comes back follows it again
+(`following`). Chats are read from the journal: what Nestor sends
 unprompted (a task's result, in the chat it was asked from) is logged there, which is how `send` delivers it.
 """
 
@@ -14,7 +16,7 @@ from dataclasses import dataclass
 
 from nestor.core import ContractError, PersonId, ProviderError
 from nestor.modules.channels.ports import Assistant, Channel, MessageEnd, Reply
-from nestor.modules.channels.types import Address, Attachment, AttachmentKind, InboundMessage, Medium
+from nestor.modules.channels.types import Address, Attachment, AttachmentKind, InboundMessage, Medium, Signal
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +39,7 @@ class Ended:
 
 @dataclass(frozen=True, slots=True)
 class Failed:
-    """The answer broke off: the assistant could not finish it."""
+    """The answer broke off: the assistant could not write it, or finish it."""
 
 
 type Part = Written | Ended | Failed
@@ -95,7 +97,12 @@ class LiveAnswer:
     async def _run(self) -> None:
         try:
             async for part in self._reply:
-                self._add(Ended(part.last) if isinstance(part, MessageEnd) else Written(part))
+                if part is Signal.FAILED:
+                    self._add(Failed())
+                elif isinstance(part, MessageEnd):
+                    self._add(Ended(part.last))
+                elif isinstance(part, str):
+                    self._add(Written(part))
         except asyncio.CancelledError:
             pass
         except Exception:
@@ -129,6 +136,7 @@ class ChatChannel(Channel):
 
     name = "chat"
     sends = frozenset(AttachmentKind)  # the page reads every file from the journal
+    signals = frozenset({Signal.FAILED})
     titled = True
 
     def __init__(self, channel_id: str, *, conversation_ends_after_s: float | None = None) -> None:

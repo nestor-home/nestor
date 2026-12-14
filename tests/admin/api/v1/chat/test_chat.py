@@ -65,6 +65,19 @@ async def test_an_answer_streams_then_stays_in_the_chat_with_the_tools_it_called
     assert [(c["id"], c["title"], c["answering"]) for c in listed] == [("c1", "Allume le salon", False)]
 
 
+async def test_an_answer_no_model_could_write_fails_on_the_page_and_stays_failed_in_the_chat(tmp_path: Path) -> None:
+    async with Harness(tmp_path, chat=True, down=True) as admin:
+        api = await admin.api()
+        stream = await say(api, "c1", "Allume le salon")
+        thread = (await api.get("/api/v1/chats/c1")).json()
+
+    assert [p["type"] for p in stream] == ["failed", "done"]
+    assert [(m["role"], m["text"]) for m in thread["messages"]] == [
+        ("person", "Allume le salon"),
+        ("failed", "Richie n'a pas pu répondre : aucun modèle n'a répondu"),
+    ]
+
+
 async def test_each_chat_is_its_own_conversation_and_the_latest_comes_first(tmp_path: Path) -> None:
     async with Harness(tmp_path, chat=True, replies=("Un.", "Deux.", "Trois.")) as admin:
         api = await admin.api()

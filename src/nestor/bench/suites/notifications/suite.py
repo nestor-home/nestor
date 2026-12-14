@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from nestor.bench.errors import BenchError
 from nestor.bench.ports import Knobs, Suite, Trial
 from nestor.bench.types import Better, Case, CaseResult, Dataset, Finding, Metric, Summary, Unit
-from nestor.core import ContractError, PersonId, ProviderError
+from nestor.core import PersonId, ProviderError
 from nestor.core.i18n import Message
 from nestor.modules.channels import Address, Medium
 from nestor.modules.cognition.delegation import Task, TurnEnded, TurnStatus
@@ -233,14 +233,11 @@ PERSON = Person(id=PersonId("mathis"), name="Mathis", accounts=(Account.parse("b
 
 def _agent(trial: Trial[Knobs]) -> Agent:
     """The agent as the runtime builds it, with the variant's persona and written model, and nothing to call."""
-    persona, localizer = trial.config.persona, trial.localizer
-    if localizer is None:
-        raise ContractError("the notifications suite runs the agent: it needs the engine's localizer")
+    persona = trial.config.persona
     journal = Journal(MemoryEventLog())
     return Agent(
         models=ModelChoice.single(trial.model("written")),
         persona=persona.to_persona(),
-        localizer=localizer,
         journal=journal,
         household=Household([PERSON]),
         toolbox=Toolbox(journal),

@@ -39,7 +39,6 @@ from nestor.runtime import Nestor
 from nestor.runtime.config import parse_config
 from nestor.testing.channels import InMemoryChannel
 from nestor.testing.cognition import ScriptedModel
-from nestor.testing.i18n import EchoLocalizer
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
 from ...runtime.fakes import Fakes
@@ -94,7 +93,6 @@ async def test_an_alert_asked_in_words_on_a_feed_is_announced_when_its_entry_com
         persona=Persona(name="Richie", character="Tu es Richie."),
         journal=journal,
         household=household,
-        localizer=EchoLocalizer(),
         toolbox=Toolbox(journal, providers=[tools]),
         context=[tools],
     )
@@ -156,7 +154,6 @@ async def test_a_post_to_a_hook_rings_its_alert_as_it_arrives_without_the_triage
         persona=Persona(name="Richie", character="Tu es Richie."),
         journal=journal,
         household=household,
-        localizer=EchoLocalizer(),
         toolbox=Toolbox(journal),
     )
     courier = Courier(journal, agent, [telegram])

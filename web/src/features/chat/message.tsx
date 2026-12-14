@@ -185,7 +185,7 @@ export function Note({ text, assistant }: { text: string; assistant: string }) {
   );
 }
 
-export function Fallback({ text }: { text: string }) {
+export function Failed({ text }: { text: string }) {
   return (
     <p className="flex items-start gap-2 text-body text-brick">
       <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

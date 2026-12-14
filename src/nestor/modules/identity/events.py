@@ -8,7 +8,6 @@ class VoiceEnrolled(Event, event_type="voice.enrolled"):
 
     person: PersonId
     by: PersonId | None  # who ran the recording: themselves, or the owner for someone without an account
-    where: str  # "admin", or the room of a satellite
     learning: bool
 
 

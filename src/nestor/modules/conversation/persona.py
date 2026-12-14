@@ -1,15 +1,15 @@
 """The agent's persona and the instructions built from it for each turn."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from nestor.core.i18n import Locale, Message
-from nestor.modules.channels import Medium
-from nestor.modules.conversation.types import SILENT, FallbackReason, Handled
+from nestor.core import duration
+from nestor.core.i18n import Locale, language_of
+from nestor.modules.channels import Medium, Surface
+from nestor.modules.conversation.types import SILENT, Elsewhere, Situation
 from nestor.modules.household import Person
-from nestor.modules.identity import Identified, Speaker
+from nestor.modules.identity import Identified
 
 SPOKEN = """Everything you write is spoken aloud. Answer briefly: one or two sentences unless asked to explain.
 Start with a very short sentence (three to six words): the voice only starts once it is complete.
@@ -47,19 +47,6 @@ know is not news."""
 VOICE_ANSWER = """Your answer goes back as a voice message: write it to be heard, briefly, without Markdown, lists, \
 URLs or emoji."""
 
-FALLBACKS: Mapping[FallbackReason, Message] = {
-    FallbackReason.MODEL_UNAVAILABLE: Message.of("fallback-model-unavailable"),
-    FallbackReason.MODEL_SLOW: Message.of("fallback-model-slow"),
-    FallbackReason.RECOGNITION_UNAVAILABLE: Message.of("fallback-recognition-unavailable"),
-    FallbackReason.SYNTHESIS_UNAVAILABLE: Message.of("fallback-synthesis-unavailable"),
-}
-
-# what is said of a request the home system's own assistant took and said nothing of (it answers with words)
-HOME_SAID: Mapping[Handled, Message] = {
-    Handled.ACTED: Message.of("home-done"),
-    Handled.FAILED: Message.of("home-failed"),
-}
-
 
 @dataclass(frozen=True, slots=True)
 class Instructions:
@@ -74,24 +61,21 @@ class Instructions:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Persona:
-    """Who the agent is. `character` is free text written by the distribution (Richie's personality)."""
+    """Who the agent is. `character` is free text written by the distribution (Richie's personality); `version`, the
+    version of Nestor it runs on."""
 
     name: str
     character: str
-    locale: Locale = ENGLISH  # BCP 47: the fixed phrases the assistant says (fallbacks…)
+    locale: Locale = ENGLISH  # BCP 47: the household's language, as the home system's own assistant is asked in
     language: str = "English"  # the household's, as the instructions name it: answered in by default
     timezone: str = "UTC"
+    version: str | None = None
 
     def instructions(
         self,
         *,
-        medium: Medium,
-        style: str,
-        channel: str,
-        person: Person | None,
+        situation: Situation,
         now: datetime,
-        speaker: Speaker | None = None,
-        room: str | None = None,
         guidance: tuple[str, ...] = (),
         people: tuple[Person, ...] = (),
         household: tuple[str, ...] = (),
@@ -99,14 +83,16 @@ class Persona:
     ) -> Instructions:
         local = now.astimezone(ZoneInfo(self.timezone))
         names = ", ".join(p.name for p in people)
+        surface = situation.surface
         return Instructions(
             stable=_joined(
                 f"Your name is {self.name}: you are the assistant of this household.",
+                f"You run on Nestor {self.version}." if self.version else "",
                 self.character.strip(),
                 f"Answer in the language the person speaks or writes to you, {self.language} unless they use another "
                 "one; what you say before using a tool too.",
-                SPOKEN if medium is Medium.SPOKEN else WRITTEN,
-                style.strip(),
+                SPOKEN if surface.medium is Medium.SPOKEN else WRITTEN,
+                surface.style.strip(),
                 HONESTY,
                 NOTIFICATIONS,
                 *guidance,
@@ -114,36 +100,68 @@ class Persona:
             household=_joined(f"The household: {names}." if names else "", *household),
             turn=_joined(
                 f"Now: {local:%A %d %B %Y, %H:%M} ({self.timezone}).",
-                _where(medium, channel, room),
-                _who(person, speaker, room),
+                _where(surface),
+                _speaking(situation),
+                situation.home or "",
+                _elsewhere(situation.elsewhere, now),
                 *turn,
             ),
         )
 
-    def fallback(self, reason: FallbackReason) -> Message:
-        return FALLBACKS[reason]
+    @property
+    def primary_language(self) -> str:
+        """The household's language without its region (`fr` for `fr-FR`)."""
+        return language_of(self.locale)
 
 
-def _who(person: Person | None, speaker: Speaker | None, room: str | None) -> str:
+def _where(surface: Surface) -> str:
+    """Through what the assistant speaks now, what it can do there and how it stands."""
+    how = "speaking aloud" if surface.medium is Medium.SPOKEN else "writing"
+    lines = [f"Where you are: {how} through {_place(surface)}."]
+    if surface.shared:
+        lines.append("Anyone at home may use it: it tells the place, never who speaks.")
+    if surface.abilities:
+        lines.append(f"It can {', '.join(surface.abilities)}.")
+    if surface.tools:
+        lines.append(f"Its own tools: {', '.join(surface.tools)}.")
+    if surface.state:
+        lines.append(f"It is {', '.join(surface.state)}.")
+    return " ".join(lines)
+
+
+def _speaking(situation: Situation) -> str:
     """Who speaks, and how anyone knows: the agent asks when it matters and nobody is known."""
-    by = speaker.by if speaker else Identified.ACCOUNT
+    person, by, told = situation.person, situation.speaker.by, situation.told
+    if situation.unprompted:
+        hears = "; anyone there hears it" if situation.surface.shared else ""
+        whom = told.name if told else "no one in particular"
+        return f"Who is speaking: nobody; you speak by yourself, for {whom}{hears}."
     if person is not None and by is Identified.VOICE:
-        return f"You are talking with {person.name}, recognised by their voice."
+        return f"Who is speaking: {person.name}, recognised by their voice."
     if person is not None and by is Identified.SAID:
-        return f"You are talking with {person.name}, who said so; nothing confirms it."
+        return f"Who is speaking: {person.name}, who said so; nothing confirms it."
     if person is not None:
-        return f"You are talking with {person.name}."
-    if room is not None:
-        return "Someone at home is talking to you: you do not know who."
-    return "You do not know who you are talking with."
+        return f"Who is speaking: {person.name}."
+    if situation.surface.shared:
+        return "Who is speaking: someone at home; you do not know who."
+    return "Who is speaking: you do not know who."
 
 
-def _where(medium: Medium, channel: str, room: str | None) -> str:
-    """Through what the agent answers now: a device of the home anyone there may use, or a channel."""
-    how = "aloud" if medium is Medium.SPOKEN else "in writing"
-    if room is not None:
-        return f"You are answering {how}, through the satellite of the room {room}."
-    return f"You are answering {how}, on the channel {channel}."
+def _elsewhere(others: tuple[Elsewhere, ...], now: datetime) -> str:
+    """The assistant's other conversations still open: one entity, in several places at once."""
+    if not others:
+        return ""
+    lines = [f"- {_place(o.surface)}: with {', '.join(o.people) or 'nobody'}, {_ago(now - o.last)}" for o in others]
+    return "Your other conversations still open (each its own: never mix them up with this one):\n" + "\n".join(lines)
+
+
+def _place(surface: Surface) -> str:
+    return f"{surface.name} in the room {surface.room}" if surface.room else surface.name
+
+
+def _ago(elapsed: timedelta) -> str:
+    seconds = elapsed.total_seconds()
+    return "just now" if seconds < 60 else f"{duration(seconds)} ago"
 
 
 def _joined(*parts: str) -> str:

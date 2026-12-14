@@ -34,7 +34,7 @@ from nestor.adapters.home.home_assistant.installation import PresenceMapping
 from nestor.adapters.home.home_assistant.presence import HomeAssistantPresence
 from nestor.adapters.tools.mcp.provider import McpToolProvider
 from nestor.adapters.tools.mcp.settings import McpSettings, SensitiveCalls
-from nestor.adapters.tools.mcp.settings import build as mcp_provider
+from nestor.adapters.tools.mcp.settings import provider as mcp_provider
 from nestor.core import ContractError, PersonId
 from nestor.modules.cognition.tools import SensitiveWhen
 from nestor.modules.system.selfmap import Card, Need
@@ -141,14 +141,14 @@ def build(settings: HomeAssistantSettings, name: str, services: Services) -> Hom
     presence.name = f"{name}-presence"
     local = settings.local
     commands = HomeAssistantCommands(settings.url, token, local, presence.guarded) if local else None
-    return HomeAssistant(name, presence, _actions(settings, name, services), commands)
+    return HomeAssistant(name, presence, _actions(settings, name), commands)
 
 
 def _nothing(domain: str, device_class: str | None, name: str) -> bool:
     return False
 
 
-def _actions(settings: HomeAssistantSettings, name: str, services: Services) -> McpToolProvider | None:
+def _actions(settings: HomeAssistantSettings, name: str) -> McpToolProvider | None:
     """The server of the home's actions, Home Assistant's own by default, the household's sensitive targets applying to
     whichever it is."""
     if settings.mcp is False:
@@ -159,9 +159,7 @@ def _actions(settings: HomeAssistantSettings, name: str, services: Services) -> 
         timeout_s=settings.tool_timeout_s,
         negotiation="legacy",  # Home Assistant's server answers the classic handshake only
     )
-    return mcp_provider(
-        server.model_copy(update={"sensitive": [*server.sensitive, settings.sensitive.calls()]}), name, services
-    )
+    return mcp_provider(server.model_copy(update={"sensitive": [*server.sensitive, settings.sensitive.calls()]}), name)
 
 
 plugin = Plugin(

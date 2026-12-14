@@ -613,7 +613,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "Which memories each turn's instructions carry (`memory-recall` bench): the latest up to `recent`, cached\nwith the household, then those the person's last messages find among the others.",
+      "description": "Which memories each turn's instructions carry (`memory-recall` bench): the latest within `shown_chars`\ncharacters, cached with the household, then those the person's last messages find among the others.",
       "properties": {
         "strategy": {
           "$ref": "#/$defs/Strategy",
@@ -637,17 +637,17 @@
             "help": "both: the latest, then those the conversation brings up; recent: the latest only; search: those the conversation brings up only."
           }
         },
-        "recent": {
-          "default": 150,
-          "maximum": 1000,
+        "shown_chars": {
+          "default": 12000,
+          "maximum": 200000,
           "minimum": 0,
-          "title": "Recent",
+          "title": "Shown Chars",
           "type": "integer",
           "x-nestor": {
-            "field": "recent",
-            "title_id": "config-memory-recent",
-            "help_id": "config-memory-recent-help",
-            "fallback_title_id": "config-field-recent",
+            "field": "shown_chars",
+            "title_id": "config-memory-shown_chars",
+            "help_id": "config-memory-shown_chars-help",
+            "fallback_title_id": "config-field-shown_chars",
             "secret": false,
             "secret_values": false,
             "advanced": false,
@@ -658,8 +658,8 @@
             "suggest_keys": null,
             "suggest_values": null,
             "variants": null,
-            "title": "Latest memories per turn",
-            "help": null
+            "title": "Memories always carried (characters)",
+            "help": "The latest first, with every turn. Beyond them, those the conversation brings up."
           }
         },
         "found": {
@@ -7925,67 +7925,6 @@
                     "help": null
                   }
                 },
-                "stt_fallback": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null,
-                  "title": "Stt Fallback",
-                  "x-nestor": {
-                    "field": "stt_fallback",
-                    "title_id": "config-channel-satellites-voicesettings-stt_fallback",
-                    "help_id": "config-channel-satellites-voicesettings-stt_fallback-help",
-                    "fallback_title_id": "config-field-stt_fallback",
-                    "secret": false,
-                    "secret_values": false,
-                    "advanced": false,
-                    "group": "channel-satellites-voicesettings",
-                    "reference": null,
-                    "model_type": null,
-                    "brands": null,
-                    "suggest_keys": null,
-                    "suggest_values": null,
-                    "variants": null,
-                    "title": "Said when transcription fails",
-                    "help": null
-                  }
-                },
-                "fallback_clips": {
-                  "anyOf": [
-                    {
-                      "format": "path",
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null,
-                  "title": "Fallback Clips",
-                  "x-nestor": {
-                    "field": "fallback_clips",
-                    "title_id": "config-channel-satellites-voicesettings-fallback_clips",
-                    "help_id": "config-channel-satellites-voicesettings-fallback_clips-help",
-                    "fallback_title_id": "config-field-fallback_clips",
-                    "secret": false,
-                    "secret_values": false,
-                    "advanced": false,
-                    "group": "channel-satellites-voicesettings",
-                    "reference": null,
-                    "model_type": null,
-                    "brands": null,
-                    "suggest_keys": null,
-                    "suggest_values": null,
-                    "variants": null,
-                    "title": "Fallback clips folder",
-                    "help": "stt.wav and tts.wav, played when transcription or synthesis is down."
-                  }
-                },
                 "quiet_s": {
                   "default": 0.5,
                   "minimum": 0,
@@ -11068,6 +11007,7 @@
             }
           },
           "additionalProperties": false,
+          "description": "A server of the `tools` section: its tools are kept aside until the agent looks for them (`find_tools`), unless\n`always`. A home's own server is always offered.",
           "properties": {
             "kind": {
               "const": "mcp",
@@ -11393,13 +11333,36 @@
                 "title": "Protocol negotiation",
                 "help": "legacy skips detecting the 2026-07-28 protocol version."
               }
+            },
+            "always": {
+              "default": false,
+              "title": "Always",
+              "type": "boolean",
+              "x-nestor": {
+                "field": "always",
+                "title_id": "config-tools-mcp-always",
+                "help_id": "config-tools-mcp-always-help",
+                "fallback_title_id": "config-field-always",
+                "secret": false,
+                "secret_values": false,
+                "advanced": false,
+                "group": "tools-mcp",
+                "reference": null,
+                "model_type": null,
+                "brands": null,
+                "suggest_keys": null,
+                "suggest_values": null,
+                "variants": null,
+                "title": "Always offered",
+                "help": "Its tools in every request to the model. Otherwise the assistant looks for them when it needs them."
+              }
             }
           },
           "required": [
             "kind",
             "url"
           ],
-          "title": "McpSettings",
+          "title": "McpServerSettings",
           "type": "object"
         },
         "open-meteo": {

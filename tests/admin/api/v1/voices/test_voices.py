@@ -59,7 +59,7 @@ async def test_a_person_records_their_voice_phrase_by_phrase_and_is_then_recogni
     assert resumed["learning"] is True
     assert (heard["person"], heard["name"]) == ("mathis", "Mathis") and heard["score"] >= heard["threshold"]
     assert stranger["person"] is None
-    assert [(e.person, e.where) for e in enrolled] == [("mathis", "admin")]
+    assert [e.person for e in enrolled] == ["mathis"]
     assert stopped["learning"] is False and learned_gone["enrolled"] and not erased["enrolled"]
     assert [e.learned_only for e in forgotten] == [True, False]
 

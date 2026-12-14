@@ -58,7 +58,6 @@ from nestor.testing.channels import InMemoryChannel
 from nestor.testing.cognition import ScriptedExecutor, ScriptedModel
 from nestor.testing.cognition.model import Reply
 from nestor.testing.home import StaticPresence
-from nestor.testing.i18n import EchoLocalizer
 from nestor.testing.initiative import InboundEventSourceContract, Inbox, QueuedSource
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
@@ -207,7 +206,6 @@ class Home:
             persona=Persona(name="Richie", character="Tu es Richie.", timezone="Europe/Paris"),
             journal=self.journal,
             household=self.household,
-            localizer=EchoLocalizer(),
             toolbox=Toolbox(self.journal, providers=[self.tools]),
             context=[self.tools],
         )
@@ -646,7 +644,6 @@ class Delegating:
             persona=Persona(name="Richie", character="Tu es Richie.", timezone="Europe/Paris"),
             journal=self.journal,
             household=household,
-            localizer=EchoLocalizer(),
             toolbox=Toolbox(self.journal, providers=[delegation, self.alerts]),
             context=[delegation, self.alerts],
         )

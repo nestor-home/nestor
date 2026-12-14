@@ -22,9 +22,20 @@ from nestor.adapters.channels.satellites.voice.audio import SatelliteVoice
 from nestor.adapters.channels.satellites.voice.session import SessionSettings
 from nestor.core import ContractError, PersonId, ProviderError
 from nestor.modules.behavior import HEAD_MOTION, Behavior, Expression
-from nestor.modules.channels import Address, Assistant, InboundMessage, Medium, MessageEnd, Reply, Sender
+from nestor.modules.channels import (
+    Address,
+    Assistant,
+    InboundMessage,
+    Medium,
+    MessageEnd,
+    Reply,
+    Sender,
+    Signal,
+    Surface,
+)
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
+    ACKNOWLEDGE,
     AUDIO_CAPTURE,
     AUDIO_PLAYBACK,
     CORE_PEER,
@@ -39,6 +50,7 @@ from nestor.modules.satellites import (
     IceServers,
     LinkEnd,
     Manifest,
+    Meaning,
     Pairing,
     PairingMethod,
     PersonDetected,
@@ -54,6 +66,7 @@ from nestor.modules.satellites import (
     wire,
 )
 from nestor.modules.satellites.types import DeclaredCapability
+from nestor.testing.channels import ScriptedAssistant
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 from nestor.testing.satellites import SOFTWARE
 
@@ -107,7 +120,7 @@ async def home(
     port = _free_port()
     replay = ReplayTransport([])
     speech = FakeSpeech(lambda: ScriptedSTT(replay, []), lambda: ToneTTS(replay.clock, secs_per_char=0.02))
-    said = SatelliteVoice("satellites", speech=speech, settings=SessionSettings(stt_phrase="Je t'entends mal."))
+    said = SatelliteVoice("satellites", speech=speech, settings=SessionSettings())
     channel = SatellitesChannel("satellites", host="127.0.0.1", port=port, voice=said if voice else None, ice=ice)
     channel.host_satellites(pairing, journal, words)
     async with pairing, words, channel:
@@ -228,6 +241,41 @@ async def test_typed_text_is_answered_in_writing_on_a_screen() -> None:
     assert (message.address, message.text, message.medium) == (KITCHEN, "Quelle température ?", Medium.WRITTEN)
 
 
+@pytest.mark.parametrize(("ending", "meaning"), [(Signal.DONE, Meaning.DONE), (Signal.FAILED, Meaning.FAILED)])
+async def test_a_turn_s_signals_are_shown_by_the_device_it_came_from_when_it_is_allowed_to(
+    ending: Signal, meaning: Meaning
+) -> None:
+    showing = replace(SCREEN, capabilities=(*SCREEN.capabilities, DeclaredCapability(ACKNOWLEDGE)))
+    async with home(voice=False, assistant=ScriptedAssistant(lambda _: ending)) as (channel, pairing, _, url):
+        token = await paired(pairing, showing)
+        async with websockets.connect(link_url(url, showing.device.id)) as link:
+            await link.send(hello(showing, token))
+            await received(link)
+            surface = channel.surface(KITCHEN, Medium.WRITTEN)
+            await link.send(json.dumps(wire.encode(wire.TextInput(text="Allume la lumière"))))
+            shown = [await received(link), await received(link)]
+    assert surface.signals == frozenset(Signal)
+    assert shown == [wire.AcknowledgeIntent(meaning=Meaning.HEARD), wire.AcknowledgeIntent(meaning=meaning)]
+
+
+async def test_a_room_shows_signals_only_when_every_device_there_can_show_them() -> None:
+    """A turn's signals go to the device it came from: a room claims them (and so a quick action done without a word)
+    only when that device shows them, whichever it is."""
+    showing = replace(SCREEN, capabilities=(*SCREEN.capabilities, DeclaredCapability(ACKNOWLEDGE)))
+    async with home() as (channel, pairing, _, url):
+        tokens = {SPEAKER.device.id: await paired(pairing, SPEAKER), showing.device.id: await paired(pairing, showing)}
+        async with websockets.connect(link_url(url, showing.device.id)) as screen:
+            await screen.send(hello(showing, tokens[showing.device.id]))
+            await received(screen)
+            alone = channel.surface(KITCHEN, Medium.SPOKEN)
+            async with websockets.connect(link_url(url, SPEAKER.device.id)) as speaker:
+                await speaker.send(hello(SPEAKER, tokens[SPEAKER.device.id]))
+                await received(speaker)
+                together = channel.surface(KITCHEN, Medium.SPOKEN)
+    assert alone.signals == frozenset(Signal)
+    assert together.signals == frozenset(), "the speaker cannot show them"
+
+
 async def test_typed_text_on_a_device_without_a_screen_is_answered_aloud() -> None:
     assistant = FakeAssistant(["Il fait 21 degrés."], ttft_s=0.01)
     async with home(assistant=assistant) as (channel, pairing, _, url):
@@ -297,8 +345,39 @@ async def test_an_unprompted_message_in_writing_goes_to_the_screens_of_the_room(
             await channel.send(KITCHEN, "Ta lessive est terminée.", Medium.SPOKEN, ())
 
 
+async def test_the_agent_sees_the_room_s_linked_devices_by_name_what_they_may_do_their_tools_and_if_they_listen() -> (
+    None
+):
+    nod = DeviceTool(name="nod", description="Nod once.", parameters={"type": "object"}, risk=ToolRisk.WRITE)
+    robot = replace(SPEAKER, capabilities=(*SPEAKER.capabilities, DeclaredCapability(TOOLS)), tools=(nod,))
+    async with home() as (channel, pairing, _, url):
+        alone = channel.surface(KITCHEN, Medium.SPOKEN)
+        tokens = {robot.device.id: await paired(pairing, robot), SCREEN.device.id: await paired(pairing, SCREEN)}
+        async with (
+            websockets.connect(link_url(url, robot.device.id)) as moving,
+            websockets.connect(link_url(url, SCREEN.device.id)) as showing,
+        ):
+            for link, manifest in ((moving, robot), (showing, SCREEN)):
+                await link.send(hello(manifest, tokens[manifest.device.id]))
+                await received(link)
+            surface = channel.surface(KITCHEN, Medium.SPOKEN)
+            elsewhere = channel.surface(Address("satellites", "salon"), Medium.WRITTEN)
+
+    assert (alone.name, alone.state, alone.abilities) == ("a satellite", ("no device connected",), ())
+    assert surface == Surface(
+        name="tablet, raspberry-pi-4",
+        medium=Medium.SPOKEN,
+        room="cuisine",
+        shared=True,
+        abilities=("speak aloud", "hear the room", "show text", "read what people type on it", "move its head"),
+        tools=("device_nod",),
+        state=("raspberry-pi-4: not listening",),
+    )
+    assert elsewhere.tools == () and elsewhere.abilities == (), "a room is only its own devices"
+
+
 async def test_without_a_voice_the_core_does_not_talk_and_audio_only_serves_calls() -> None:
-    async with home(voice=False) as (_, pairing, _, url):
+    async with home(voice=False) as (channel, pairing, _, url):
         token = await paired(pairing, MANIFEST)
         async with websockets.connect(link_url(url, MANIFEST.device.id)) as link:
             await link.send(hello(MANIFEST, token))
@@ -306,6 +385,8 @@ async def test_without_a_voice_the_core_does_not_talk_and_audio_only_serves_call
             assert isinstance(welcome, wire.Welcome)
             assert {"audio.capture", "audio.playback"} <= set(welcome.capabilities), "a person may call through it"
             assert welcome.voice is False, "so it offers no voice"
+            surface = channel.surface(KITCHEN, Medium.WRITTEN)
+            assert "speak aloud" not in surface.abilities and surface.state == (), "the agent is told it does not talk"
             async with httpx.AsyncClient(base_url=url) as client:
                 assert (await _offer(client, MANIFEST.device.id, token)).status_code == 403
 

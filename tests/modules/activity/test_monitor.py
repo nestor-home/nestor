@@ -21,7 +21,6 @@ from nestor.modules.initiative import QuietHours
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import SatelliteSlept, SatelliteWoke, Sleep, Wake
 from nestor.testing.cognition import ScriptedExecutor, ScriptedModel
-from nestor.testing.i18n import EchoLocalizer
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
 PARIS = ZoneInfo("Europe/Paris")
@@ -47,7 +46,6 @@ class World:
             persona=Persona(name="Richie", character="Tu es Richie."),
             journal=self.journal,
             household=Household([MATHIS]),
-            localizer=EchoLocalizer(),
             toolbox=Toolbox(self.journal, [Tool(spec=ToolSpec("weather", "the weather"), run=weather)]),
         )
         self.monitor = ActivityMonitor(

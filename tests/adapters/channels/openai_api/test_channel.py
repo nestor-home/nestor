@@ -11,14 +11,14 @@ import pytest
 
 from nestor.adapters.channels.openai_api.channel import OpenAIApiChannel
 from nestor.core import ProviderError
-from nestor.modules.channels import Address, AttachmentKind, InboundMessage, Medium
+from nestor.modules.channels import Address, AttachmentKind, InboundMessage, Medium, Signal
 from nestor.testing.channels import ScriptedAssistant
 
 KEY, OTHER = "sk-nestor-mathis", "sk-nestor-guest"
 
 
-def answer(message: InboundMessage) -> str:
-    return f"echo: {message.text}"
+def answer(message: InboundMessage) -> str | Signal:
+    return Signal.FAILED if message.text == "no model" else f"echo: {message.text}"
 
 
 @pytest.fixture
@@ -81,6 +81,19 @@ async def test_the_answer_streams_as_openai_streams_it(api: httpx.AsyncClient) -
     assert "".join(c["choices"][0]["delta"].get("content", "") for c in chunks) == "echo: raconte"
     assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
     assert {c["object"] for c in chunks} == {"chat.completion.chunk"}
+
+
+async def test_an_answer_no_model_could_write_is_an_error_whole_or_streamed(api: httpx.AsyncClient) -> None:
+    """As OpenAI's own when it cannot answer: an error, never an empty answer the client would show as one."""
+    question = {"role": "user", "content": "no model"}
+    headers = {"Authorization": f"Bearer {KEY}"}
+    whole = await api.post("/v1/chat/completions", json=asked(question), headers=headers)
+    async with api.stream(
+        "POST", "/v1/chat/completions", json=asked(question, stream=True), headers=headers
+    ) as streamed:
+        events = [line.removeprefix("data: ") async for line in streamed.aiter_lines() if line.startswith("data: ")]
+    assert whole.status_code == 503 and whole.json()["error"]["code"] == "assistant_failed"
+    assert events[-1] == "[DONE]" and json.loads(events[-2])["error"]["code"] == "assistant_failed"
 
 
 @pytest.mark.parametrize(

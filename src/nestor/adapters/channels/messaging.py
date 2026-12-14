@@ -1,7 +1,8 @@
 """What every messaging channel does the same way, whatever its platform: a member's messages answered in order, one
 conversation at a time and conversations at once; their files downloaded before the assistant reads them; each
-message of an answer sent as soon as it is written, with "typing…" shown meanwhile; an excuse when the assistant
-fails, or when nothing of a message could be fetched.
+message of an answer sent as soon as it is written, with "typing…" shown from the moment the assistant heard it
+(`Signal.HEARD`); the household's apology, a notice of the interface rather than the assistant's words, when it fails
+(`Signal.FAILED`) or when nothing of a message could be fetched.
 
 A platform says how messages arrive (`receive`), how an answer goes out (`deliver`) and how it shows that the
 assistant is writing (`typing`). Telegram, Discord, Slack, Matrix and Signal are such platforms.
@@ -33,6 +34,7 @@ from nestor.modules.channels import (
     InboundMessage,
     Medium,
     Sender,
+    Signal,
     base_type,
 )
 from nestor.runtime.plugins import ChannelSettings, Services
@@ -142,6 +144,8 @@ class MessagingChannel(Channel, ABC):
         after a failure to reach the platform, doubled each time up to `max_retry_delay_s`."""
         super().__init__(channel_id, conversation_ends_after_s=conversation_ends_after_s)
         self._apology = apology
+        shown = {Signal.HEARD: self.typing_every_s is not None, Signal.FAILED: bool(apology)}
+        self.signals = frozenset(signal for signal, shows in shown.items() if shows)
         self._retry_delay_s, self._max_retry_delay_s = retry_delay_s, max_retry_delay_s
         self._availability = Availability(logger, lambda: self.brand or self.name, "retrying until it answers")
         self._closing = asyncio.Event()
@@ -223,50 +227,61 @@ class MessagingChannel(Channel, ABC):
 
     async def _answer(self, assistant: Assistant, incoming: Incoming) -> None:
         conversation = incoming.address.conversation
-        async with self._typing(conversation):
-            message = await self._inbound(incoming)
-            if message is None:
-                if self._apology:
-                    await self.deliver(conversation, Answer(self._apology))
-                return
+        message = await self._inbound(incoming)
+        if message is None:
+            await self._apologise(conversation)
+            return
+        async with self._typing(conversation) as typing:
             answers = _answers(assistant, message)
             while True:
                 try:
-                    answer = await anext(answers, None)
+                    part = await anext(answers, None)
                 except Exception:
                     logger.exception("%s: the assistant failed to answer in %s", self.brand, incoming.address)
-                    answer = Answer(self._apology) if self._apology else None
-                    if answer is not None:
-                        await self.deliver(conversation, answer)
+                    await self._apologise(conversation)
                     return
-                if answer is None:
+                if part is None:
                     return
-                await self.deliver(conversation, answer)
+                if part is Signal.HEARD:
+                    typing()
+                elif part is Signal.FAILED:
+                    await self._apologise(conversation)
+                elif isinstance(part, Answer):
+                    await self.deliver(conversation, part)
+
+    async def _apologise(self, conversation: str) -> None:
+        """The household's apology, when it set one: a notice of the interface, never words of the assistant's."""
+        if self._apology:
+            await self.deliver(conversation, Answer(self._apology))
 
     @contextlib.asynccontextmanager
-    async def _typing(self, conversation: str) -> AsyncGenerator[None]:
-        """ "typing…" said again every `typing_every_s` while the body runs, where the platform shows it."""
+    async def _typing(self, conversation: str) -> AsyncGenerator[Callable[[], None]]:
+        """What starts "typing…", said again every `typing_every_s` from then while the body runs, where the platform
+        shows it."""
         every = self.typing_every_s
-        if every is None:
-            yield
-            return
+        task: asyncio.Task[None] | None = None
 
-        async def keep() -> None:
+        async def keep(every_s: float) -> None:
             while True:
                 try:
                     await self.show_typing(conversation)
                 except ProviderError as error:
                     logger.debug("%s: typing indicator failed in %s: %s", self.brand, conversation, error)
-                await asyncio.sleep(every)
+                await asyncio.sleep(every_s)
 
-        task = asyncio.create_task(keep())
+        def start() -> None:
+            nonlocal task
+            if every is not None and task is None:
+                task = asyncio.create_task(keep(every))
+
         try:
-            yield
+            yield start
         finally:
-            task.cancel()
-            await asyncio.wait({task})
-            with contextlib.suppress(ProviderError):
-                await self.hide_typing(conversation)
+            if task is not None:
+                task.cancel()
+                await asyncio.wait({task})
+                with contextlib.suppress(ProviderError):
+                    await self.hide_typing(conversation)
 
     async def _inbound(self, incoming: Incoming) -> InboundMessage | None:
         """The message with its files downloaded, all at once; `None` when none could be and it has no text."""
@@ -294,8 +309,9 @@ class MessagingChannel(Channel, ABC):
         return Attachment(kind=file.kind, data=data, media_type=file.media_type, name=file.name)
 
 
-async def _answers(assistant: Assistant, message: InboundMessage) -> AsyncIterator[Answer]:
-    """The messages of the answer; asks on the first read, so that a failure to answer is caught there."""
+async def _answers(assistant: Assistant, message: InboundMessage) -> AsyncIterator[Answer | Signal]:
+    """The messages of the answer and its signals; asks on the first read, so that a failure to answer is caught
+    there."""
     async for answer in assistant.respond(message).answers():
         yield answer
 

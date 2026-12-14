@@ -107,5 +107,4 @@ recording-try-listening = Dis quelque chose…
 recording-heard = C'est { $name }.
 recording-heard-nobody = Je ne reconnais pas cette voix.
 recording-likeness = Ressemblance { $score } %, reconnue dès { $threshold } %.
-recording-satellite = Tu peux aussi le refaire depuis un satellite, avec son vrai micro : dis « { $assistant }, apprends à reconnaître ma voix ».
 recording-done = Terminer

@@ -12,7 +12,7 @@ from typing import Any
 from fastapi.responses import JSONResponse
 
 from nestor.core import new_id
-from nestor.modules.channels import IMAGE_TYPES, Attachment, AttachmentKind, MessageEnd, Reply
+from nestor.modules.channels import IMAGE_TYPES, Answer, Attachment, AttachmentKind, MessageEnd, Reply, Signal
 
 MODEL = "nestor"  # the one model it serves
 
@@ -52,14 +52,22 @@ def _picture(url: str) -> Attachment | None:
         return None
 
 
-async def whole(reply: Reply) -> str:
-    """The answer's messages, a blank line between two."""
-    return "\n\n".join([message async for message in reply.messages()])
+FAILED = {"message": "The assistant could not answer.", "type": "server_error", "code": "assistant_failed"}
+
+
+async def whole(reply: Reply) -> str | None:
+    """The answer's messages, a blank line between two; `None` when the assistant could not answer at all."""
+    messages, failed = [], False
+    async for part in reply.answers():
+        if isinstance(part, Answer):
+            messages.append(part.text)
+        failed = failed or part is Signal.FAILED
+    return None if failed and not messages else "\n\n".join(messages)
 
 
 async def stream(reply: Reply) -> AsyncIterator[str]:
     """Server-sent events as OpenAI streams them: a chunk per piece written, a blank line between two messages, the
-    end, then `[DONE]`."""
+    end, then `[DONE]`; an `error` event in place of the end when the assistant could not answer."""
     identity, created = f"chatcmpl-{new_id()}", int(time.time())
     written = False
 
@@ -70,6 +78,12 @@ async def stream(reply: Reply) -> AsyncIterator[str]:
 
     yield chunk({"role": "assistant", "content": ""})
     async for part in reply:
+        if part is Signal.FAILED:
+            yield f"data: {json.dumps({'error': FAILED})}\n\n"
+            yield "data: [DONE]\n\n"
+            return
+        if isinstance(part, Signal):
+            continue
         if isinstance(part, MessageEnd):
             if written and not part.last:
                 yield chunk({"content": "\n\n"})

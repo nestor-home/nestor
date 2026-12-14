@@ -47,6 +47,7 @@ from nestor.modules.satellites.types import (
     UPDATE,
     VIDEO_CAPTURE,
     Manifest,
+    Meaning,
     PairingMethod,
     PairingState,
     PairingStatus,
@@ -349,8 +350,12 @@ class SleepIntent(Message, message_type="intent.sleep", direction=Direction.TO_S
 
 
 class AcknowledgeIntent(Message, message_type="intent.acknowledge", direction=Direction.TO_SATELLITE):
-    """A quick action asked aloud was done, and nothing is said of it: show it briefly (a nod) or play a short chime,
-    never speech. Sent only to a device allowed `device.acknowledge`."""
+    """Show what `meaning` says of the turn, briefly and never with speech: `heard`, it was heard and the assistant is
+    at work on it (a thinking cue; again when its first words are slow); `done`, a quick action was done and nothing
+    is said of it (a nod, a short chime); `failed`, the assistant could not answer (a short error tone, a shake of the
+    head). Sent only to a device allowed `device.acknowledge`."""
+
+    meaning: Meaning
 
 
 class IceIntent(Message, message_type="intent.ice", direction=Direction.TO_SATELLITE):

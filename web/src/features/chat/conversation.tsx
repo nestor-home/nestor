@@ -32,7 +32,7 @@ import { cn, randomId } from "@/lib/utils";
 import { ChatList, titleOf } from "./chat-layout";
 import { Composer, type ComposerHandle } from "./composer";
 import { dismiss, type LiveAnswer, rejoin, send, useLiveAnswer } from "./live";
-import { Answer, AnswerActions, ARRIVES, Fallback, Files, Note, PersonMessage, ToolCall } from "./message";
+import { Answer, AnswerActions, ARRIVES, Failed, Files, Note, PersonMessage, ToolCall } from "./message";
 
 export function Conversation({ chat }: { chat: string | null }) {
   const t = useT();
@@ -230,7 +230,7 @@ function Thread({
           <Thinking state="thinking" text={t("chat-thinking", { assistant })} />
         )
       ) : null}
-      {live?.state === "failed" ? <Fallback text={live.error ?? t("chat-failed")} /> : null}
+      {live?.state === "failed" ? <Failed text={live.error ?? t("chat-failed")} /> : null}
     </>
   );
 }
@@ -299,8 +299,8 @@ function Message({ message, assistant }: { message: ChatMessage; assistant: stri
       );
     case "note":
       return <Note text={message.text} assistant={assistant} />;
-    case "fallback":
-      return <Fallback text={message.text} />;
+    case "failed":
+      return <Failed text={message.text} />;
     default:
       return null;
   }

@@ -5,6 +5,7 @@ from typing import Any
 
 from nestor.adapters.common.http import JsonApi
 from nestor.core import ProviderError
+from nestor.core.i18n import language_of
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolOutput, ToolProvider, bounded
 
@@ -68,7 +69,7 @@ class OpenMeteo(ToolProvider):
     brand = "open-meteo"
 
     def __init__(self, *, home: str | None = None, language: str | None = None) -> None:
-        self._home, self._language = home, (language or "en").split("-")[0].lower()
+        self._home, self._language = home, language_of(language or "en")
         self._forecast = JsonApi("open-meteo", FORECAST)
         self._geocoding = JsonApi("open-meteo", GEOCODING)
         self._places: dict[str, Mapping[str, Any]] = {}

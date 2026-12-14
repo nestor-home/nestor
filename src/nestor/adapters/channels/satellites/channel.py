@@ -7,6 +7,8 @@ place, not an account: whoever is there may speak, and who it is comes from thei
 
 - A typed turn is answered in writing on a device allowed `text.display`, otherwise aloud (T3).
 - A device's own tools (`device.tools`) are offered in its room's conversation (`tools`).
+- The agent sees the room's devices as its surface: their names, what they were allowed to do, their tools, whether
+  they listen, and the signals they show (`device.acknowledge`): each turn's signals go to the device it came from.
 - An unprompted message in writing goes to every device of the room that shows text; aloud, to the
   most recent voice session of the room.
 """
@@ -14,6 +16,7 @@ place, not an account: whoever is there may speak, and who it is comes from thei
 import asyncio
 import logging
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from nestor.adapters.channels.satellites.gateway import Connection, SatelliteGateway
@@ -21,16 +24,30 @@ from nestor.adapters.channels.satellites.link import SatelliteLink
 from nestor.adapters.channels.satellites.server import DeviceServer
 from nestor.adapters.channels.satellites.tools import DeviceTools
 from nestor.core import Capability, ContractError, ProviderError
-from nestor.modules.channels import Address, Assistant, Attachment, Channel, InboundMessage, Medium, MessageEnd
+from nestor.modules.behavior import EXPRESSION, HEAD_MOTION
+from nestor.modules.channels import (
+    Address,
+    Assistant,
+    Attachment,
+    Channel,
+    InboundMessage,
+    Medium,
+    MessageEnd,
+    Signal,
+    Surface,
+)
 from nestor.modules.cognition.tools import ToolProvider
 from nestor.modules.journal import Journal, Subscription
 from nestor.modules.satellites import (
     ACKNOWLEDGE,
     AUDIO,
     AUDIO_CAPTURE,
+    AUDIO_PLAYBACK,
     DIRECT,
     MEDIA_INDICATOR,
+    PERSON_DETECTION,
     TEXT_DISPLAY,
+    TEXT_INPUT,
     VIDEO_CAPTURE,
     IceServers,
     Manifest,
@@ -51,6 +68,17 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PROVIDER = "satellites"
+VOICE = frozenset({AUDIO_CAPTURE, AUDIO_PLAYBACK})  # what a device does only when the core talks with it
+ABILITIES = {  # what a device allowed a capability lets the assistant do there, as the model is told
+    AUDIO_PLAYBACK: "speak aloud",
+    AUDIO_CAPTURE: "hear the room",
+    TEXT_DISPLAY: "show text",
+    TEXT_INPUT: "read what people type on it",
+    HEAD_MOTION: "move its head",
+    EXPRESSION: "show emotions with its body",
+    VIDEO_CAPTURE: "see the room through a camera",
+    PERSON_DETECTION: "notice people nearby",
+}
 
 
 class SatellitesChannel(Channel, SatelliteHost):
@@ -103,8 +131,8 @@ class SatellitesChannel(Channel, SatelliteHost):
     def allowed(self, satellite: Satellite) -> frozenset[Capability]:
         """What a paired device is granted on its link: its pairing's capabilities the core can serve. Audio serves
         the voice and calls (without a voice, `welcome` says the core does not talk: no voice offers); filming and
-        its indicator only media; a sign for a quick action done only the voice."""
-        served = {VIDEO_CAPTURE: bool(self._media), MEDIA_INDICATOR: bool(self._media), ACKNOWLEDGE: bool(self._voice)}
+        its indicator only media."""
+        served = {VIDEO_CAPTURE: bool(self._media), MEDIA_INDICATOR: bool(self._media)}
         served |= dict.fromkeys(AUDIO, bool(self._voice or self._media))
         return frozenset(c for c in satellite.capabilities if served.get(c, True))
 
@@ -144,6 +172,33 @@ class SatellitesChannel(Channel, SatelliteHost):
         finally:
             changes.close()
             await telling
+
+    def surface(self, address: Address, medium: Medium) -> Surface:
+        """The devices linked in the room `address` names: what they are called, what they were allowed to do, the
+        tools they offer, whether they listen, and the signals they show (all of them, when every device there was
+        allowed `device.acknowledge`)."""
+        room = address.conversation
+        links = sorted(
+            (link for link in self._links.values() if link.satellite.room == room), key=lambda link: link.satellite.id
+        )
+        names = [link.satellite.name or link.satellite.model for link in links]
+        does = {c for link in links for c in link.allowed if link.voice or c not in VOICE}
+        state = [
+            f"{name + ': ' if len(links) > 1 else ''}{'listening' if link.wake.awake else 'not listening'}"
+            for name, link in zip(names, links, strict=True)
+            if link.voice and AUDIO_CAPTURE in link.allowed
+        ]
+        return replace(
+            super().surface(address, medium),
+            name=", ".join(names) or "a satellite",
+            room=room,
+            shared=True,
+            abilities=tuple(phrase for capability, phrase in ABILITIES.items() if capability in does),
+            tools=self._tools.names(room),
+            state=tuple(state) if links else ("no device connected",),
+            # a turn's signals go to the device it came from: the room shows them only if whichever it is does
+            signals=frozenset(Signal) if links and all(ACKNOWLEDGE in link.allowed for link in links) else frozenset(),
+        )
 
     @property
     def rooms(self) -> frozenset[str]:
@@ -230,7 +285,8 @@ class SatellitesChannel(Channel, SatelliteHost):
                 await self._voice.hang_up(link)
 
     async def _typed(self, link: SatelliteLink, text: str) -> None:
-        """A typed turn: answered in writing where it shows text, otherwise aloud (T3)."""
+        """A typed turn: answered in writing where it shows text, otherwise aloud (T3); its signals shown by the
+        device it was typed on, when it was allowed to."""
         assert self._assistant is not None
         address = Address(self.channel_id, link.satellite.room)
         shows = TEXT_DISPLAY in link.allowed
@@ -239,19 +295,23 @@ class SatellitesChannel(Channel, SatelliteHost):
             return
         medium = Medium.WRITTEN if shows else Medium.SPOKEN
         reply = self._assistant.respond(InboundMessage(address=address, sender=None, text=text, medium=medium))
-        if not shows:
-            assert self._voice is not None
-            if spoken := " ".join(await reply.collect()):
-                await self._voice.say(address, spoken, self._send_timeout_s)
-            return
         written: list[str] = []
+        said: list[str] = []
         async for part in reply:  # each message shown as soon as it ends, as a messaging channel does
-            if not isinstance(part, MessageEnd):
+            if isinstance(part, Signal):
+                if ACKNOWLEDGE in link.allowed:
+                    link.signal(part)
+            elif isinstance(part, MessageEnd):
+                message, written = "".join(written).strip(), []
+                if message and shows:
+                    link.show(message, final=part.last)
+                elif message:
+                    said.append(message)
+            else:
                 written.append(part)
-                continue
-            message, written = "".join(written).strip(), []
-            if message:
-                link.show(message, final=part.last)
+        if not shows and (spoken := " ".join(said)):
+            assert self._voice is not None
+            await self._voice.say(address, spoken, self._send_timeout_s)
 
 
 def _media(links: dict[str, SatelliteLink], voice: "SatelliteVoice | None", ice: IceServers) -> "SatelliteMedia | None":

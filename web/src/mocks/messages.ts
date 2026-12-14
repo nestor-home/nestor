@@ -106,7 +106,7 @@ const TITLES: [RegExp, (m: RegExpMatchArray) => Message][] = [
   [/^(\S+) answered \(interrupted\)$/, (m) => msg("journal-assistant-interrupted", { assistant: m[1] ?? "" })],
   [/^(\S+) answered$/, (m) => msg("journal-assistant-answered", { assistant: m[1] ?? "" })],
   [/^Answer cut off/, () => msg("journal-answer-cut")],
-  [/^Fallback answer: model too slow$/, () => msg("journal-fallback", { reason: "model_slow" })],
+  [/^(\S+) could not answer: no model answered$/, (m) => msg("journal-answer-failed", { assistant: m[1] ?? "" })],
   [
     /^(\S+) failed: (\S+) takes over$/,
     (m) => msg("journal-model-fell-back", { model: m[1] ?? "", fallback: m[2] ?? "" }),
