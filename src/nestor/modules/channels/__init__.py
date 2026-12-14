@@ -8,11 +8,13 @@ from nestor.modules.channels.ports import (
     MessageEnd,
     Reply,
     SpeechModel,
+    Surfaces,
     TranscriptionModel,
     surfaces,
 )
 from nestor.modules.channels.types import (
     IMAGE_TYPES,
+    LONGEST_SILENCE_S,
     Address,
     Attachment,
     AttachmentKind,
@@ -31,6 +33,7 @@ from nestor.modules.channels.types import (
 __all__ = [
     "CHAT_ID",
     "IMAGE_TYPES",
+    "LONGEST_SILENCE_S",
     "Address",
     "Answer",
     "Assistant",
@@ -52,6 +55,7 @@ __all__ = [
     "Signal",
     "SpeechModel",
     "Surface",
+    "Surfaces",
     "TranscriptionModel",
     "Written",
     "base_type",

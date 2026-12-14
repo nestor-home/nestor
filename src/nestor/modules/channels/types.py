@@ -22,6 +22,9 @@ class Signal(Enum):
     FAILED = "failed"  # the assistant could not answer
 
 
+LONGEST_SILENCE_S = 7 * 24 * 3600.0  # what a channel may set as the silence that ends a conversation, at most
+
+
 class Medium(StrEnum):
     """How a turn travels, typed or said: it decides the answer's form (length, no Markdown when
     spoken), and how long a conversation lasts without a turn. A channel may carry both (a satellite
@@ -152,7 +155,8 @@ class InboundMessage:
     satellite), which vouches for the place only: whoever is there may speak. `heard` is what their voice told,
     when it was said and voices are recognised. `aside`: heard in a room where the conversation stayed open after an
     answer, it may be people talking to each other rather than to the assistant. `text` may be empty when `attachments`
-    carry the message (a photo without a caption, a voice message)."""
+    carry the message (a photo without a caption, a voice message). `device`: which of the channel's devices at the
+    address heard it or had it typed on (a satellite of the room): the turn's surface (`Channel.surface`)."""
 
     address: Address
     sender: Sender | None
@@ -161,6 +165,7 @@ class InboundMessage:
     attachments: tuple[Attachment, ...] = ()
     heard: Heard | None = None
     aside: bool = False
+    device: str | None = None
     id: str = field(default_factory=new_id)
     at: datetime = field(default_factory=utc_now)
 
@@ -173,10 +178,10 @@ class Surface:
     `name` is what a person calls it ("Reachy", "Bot Mathis"); `room`, the room it is in when it is a device
     of the home; `shared`, anyone at home may use it, so it vouches for the place, never for a person. `abilities`,
     `tools` and `state` are short English phrases for the model: what it can do (speak aloud, show text, move its
-    head), the names of its own tools offered this turn, how it stands now (listening). `signals` are those it shows
-    (`Signal`): a quick action is done without a word only where it can show it was done. `style` says how to write
-    for it, `sends` the attachments it can deliver, `conversation_ends_after_s` its own silence that ends a
-    conversation (`None`: the medium's)."""
+    head), the names of the tools the devices there offer this turn, how it stands now (listening). `signals` are
+    those it shows (`Signal`): a quick action is done without a word only where it can show it was done. `style` says
+    how to write for it, `sends` the attachments it can deliver, `conversation_ends_after_s` its own silence that ends
+    a conversation (`None`: the medium's)."""
 
     name: str
     medium: Medium

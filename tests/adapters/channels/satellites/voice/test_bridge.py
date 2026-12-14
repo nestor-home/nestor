@@ -30,6 +30,7 @@ from nestor.testing.channels import ScriptedAssistant
 from .doubles import FakeLink
 
 ROOM = Address("voice", "salon")
+DEVICE = "reachy"
 ANSWER = "Bonjour. Comment vas-tu aujourd'hui ?"
 
 
@@ -53,7 +54,9 @@ async def woken(
         await wake.wake(Wake.MANUAL)
     gate = WakeGate(wake, listen_s=60, idle_s=60, question_s=60)
     played = PlayedText(gate.played)
-    return AssistantBridge(assistant, address=ROOM, played=played, gate=gate, quiet_s=quiet_s, signal=signal), wake
+    return AssistantBridge(
+        assistant, address=ROOM, device=DEVICE, played=played, gate=gate, quiet_s=quiet_s, signal=signal
+    ), wake
 
 
 async def run(bridge: AssistantBridge, frames: Sequence[Frame]) -> list[Frame]:
@@ -72,6 +75,7 @@ async def test_a_user_turn_reaches_the_assistant_and_its_reply_goes_to_the_synth
 
     [message] = assistant.messages
     assert (message.address, message.sender, message.text) == (ROOM, None, "Salut Richie")  # a place, no account
+    assert message.device == DEVICE, "the device that heard it is the turn's surface"
     responses = [f for f in down if isinstance(f, LLMFullResponseStartFrame | LLMFullResponseEndFrame)]
     assert [type(f) for f in responses] == [LLMFullResponseStartFrame, LLMFullResponseEndFrame]
     assert spoken(down) == ANSWER
@@ -325,7 +329,7 @@ async def test_the_signals_of_a_reply_are_shown_and_an_action_done_keeps_the_con
     await wake.wake(Wake.MANUAL)
     gate = WakeGate(wake, listen_s=0.1, idle_s=60, question_s=60)
     played = PlayedText(gate.played)
-    bridge = AssistantBridge(_Doing(), address=ROOM, played=played, gate=gate, signal=signals.append)
+    bridge = AssistantBridge(_Doing(), address=ROOM, device=DEVICE, played=played, gate=gate, signal=signals.append)
     audio = InputAudioRawFrame(audio=b"\0" * 640, sample_rate=16000, num_channels=1)  # the window starts
     frames = [audio, turn("Allume le salon"), SleepFrame(0.5)]
     down, _ = await run_test(Pipeline([gate, bridge, played]), frames_to_send=frames)

@@ -46,7 +46,7 @@ async def test_the_first_sentence_is_not_held_back_while_the_assistant_calls_a_t
     await link.wake.wake(Wake.MANUAL)
     gate = WakeGate(link.wake, listen_s=60, idle_s=60, question_s=60)
     played = PlayedText(gate.played)
-    bridge = AssistantBridge(_Assistant(), address=Address("voice", "salon"), played=played, gate=gate)
+    bridge = AssistantBridge(_Assistant(), address=Address("voice", "salon"), device="reachy", played=played, gate=gate)
     turn = LLMContextFrame(context=LLMContext([{"role": "user", "content": "Quel temps fait-il ?"}]))
     clock.start()
     await run_test(Pipeline([bridge, ResponseWatcher(), tts, played]), frames_to_send=[turn, SleepFrame(1.5)])

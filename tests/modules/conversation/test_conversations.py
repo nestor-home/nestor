@@ -166,6 +166,18 @@ async def test_the_open_conversation_survives_a_restart(make_agent: MakeAgent, j
     assert first == second != third
 
 
+async def test_a_late_answer_of_an_earlier_conversation_never_brings_it_back(
+    make_agent: MakeAgent, clock: Clock
+) -> None:
+    conversations = make_agent(clock=clock).conversations
+    earlier = await conversations.turn(VOICE, Medium.SPOKEN)
+    clock.now += timedelta(minutes=10)
+    later = await conversations.turn(VOICE, Medium.SPOKEN)
+    await earlier.answered("Je disais…", interrupted=True)  # cut, written once the next one began
+
+    assert await conversations.current(VOICE, Medium.SPOKEN) == later.exchange.conversation_id
+
+
 async def test_every_event_of_a_turn_carries_its_conversation_and_its_turn(
     make_agent: MakeAgent, journal: Journal
 ) -> None:

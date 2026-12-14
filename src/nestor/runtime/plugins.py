@@ -26,6 +26,7 @@ from pydantic_core import PydanticCustomError
 
 from nestor.core import Component, ContractError, Model, ModelType
 from nestor.core.i18n import Locale, Localizer
+from nestor.modules.channels import LONGEST_SILENCE_S
 from nestor.modules.connectors import Connector
 from nestor.modules.satellites import DIRECT, IceServers
 from nestor.modules.system.selfmap import Capability, Card
@@ -64,7 +65,9 @@ class ChannelSettings(AdapterSettings):
     """Base of a channel's configuration: what every channel lets a household adjust."""
 
     # silence after which the next turn opens a new conversation; None: the default of the channel's medium
-    conversation_ends_after_s: float | None = Field(default=None, gt=0, json_schema_extra={"advanced": True})
+    conversation_ends_after_s: float | None = Field(
+        default=None, gt=0, le=LONGEST_SILENCE_S, json_schema_extra={"advanced": True}
+    )
 
 
 def _no_models(key: str, wanted: type[Model], path: tuple[str | int, ...]) -> Model:

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from nestor.core import PersonId
-from nestor.modules.channels import Address, Medium
+from nestor.modules.channels import Address
 from nestor.modules.conversation.types import LocalAnswer, Mentioned, Passed
 from nestor.modules.household import Person
 from nestor.modules.identity import Speaker
@@ -64,19 +64,15 @@ class WhoIsHome(ABC):
 
 class LocalCommands(ABC):
     """The home system's own assistant, for the usual actions it does without a language model, faster and in every
-    language it speaks (Home Assistant's: its intents, its exposed devices, their aliases and areas). A request it
-    serves goes there first; what it does not understand, and every question, go on to the model, whose words they
-    need.
+    language it speaks (Home Assistant's: its intents, its exposed devices, their aliases and areas). A request goes
+    there first wherever the turn's surface can show an action done without a word (`Signal.DONE`), whether it was
+    said or typed; what it does not understand, and every question, go on to the model, whose words they need.
 
-    Contract: `serves` is cheap; `handle` never raises, only acts, and never acts on what the household's rules say
+    Contract: `handle` never raises, only acts, and never acts on what the household's rules say
     needs the person's go-ahead, nor on what it cannot check first: those are `Passed.GUARDED`, left to the model and
     its confirmations. A request that would only be answered is `Passed.QUESTION`, decided before anything runs where
     it can tell. The home system down or slow is `Passed.UNREACHABLE`, before anything was asked to be done; once it
     was, it is `Handled.FAILED`, since part of it may have been done."""
-
-    @abstractmethod
-    def serves(self, address: Address, medium: Medium) -> bool:
-        """Whether a request at `address`, said or typed (`medium`), goes to it first."""
 
     @abstractmethod
     async def handle(self, text: str, language: str) -> LocalAnswer | Passed:

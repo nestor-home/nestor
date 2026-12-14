@@ -7,8 +7,9 @@ place, not an account: whoever is there may speak, and who it is comes from thei
 
 - A typed turn is answered in writing on a device allowed `text.display`, otherwise aloud (T3).
 - A device's own tools (`device.tools`) are offered in its room's conversation (`tools`).
-- The agent sees the room's devices as its surface: their names, what they were allowed to do, their tools, whether
-  they listen, and the signals they show (`device.acknowledge`): each turn's signals go to the device it came from.
+- A turn names the device it came from (`InboundMessage.device`): that device is its surface, what it was allowed to
+  do, whether it listens, the signals it shows (`device.acknowledge`), which go to it. The tools are the room's
+  devices'. The answer goes where the conversation is: the room's.
 - An unprompted message in writing goes to every device of the room that shows text; aloud, to the
   most recent voice session of the room.
 """
@@ -173,14 +174,16 @@ class SatellitesChannel(Channel, SatelliteHost):
             changes.close()
             await telling
 
-    def surface(self, address: Address, medium: Medium) -> Surface:
-        """The devices linked in the room `address` names: what they are called, what they were allowed to do, the
-        tools they offer, whether they listen, and the signals they show (all of them, when every device there was
-        allowed `device.acknowledge`)."""
+    def surface(self, address: Address, medium: Medium, device: str | None = None) -> Surface:
+        """The device a turn came from (`device`), or every device linked in the room `address` names: what they are
+        called, what they were allowed to do, whether they listen, and the tools the room's devices offer. The device
+        of a turn shows its signals when it was allowed `device.acknowledge`; a room as a whole shows none."""
         room = address.conversation
-        links = sorted(
-            (link for link in self._links.values() if link.satellite.room == room), key=lambda link: link.satellite.id
-        )
+        if device is None:
+            in_room = (link for link in self._links.values() if link.satellite.room == room)
+            links = sorted(in_room, key=lambda link: link.satellite.id)
+        else:  # gone since, or moved to another room: nothing of it there
+            links = [link] if (link := self._links.get(device)) and link.satellite.room == room else []
         names = [link.satellite.name or link.satellite.model for link in links]
         does = {c for link in links for c in link.allowed if link.voice or c not in VOICE}
         state = [
@@ -196,8 +199,7 @@ class SatellitesChannel(Channel, SatelliteHost):
             abilities=tuple(phrase for capability, phrase in ABILITIES.items() if capability in does),
             tools=self._tools.names(room),
             state=tuple(state) if links else ("no device connected",),
-            # a turn's signals go to the device it came from: the room shows them only if whichever it is does
-            signals=frozenset(Signal) if links and all(ACKNOWLEDGE in link.allowed for link in links) else frozenset(),
+            signals=frozenset(Signal) if device and links and ACKNOWLEDGE in links[0].allowed else frozenset(),
         )
 
     @property
@@ -294,7 +296,11 @@ class SatellitesChannel(Channel, SatelliteHost):
             logger.warning("satellites: %s typed, but can neither show nor say an answer", link.satellite.id)
             return
         medium = Medium.WRITTEN if shows else Medium.SPOKEN
-        reply = self._assistant.respond(InboundMessage(address=address, sender=None, text=text, medium=medium))
+        # answered aloud, it is the room's voice that answers: the device typed on is not where the assistant speaks
+        device = link.satellite.id if shows else None
+        reply = self._assistant.respond(
+            InboundMessage(address=address, sender=None, text=text, medium=medium, device=device)
+        )
         written: list[str] = []
         said: list[str] = []
         async for part in reply:  # each message shown as soon as it ends, as a messaging channel does

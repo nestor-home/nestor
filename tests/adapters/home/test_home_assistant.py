@@ -801,7 +801,7 @@ def test_a_reverse_proxy_prefix_is_kept_in_the_websocket_url() -> None:
         ({"mcp": {"token": "t"}}, r"^[^;]*mcp\.url: Field required$"),  # said at its field, once
         ({"tool_timeout_s": 5, "mcp": {"url": "https://mcp.example/mcp"}}, "set mcp.timeout_s instead"),
         ({"mcp": False, "assist": {}}, "assist acts through Home Assistant itself"),
-        ({"mcp": {"url": "https://mcp.example/mcp"}, "assist": {"written": True}}, "assist acts through"),
+        ({"mcp": {"url": "https://mcp.example/mcp"}, "assist": {"timeout_s": 2}}, "assist acts through"),
     ],
 )
 def test_the_plugin_rejects_an_inconsistent_configuration(tmp_path: Path, change: dict[str, Any], message: str) -> None:

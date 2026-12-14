@@ -154,9 +154,9 @@ class InMemoryChannel(Channel):
     def rooms(self) -> frozenset[str]:
         return frozenset({self.room}) if self.room else frozenset()
 
-    def surface(self, address: Address, medium: Medium) -> Surface:
+    def surface(self, address: Address, medium: Medium, device: str | None = None) -> Surface:
         """A spoken one is a device of its room, anyone there may use."""
-        found = super().surface(address, medium)
+        found = super().surface(address, medium, device)
         return replace(found, room=self.room, shared=True) if self.room else found
 
     async def send(

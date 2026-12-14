@@ -87,8 +87,8 @@ class _Answer:
 class AssistantBridge(FrameProcessor):
     """Turns each user turn into a message for the assistant and streams its reply to the synthesis.
 
-    - Whoever speaks to the awake device is answered: a satellite is a place. `listener`, when voices are
-      recognised, says who it was.
+    - Whoever speaks to the awake device is answered: a satellite is a place. Each turn names the device that heard it
+      (`device`), its surface. `listener`, when voices are recognised, says who it was.
     - One reply at a time: a new turn or the user cutting in drops the current one, and a reply cut
       before its end is interrupted with the text played so far; one cut before a word of it was heard is `held`
       until the next turn, which continues it (`Reply.continued`).
@@ -106,6 +106,7 @@ class AssistantBridge(FrameProcessor):
         assistant: Assistant,
         *,
         address: Address,
+        device: str,
         played: PlayedText,
         gate: WakeGate,
         listener: VoiceListener | None = None,
@@ -116,7 +117,7 @@ class AssistantBridge(FrameProcessor):
         super().__init__()
         self._signal = signal
         self._assistant = assistant
-        self._address, self._listener = address, listener
+        self._address, self._device, self._listener = address, device, listener
         self._shown = shown
         self._played = played
         self._gate = gate
@@ -186,6 +187,7 @@ class AssistantBridge(FrameProcessor):
             text=text,
             medium=Medium.SPOKEN,
             aside=self._gate.answered,
+            device=self._device,
         )
         self._assistant.anticipate(message)  # meanwhile: who spoke, what was said before
         wait_s = self._assistant.voice_wait_s

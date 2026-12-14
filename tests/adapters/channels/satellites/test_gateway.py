@@ -242,38 +242,33 @@ async def test_typed_text_is_answered_in_writing_on_a_screen() -> None:
 
 
 @pytest.mark.parametrize(("ending", "meaning"), [(Signal.DONE, Meaning.DONE), (Signal.FAILED, Meaning.FAILED)])
-async def test_a_turn_s_signals_are_shown_by_the_device_it_came_from_when_it_is_allowed_to(
+async def test_a_turn_s_surface_is_the_device_it_came_from_which_shows_its_signals(
     ending: Signal, meaning: Meaning
 ) -> None:
+    """Not its room: a plain speaker beside it takes nothing from a device allowed `device.acknowledge` (nor, so, a
+    quick action done without a word)."""
     showing = replace(SCREEN, capabilities=(*SCREEN.capabilities, DeclaredCapability(ACKNOWLEDGE)))
-    async with home(voice=False, assistant=ScriptedAssistant(lambda _: ending)) as (channel, pairing, _, url):
-        token = await paired(pairing, showing)
-        async with websockets.connect(link_url(url, showing.device.id)) as link:
-            await link.send(hello(showing, token))
-            await received(link)
-            surface = channel.surface(KITCHEN, Medium.WRITTEN)
-            await link.send(json.dumps(wire.encode(wire.TextInput(text="Allume la lumière"))))
-            shown = [await received(link), await received(link)]
-    assert surface.signals == frozenset(Signal)
-    assert shown == [wire.AcknowledgeIntent(meaning=Meaning.HEARD), wire.AcknowledgeIntent(meaning=meaning)]
-
-
-async def test_a_room_shows_signals_only_when_every_device_there_can_show_them() -> None:
-    """A turn's signals go to the device it came from: a room claims them (and so a quick action done without a word)
-    only when that device shows them, whichever it is."""
-    showing = replace(SCREEN, capabilities=(*SCREEN.capabilities, DeclaredCapability(ACKNOWLEDGE)))
-    async with home() as (channel, pairing, _, url):
+    assistant = ScriptedAssistant(lambda _: ending)
+    async with home(assistant=assistant) as (channel, pairing, _, url):
         tokens = {SPEAKER.device.id: await paired(pairing, SPEAKER), showing.device.id: await paired(pairing, showing)}
-        async with websockets.connect(link_url(url, showing.device.id)) as screen:
-            await screen.send(hello(showing, tokens[showing.device.id]))
-            await received(screen)
-            alone = channel.surface(KITCHEN, Medium.SPOKEN)
-            async with websockets.connect(link_url(url, SPEAKER.device.id)) as speaker:
-                await speaker.send(hello(SPEAKER, tokens[SPEAKER.device.id]))
-                await received(speaker)
-                together = channel.surface(KITCHEN, Medium.SPOKEN)
-    assert alone.signals == frozenset(Signal)
-    assert together.signals == frozenset(), "the speaker cannot show them"
+        async with (
+            websockets.connect(link_url(url, showing.device.id)) as screen,
+            websockets.connect(link_url(url, SPEAKER.device.id)) as speaker,
+        ):
+            for link, manifest in ((screen, showing), (speaker, SPEAKER)):
+                await link.send(hello(manifest, tokens[manifest.device.id]))
+                await received(link)
+            await screen.send(json.dumps(wire.encode(wire.TextInput(text="Allume la lumière"))))
+            shown = [await received(screen), await received(screen)]
+            [message] = assistant.messages
+            on_screen = channel.surface(KITCHEN, Medium.WRITTEN, message.device)
+            on_speaker = channel.surface(KITCHEN, Medium.SPOKEN, SPEAKER.device.id)
+            room = channel.surface(KITCHEN, Medium.SPOKEN)
+    assert message.device == showing.device.id
+    assert (on_screen.name, on_screen.signals) == ("tablet", frozenset(Signal))
+    assert (on_speaker.name, on_speaker.signals) == ("raspberry-pi-4", frozenset()), "it cannot show them"
+    assert (room.name, room.signals) == ("tablet, raspberry-pi-4", frozenset()), "a room as a whole shows none"
+    assert shown == [wire.AcknowledgeIntent(meaning=Meaning.HEARD), wire.AcknowledgeIntent(meaning=meaning)]
 
 
 async def test_typed_text_on_a_device_without_a_screen_is_answered_aloud() -> None:
@@ -291,6 +286,7 @@ async def test_typed_text_on_a_device_without_a_screen_is_answered_aloud() -> No
 
     (message,) = assistant.messages
     assert (message.address, message.text, message.medium) == (KITCHEN, "Quelle température ?", Medium.SPOKEN)
+    assert message.device is None, "the room's voice answers: the room is where the assistant speaks"
     assert wire.BehaviorIntent(behavior=Behavior.SPEAKING) in satellite.intents
     assert sum(isinstance(i, wire.BeatIntent) for i in satellite.intents) == 4, "one beat per word played"
     assert not any(isinstance(i, wire.TextIntent) for i in satellite.intents), "nothing to show it on"

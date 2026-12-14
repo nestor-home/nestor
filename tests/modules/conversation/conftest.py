@@ -9,7 +9,7 @@ import pytest
 
 from nestor.core import PersonId, utc_now
 from nestor.core.i18n import Locale
-from nestor.modules.channels import Address, InboundMessage, Medium, Sender, Surface
+from nestor.modules.channels import Address, InboundMessage, Medium, Sender, Surface, Surfaces
 from nestor.modules.cognition.tools import Results, Tool, Toolbox, ToolProvider
 from nestor.modules.conversation import (
     Agent,
@@ -33,14 +33,12 @@ MATHIS = Person(id=PersonId("mathis"), name="Mathis", accounts=(Account.parse("t
 TELEGRAM = Address("telegram", "42")
 VOICE = Address("voice", "salon")
 
-type Surfaces = Callable[[Address, Medium], Surface]
-
 
 def on(channel: str | None = None, **fields: Any) -> Surfaces:
     """The test channels: `voice`, a device of the room its address names, anyone at home may use; the others bare;
     `channel` with `fields` (`sends`, `signals`, `conversation_ends_after_s`…)."""
 
-    def surface(address: Address, medium: Medium) -> Surface:
+    def surface(address: Address, medium: Medium, device: str | None = None) -> Surface:
         if address.channel == "voice":
             found = Surface(
                 name="Reachy",

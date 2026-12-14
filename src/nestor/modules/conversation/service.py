@@ -27,7 +27,9 @@ from nestor.modules.channels import (
     Sender,
     Signal,
     Surface,
+    Surfaces,
 )
+from nestor.modules.channels import surfaces as surfaces_of
 from nestor.modules.cognition.model import (
     Document,
     Image,
@@ -163,7 +165,7 @@ class Agent(Assistant):
         journal: Journal,
         household: Household,
         toolbox: Toolbox,
-        surfaces: Callable[[Address, Medium], Surface] = Surface.bare,
+        surfaces: Surfaces | None = None,
         presence: WhoIsHome | None = None,
         context: Iterable[ContextProvider] = (),
         speakers: Speakers | None = None,
@@ -173,15 +175,16 @@ class Agent(Assistant):
         commands: LocalCommands | None = None,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
-        """`surfaces` tells where the assistant speaks at an address, through a medium (`Channel.surface`); `presence`
+        """`surfaces` tells where the assistant speaks at an address, through a medium, on the device a turn came from
+        (`Channel.surface`; bare without it); `presence`
         who of the household is home. `speakers` tells who speaks on shared devices (with recognised voices when it has
         them); its tools and guidance belong in `toolbox` and `context`. `mentions` finds what a message names with
         `@`. `attachments` keeps the files sent with messages and records answers to voice messages. `commands`, the
         home system's own assistant, handles first the requests it serves."""
         self.models, self.persona, self.journal, self.clock = models, persona, journal, clock
-        self.surfaces, self.presence = surfaces, presence
+        self.surfaces, self.presence = surfaces or surfaces_of(), presence
         self.conversations = Conversations(
-            journal, ends_after_s=lambda address, medium: surfaces(address, medium).ends_after_s, clock=clock
+            journal, ends_after_s=lambda address, medium: self.surfaces(address, medium).ends_after_s, clock=clock
         )
         self.household, self.toolbox = household, toolbox
         self.speakers = speakers or Speakers(journal, household)
@@ -371,7 +374,8 @@ class AgentReply(Reply):
         a message goes on with, the person not having been done when it was answered (`continued`), and `before`, the
         words they said in it so far."""
         self._agent, self._address, self._person, self._medium = agent, address, person, medium
-        self._surface = agent.surfaces(address, medium)
+        # a message's surface is the device it came from, if its channel has several there
+        self._surface = agent.surfaces(address, medium, opening.device if isinstance(opening, InboundMessage) else None)
         # what Nestor tells by itself on a device anyone at home may use is told to whoever is there
         self._speaker = Speaker.account(person.id) if person and not self._surface.shared else Speaker.unknown()
         self._opening = opening
@@ -559,8 +563,6 @@ class AgentReply(Reply):
         agent = self._agent
         commands = agent.commands
         if commands is None or self._may_keep_silent or not self._words or Signal.DONE not in self._surface.signals:
-            return False
-        if not commands.serves(self._address, self._medium):
             return False
         local = await commands.handle(self._words, agent.persona.primary_language)
         if isinstance(local, Passed):
