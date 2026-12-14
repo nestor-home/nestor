@@ -296,8 +296,10 @@ class SatellitesChannel(Channel, SatelliteHost):
             logger.warning("satellites: %s typed, but can neither show nor say an answer", link.satellite.id)
             return
         medium = Medium.WRITTEN if shows else Medium.SPOKEN
+        # answered aloud, it is the room's voice that answers: the device typed on is not where the assistant speaks
+        device = link.satellite.id if shows else None
         reply = self._assistant.respond(
-            InboundMessage(address=address, sender=None, text=text, medium=medium, device=link.satellite.id)
+            InboundMessage(address=address, sender=None, text=text, medium=medium, device=device)
         )
         written: list[str] = []
         said: list[str] = []

@@ -286,6 +286,7 @@ async def test_typed_text_on_a_device_without_a_screen_is_answered_aloud() -> No
 
     (message,) = assistant.messages
     assert (message.address, message.text, message.medium) == (KITCHEN, "Quelle température ?", Medium.SPOKEN)
+    assert message.device is None, "the room's voice answers: the room is where the assistant speaks"
     assert wire.BehaviorIntent(behavior=Behavior.SPEAKING) in satellite.intents
     assert sum(isinstance(i, wire.BeatIntent) for i in satellite.intents) == 4, "one beat per word played"
     assert not any(isinstance(i, wire.TextIntent) for i in satellite.intents), "nothing to show it on"

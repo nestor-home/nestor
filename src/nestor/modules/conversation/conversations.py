@@ -353,8 +353,12 @@ class Conversations:
             current.last = self._clock()
 
     def wrote(self, event: Event) -> None:
-        """A turn wrote `event`: its conversation went on now."""
-        if isinstance(event, UserTurn | NotificationTurn | AssistantTurn):
+        """A turn wrote `event`: its conversation went on now, if it is still the session's (only `turn` opens one: a
+        late answer of an earlier turn never brings its conversation back)."""
+        if not isinstance(event, UserTurn | NotificationTurn | AssistantTurn) or event.exchange is None:
+            return
+        current = self._open.get(event.address)
+        if current is not None and current.id == event.exchange.conversation_id:
             self._take(event, self._clock())
 
     def over_after_s(self, address: Address) -> float:
