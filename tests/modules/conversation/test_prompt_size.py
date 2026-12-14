@@ -142,3 +142,15 @@ async def test_a_notification_drafted_meanwhile_leaves_the_tools_found_in_the_co
     await agent.respond(message("Merci")).collect()
 
     assert offered(model.requests[-1]) == [FIND_TOOLS, "ha_manage_backup"], "still the conversation's"
+
+
+async def test_tools_found_while_drafting_a_notification_are_offered_in_its_conversation(make_agent: MakeAgent) -> None:
+    model = ScriptedModel("Bonjour.", ToolCall("c1", FIND_TOOLS, {"query": "backup"}), "Sauvegarde faite.", "Oui.")
+    agent = make_agent(model=model, providers=[HomeComplete()])
+
+    await agent.respond(message("Salut")).collect()
+    await agent.compose(TELEGRAM, MATHIS, Notification("Back up the home.", About(Source.ALERT, "a1")), Medium.WRITTEN)
+    await agent.respond(message("Merci")).collect()
+
+    found = [FIND_TOOLS, "ha_manage_backup"]
+    assert [offered(r) for r in model.requests[1:]] == [[FIND_TOOLS], found, found], "the draft's next round, then on"

@@ -310,14 +310,24 @@ class Agent(Assistant):
         )
 
     async def instructions(
-        self, situation: Situation, address: Address, said: str | None, *, mentions: tuple[Mentioned, ...] = ()
+        self,
+        address: Address,
+        surface: Surface,
+        speaker: Speaker,
+        said: str | None,
+        *,
+        unprompted: bool = False,
+        told: Person | None = None,
+        mentions: tuple[Mentioned, ...] = (),
     ) -> Instructions:
-        """The instructions of a turn at `address`, in `situation`; `said`: what it looks things up with; `mentions`:
-        what the person's message names."""
-        turn = TurnContext(
-            person=situation.person, speaker=situation.speaker, address=address, said=said, mentions=mentions
+        """The instructions of a turn at `address`, in its situation (`situation`); `said`: what it looks things up
+        with; `mentions`: what the person's message names. The situation is read while the modules look things up."""
+        person = self.household.person(speaker.person) if speaker.person else None
+        turn = TurnContext(person=person, speaker=speaker, address=address, said=said, mentions=mentions)
+        situation, sections = await asyncio.gather(
+            self.situation(address, surface, speaker, unprompted=unprompted, told=told),
+            asyncio.gather(*(p.context(turn) for p in self._context)),
         )
-        sections = await asyncio.gather(*(p.context(turn) for p in self._context))
         return self.persona.instructions(
             situation=situation,
             now=self.clock(),
@@ -376,6 +386,7 @@ class AgentReply(Reply):
         self._interrupted = False
         self._over = False
         self._turn: Turn | None = turn  # the turn this reply writes in, once a message opened it
+        self._drafted_in: str | None = None  # the conversation a notification's draft belongs to, if any
         self._opened = turn is not None  # its opening words are in the journal
         self._writing: asyncio.Future[UserTurn] | None = None  # its opening words on their way to the journal
         self._acted = False  # it called tools: what they did stands
@@ -456,12 +467,11 @@ class AgentReply(Reply):
         opening = self._opening
         try:
             if isinstance(opening, InboundMessage):
-                if self._heard:
-                    self._signal(Signal.HEARD)
+                self._signal(Signal.HEARD)
                 async with agent.conversations.free(self._address):  # after the turn in progress, if any
                     await self._reply_to(opening)
             else:  # a notification's draft belongs to the conversation open there, if any
-                conversation = await agent.conversations.current(self._address, self._medium)
+                conversation = self._drafted_in = await agent.conversations.current(self._address, self._medium)
                 self._voiced = await self._by_voice(conversation)
                 self._attribute(conversation)
                 await self._answer(conversation)
@@ -494,6 +504,7 @@ class AgentReply(Reply):
             address=self._address,
             speaker=self._speaker,
             exchange=self._turn.exchange if self._turn else None,
+            drafted_in=self._drafted_in,
             thread=opening.thread if isinstance(opening, Notification) else None,
             asked=not isinstance(opening, Notification),  # a person's message, not what Nestor brought by itself
             sees=self._agent.models.of(self._medium).vision,
@@ -568,19 +579,18 @@ class AgentReply(Reply):
         unprompted = isinstance(opening, Notification)
 
         async def instructed() -> Instructions:
-            said, situation = await asyncio.gather(
-                agent.said(self._address, conversation),
-                agent.situation(
-                    self._address,
-                    self._surface,
-                    self._speaker,
-                    unprompted=unprompted,
-                    told=self._person if unprompted else None,
-                ),
-            )
+            said = await agent.said(self._address, conversation)
             if isinstance(opening, Notification):  # not in the journal yet
                 said = " ".join(p for p in (said, opening.text) if p)
-            return await agent.instructions(situation, self._address, said, mentions=self._mentions)
+            return await agent.instructions(
+                self._address,
+                self._surface,
+                self._speaker,
+                said,
+                unprompted=unprompted,
+                told=self._person if unprompted else None,
+                mentions=self._mentions,
+            )
 
         history, instructions = await asyncio.gather(
             agent.conversations.history(
@@ -723,13 +733,14 @@ class AgentReply(Reply):
         the failure (not for what was heard aside: it may not have been said to the assistant), and the journal keeps
         why."""
         await self._end_message()
-        if self._heard:
-            self._signal(Signal.FAILED)
+        self._signal(Signal.FAILED)
         if self._turn is not None:
             await self._turn.failed(str(error))
 
     def _signal(self, signal: Signal) -> None:
-        self._chunks.put_nowait(signal)
+        """Show `signal` on the surface: only for a message said to the assistant (`_heard`)."""
+        if self._heard:
+            self._chunks.put_nowait(signal)
 
     def _say(self, text: str) -> None:
         self._message.append(text)

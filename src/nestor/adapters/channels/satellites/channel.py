@@ -68,7 +68,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PROVIDER = "satellites"
-HEARD = frozenset({AUDIO_CAPTURE, AUDIO_PLAYBACK})  # what a device does only when the core talks with it
+VOICE = frozenset({AUDIO_CAPTURE, AUDIO_PLAYBACK})  # what a device does only when the core talks with it
 ABILITIES = {  # what a device allowed a capability lets the assistant do there, as the model is told
     AUDIO_PLAYBACK: "speak aloud",
     AUDIO_CAPTURE: "hear the room",
@@ -182,7 +182,7 @@ class SatellitesChannel(Channel, SatelliteHost):
             (link for link in self._links.values() if link.satellite.room == room), key=lambda link: link.satellite.id
         )
         names = [link.satellite.name or link.satellite.model for link in links]
-        does = {c for link in links for c in link.allowed if link.voice or c not in HEARD}
+        does = {c for link in links for c in link.allowed if link.voice or c not in VOICE}
         state = [
             f"{name + ': ' if len(links) > 1 else ''}{'listening' if link.wake.awake else 'not listening'}"
             for name, link in zip(names, links, strict=True)

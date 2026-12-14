@@ -205,13 +205,12 @@ class Channel(Component, ABC):
         question it ends with; a written channel ignores it."""
 
     def surface(self, address: Address, medium: Medium) -> Surface:
-        """Where the assistant speaks at `address` through `medium`, for the agent: by default the channel itself, what
-        it writes and sends. A channel of devices tells which device, where, and how it stands now."""
-        how = "speak aloud" if medium is Medium.SPOKEN else "write messages"
+        """Where the assistant speaks at `address` through `medium`, for the agent: by default the channel itself, and
+        what it sends besides words. A channel of devices tells which device, where, and how it stands now."""
         return Surface(
             name=self.channel_id,
             medium=medium,
-            abilities=(how, *(SENDS[kind] for kind in AttachmentKind if kind in self.sends)),
+            abilities=tuple(SENDS[kind] for kind in AttachmentKind if kind in self.sends),
             signals=self.signals,
             style=self.style,
             sends=self.sends,

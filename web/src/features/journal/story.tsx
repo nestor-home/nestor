@@ -322,9 +322,7 @@ function Between({ turn, open, unfolded }: { turn: Turn; open: (position: number
               className="size-3.5 transition-transform group-data-panel-open/between:rotate-90"
               aria-hidden="true"
             />
-            {failed || unanswered ? (
-              <span aria-hidden="true" className={cn("size-1.5 rounded-full", failed ? "bg-brick" : "bg-amber")} />
-            ) : null}
+            {failed ? <span aria-hidden="true" className="size-1.5 rounded-full bg-brick" /> : null}
             {parts.join(" · ") || t("jr-details")}
           </CollapsibleTrigger>
           <CollapsibleContent>

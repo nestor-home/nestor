@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import operator
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from nestor.modules.cognition.tools.types import Made, Risk, Tool, ToolContext, 
 from nestor.modules.journal import BlobStore, FileRef, Journal
 
 logger = logging.getLogger(__name__)
+_by_name = operator.attrgetter("name")
 
 FIND_TOOLS = "find_tools"
 FOUND_AT_MOST = 8  # tools `find_tools` offers at once, the best matches first
@@ -238,10 +240,10 @@ class Toolbox(Component):
         sees the pictures it takes."""
         found: dict[str, Tool] = {}
         always = [p for p in self._providers if not p.on_demand]
-        aside = sorted((t for p in self._providers if p.on_demand for t in p.tools()), key=_name)
+        aside = sorted((t for p in self._providers if p.on_demand for t in p.tools()), key=_by_name)
         finder = (self._finder,) if len(always) < len(self._providers) else ()
         everywhere = (*self._fixed, *(t for p in always for t in p.tools()), *finder)
-        here = sorted((t for p in self._providers for t in p.tools_for(context)), key=_name) if context else ()
+        here = sorted((t for p in self._providers for t in p.tools_for(context)), key=_by_name) if context else ()
         for tool in (*everywhere, *here, *aside):
             if tool.name in found:
                 raise ContractError(f"two tools are named {tool.name!r}")
@@ -254,8 +256,8 @@ class Toolbox(Component):
 
     def _found_in(self, context: ToolContext) -> frozenset[str]:
         """The on-demand tools found in `context`'s conversation; those of the session's earlier one are dropped. A
-        context of no conversation (a notification's draft) has none, and leaves the session's alone."""
-        session, conversation = context.address.session, _conversation(context)
+        context of no conversation has none, and leaves the session's alone."""
+        session, conversation = context.address.session, context.conversation
         kept = self._found.get(session)
         if kept is None or conversation is None:
             return frozenset()
@@ -265,7 +267,7 @@ class Toolbox(Component):
         return kept[1]
 
     def _keep(self, context: ToolContext, names: Iterable[str]) -> None:
-        if (conversation := _conversation(context)) is not None:
+        if (conversation := context.conversation) is not None:
             self._found[context.address.session] = (conversation, self._found_in(context) | set(names))
 
     async def _find(self, arguments: Mapping[str, object], context: ToolContext) -> ToolOutput:
@@ -289,14 +291,6 @@ class Toolbox(Component):
                 for _, group, tool in best
             ]
         }
-
-
-def _name(tool: Tool) -> str:
-    return tool.name
-
-
-def _conversation(context: ToolContext) -> str | None:
-    return context.exchange.conversation_id if context.exchange is not None else None
 
 
 def _spec(tool: Tool) -> ToolSpec:

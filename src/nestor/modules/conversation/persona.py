@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from nestor.core import duration
 from nestor.core.i18n import Locale, language_of
 from nestor.modules.channels import Medium, Surface
 from nestor.modules.conversation.types import SILENT, Elsewhere, Situation
@@ -159,10 +160,8 @@ def _place(surface: Surface) -> str:
 
 
 def _ago(elapsed: timedelta) -> str:
-    minutes = int(elapsed.total_seconds() // 60)
-    if minutes < 1:
-        return "just now"
-    return f"{minutes} min ago" if minutes < 60 else f"{minutes // 60} h ago"
+    seconds = elapsed.total_seconds()
+    return "just now" if seconds < 60 else f"{duration(seconds)} ago"
 
 
 def _joined(*parts: str) -> str:

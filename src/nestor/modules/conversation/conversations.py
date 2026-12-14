@@ -346,7 +346,7 @@ class Conversations:
         still = []
         for address, seen in found.items():
             medium = seen.medium or Medium.WRITTEN
-            if now - seen.last <= timedelta(seconds=self._ends_after_s(address, medium)):
+            if self._open_at(address, medium, seen.last, now):
                 still.append(Ongoing(address, medium, tuple(seen.people), seen.last))
         return still[:limit]
 
@@ -380,8 +380,11 @@ class Conversations:
 
     def _live(self, address: Address, medium: Medium, now: datetime) -> _Open | None:
         current = self._open.get(address.session)
-        ends_after = timedelta(seconds=self._ends_after_s(address, medium))
-        return current if current is not None and now - current.last <= ends_after else None
+        return current if current is not None and self._open_at(address, medium, current.last, now) else None
+
+    def _open_at(self, address: Address, medium: Medium, last: datetime, now: datetime) -> bool:
+        """Whether a conversation whose last turn was at `last` is still open `now`, for a turn through `medium`."""
+        return now - last <= timedelta(seconds=self._ends_after_s(address, medium))
 
     async def _load(self, session: SessionId) -> None:
         if session in self._loaded:
