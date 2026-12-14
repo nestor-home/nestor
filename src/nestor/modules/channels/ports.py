@@ -6,11 +6,13 @@ speech-to-speech model each implement `Channel`, so every channel reaches the sa
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass
+from typing import Protocol
 
 from nestor.core import Component, ContractError, Model, ModelType, PersonId
 from nestor.modules.channels.types import (
+    LONGEST_SILENCE_S,
     SENDS,
     Address,
     Attachment,
@@ -178,8 +180,8 @@ class Channel(Component, ABC):
     titled: bool = False  # its conversations are listed by their title (a chat's history): they get one
 
     def __init__(self, channel_id: str, *, conversation_ends_after_s: float | None = None) -> None:
-        if conversation_ends_after_s is not None and conversation_ends_after_s <= 0:
-            raise ContractError("a conversation must last more than 0 s without a turn")
+        if conversation_ends_after_s is not None and not 0 < conversation_ends_after_s <= LONGEST_SILENCE_S:
+            raise ContractError(f"a conversation lasts from 0 to {LONGEST_SILENCE_S:g} s without a turn")
         self.channel_id = channel_id
         self._conversation_ends_after_s = conversation_ends_after_s
 
@@ -239,7 +241,10 @@ class Channel(Component, ABC):
             raise ContractError(f"{to} is not on channel {self.channel_id!r} {medium}")
 
 
-type Surfaces = Callable[[Address, Medium, str | None], Surface]  # address, medium, device → `Channel.surface`
+class Surfaces(Protocol):
+    """Where the assistant speaks at an address, through a medium, on a device of it (`Channel.surface`)."""
+
+    def __call__(self, address: Address, medium: Medium, device: str | None = None) -> Surface: ...
 
 
 def surfaces(channels: Iterable[Channel] = ()) -> Surfaces:
@@ -247,7 +252,7 @@ def surfaces(channels: Iterable[Channel] = ()) -> Surfaces:
     (`Channel.surface`), bare for a channel no longer configured (an old conversation of the journal)."""
     by_id = {channel.channel_id: channel for channel in channels}
 
-    def surface(address: Address, medium: Medium, device: str | None) -> Surface:
+    def surface(address: Address, medium: Medium, device: str | None = None) -> Surface:
         found = by_id.get(address.channel)
         return found.surface(address, medium, device) if found else Surface.bare(address, medium)
 

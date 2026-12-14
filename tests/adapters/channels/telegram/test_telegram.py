@@ -501,8 +501,9 @@ async def test_a_written_conversation_lasts_hours_unless_configured(
     channel = plugin.create({"token": TOKEN, **configured}, "bot", services)
     assert channel.conversation_ends_after_s == seconds
     await channel.close()
-    with pytest.raises(ContractError):
-        plugin.create({"token": TOKEN, "conversation_ends_after_s": 0}, "bot", services)
+    for never_or_too_long in (0, 8 * 86400):  # a week at most, what a restart reads back of the journal
+        with pytest.raises(ContractError):
+            plugin.create({"token": TOKEN, "conversation_ends_after_s": never_or_too_long}, "bot", services)
 
 
 class _LookingUp(Reply):

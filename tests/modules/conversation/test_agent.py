@@ -889,7 +889,7 @@ async def test_a_quick_action_done_by_the_home_takes_no_word_the_surface_shows_i
 async def test_a_message_s_surface_is_the_device_it_came_from(make_agent: MakeAgent) -> None:
     """Two devices in one room: only the one that shows it done takes a quick action at once."""
 
-    def nods_on_reachy(address: Address, medium: Medium, device: str | None) -> Surface:
+    def nods_on_reachy(address: Address, medium: Medium, device: str | None = None) -> Surface:
         return replace(on()(address, medium, device), signals=frozenset(Signal) if device == "reachy" else frozenset())
 
     home = Home()

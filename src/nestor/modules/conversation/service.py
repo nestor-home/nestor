@@ -184,7 +184,7 @@ class Agent(Assistant):
         self.models, self.persona, self.journal, self.clock = models, persona, journal, clock
         self.surfaces, self.presence = surfaces or surfaces_of(), presence
         self.conversations = Conversations(
-            journal, ends_after_s=lambda address, medium: self.surfaces(address, medium, None).ends_after_s, clock=clock
+            journal, ends_after_s=lambda address, medium: self.surfaces(address, medium).ends_after_s, clock=clock
         )
         self.household, self.toolbox = household, toolbox
         self.speakers = speakers or Speakers(journal, household)
@@ -294,7 +294,7 @@ class Agent(Assistant):
         home = self.presence.told(known) if self.presence else None
         elsewhere = tuple(
             Elsewhere(
-                surface=self.surfaces(o.address, o.medium, None),
+                surface=self.surfaces(o.address, o.medium),
                 people=tuple(
                     dict.fromkeys(self.household.name_of(p, "someone") if known and p else "someone" for p in o.people)
                 ),

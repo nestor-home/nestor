@@ -22,6 +22,9 @@ class Signal(Enum):
     FAILED = "failed"  # the assistant could not answer
 
 
+LONGEST_SILENCE_S = 7 * 24 * 3600.0  # what a channel may set as the silence that ends a conversation, at most
+
+
 class Medium(StrEnum):
     """How a turn travels, typed or said: it decides the answer's form (length, no Markdown when
     spoken), and how long a conversation lasts without a turn. A channel may carry both (a satellite

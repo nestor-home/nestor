@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from nestor.core import Event, PersonId, SessionId, new_id, utc_now
-from nestor.modules.channels import Address, AttachmentKind, Exchange, Medium
+from nestor.modules.channels import LONGEST_SILENCE_S, Address, AttachmentKind, Exchange, Medium
 from nestor.modules.cognition.model import Message, reads_whole
 from nestor.modules.cognition.tools import ToolCompleted
 from nestor.modules.conversation.events import (
@@ -267,7 +267,8 @@ class Conversations:
         current = self._live(address, medium, now)
         if current is None:
             current = self._open[address] = _Open(new_id(), now)
-        current.last = now
+        else:
+            current.last = now
         return Turn(self, address, Exchange(conversation_id=current.id, turn_id=new_id()))
 
     async def history(
@@ -352,12 +353,9 @@ class Conversations:
             current.last = self._clock()
 
     def wrote(self, event: Event) -> None:
-        """A turn of a conversation kept here wrote `event`: who spoke or was told in it, and how people speak there."""
-        if not isinstance(event, UserTurn | NotificationTurn):
-            return
-        current = self._open.get(event.address)
-        if current is not None and current.id == event.exchange.conversation_id:
-            _took(current, event)
+        """A turn wrote `event`: its conversation went on now."""
+        if isinstance(event, UserTurn | NotificationTurn | AssistantTurn):
+            self._take(event, self._clock())
 
     def over_after_s(self, address: Address) -> float:
         """The silence after which a conversation at this address is over whatever comes next: the longest
@@ -385,31 +383,33 @@ class Conversations:
             del self._open[address]
 
     async def _load(self) -> None:
-        """Rebuild each session's latest conversation from the journal, once: when its last turn was, who spoke or was
-        told in it and how; those over are forgotten."""
+        """Rebuild each session's latest conversation from the journal, once: only the turns no silence could have
+        ended yet (`LONGEST_SILENCE_S`), when its last turn was, who spoke or was told in it and how."""
         if self._loaded:
             return
         async with self._loading:
             if self._loaded:
                 return
-            for event in await self.journal.history(UserTurn, NotificationTurn, AssistantTurn):
-                if event.exchange is None:
-                    continue
-                current = self._open.get(event.address)
-                if current is None or current.id != event.exchange.conversation_id:
-                    current = self._open[event.address] = _Open(event.exchange.conversation_id, event.at)
-                current.last = event.at
-                if isinstance(event, UserTurn | NotificationTurn):
-                    _took(current, event)
-            self._forget_over(self._clock())
+            now = self._clock()
+            since = now - timedelta(seconds=LONGEST_SILENCE_S)
+            for event in await self.journal.history(UserTurn, NotificationTurn, AssistantTurn, since=since):
+                self._take(event, event.at)
+            self._forget_over(now)
             self._loaded = True
 
-
-def _took(conversation: _Open, opening: UserTurn | NotificationTurn) -> None:
-    """A person spoke in `conversation`, or Nestor told someone something there."""
-    conversation.people[opening.person] = None
-    if isinstance(opening, UserTurn):
-        conversation.medium = opening.medium
+    def _take(self, event: UserTurn | NotificationTurn | AssistantTurn, at: datetime) -> None:
+        """The conversation of `event` went on `at`: the session's latest one from now on; who spoke or was told in
+        it, and how people speak there."""
+        if event.exchange is None:  # an answer outside any turn
+            return
+        current = self._open.get(event.address)
+        if current is None or current.id != event.exchange.conversation_id:
+            current = self._open[event.address] = _Open(event.exchange.conversation_id, at)
+        current.last = at
+        if isinstance(event, UserTurn | NotificationTurn):
+            current.people[event.person] = None
+        if isinstance(event, UserTurn):
+            current.medium = event.medium
 
 
 def _files(event: Event) -> Sequence[Attached]:

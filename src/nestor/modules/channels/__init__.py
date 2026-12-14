@@ -14,6 +14,7 @@ from nestor.modules.channels.ports import (
 )
 from nestor.modules.channels.types import (
     IMAGE_TYPES,
+    LONGEST_SILENCE_S,
     Address,
     Attachment,
     AttachmentKind,
@@ -32,6 +33,7 @@ from nestor.modules.channels.types import (
 __all__ = [
     "CHAT_ID",
     "IMAGE_TYPES",
+    "LONGEST_SILENCE_S",
     "Address",
     "Answer",
     "Assistant",
