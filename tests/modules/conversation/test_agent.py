@@ -3,6 +3,7 @@
 import asyncio
 import json
 from collections.abc import AsyncGenerator, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -625,12 +626,12 @@ async def test_the_turn_tells_the_other_conversations_still_open_and_not_those_o
 ) -> None:
     """Whom they are with is told as a person's place is: to someone known for sure; anyone at a shared device learns
     only that someone is there."""
-    now = [utc_now()]  # the journal dates its events itself
+    now = [utc_now()]
     model = ScriptedModel(*["Oui."] * 4)
     agent = make_agent(model=model, clock=lambda: now[0])
     mathis = Heard(space="s", voiceprint=(1.0,), duration_s=2.0, person=MATHIS.id, score=0.9, margin=0.9)
     await agent.respond(message("Ajoute du pain à la liste")).collect()
-    now[0] += timedelta(minutes=3, seconds=30)
+    now[0] += timedelta(minutes=3)
     await agent.respond(message("Salut", VOICE)).collect()
     await agent.respond(message("C'est moi", VOICE, heard=mathis)).collect()
     now[0] += timedelta(hours=5)  # the written one is over, the spoken one too
@@ -642,6 +643,15 @@ async def test_the_turn_tells_the_other_conversations_still_open_and_not_those_o
     assert "- telegram: with someone, 3 min ago" in unknown, "its surface, how long ago, and nobody named"
     assert "- telegram: with Mathis, 3 min ago" in recognised, "named to a recognised voice"
     assert "other conversations" not in later
+
+
+async def test_the_conversations_open_elsewhere_survive_a_restart(make_agent: MakeAgent) -> None:
+    await make_agent("C'est noté.").respond(message("Ajoute du pain à la liste")).collect()
+    model = ScriptedModel("Oui.")
+    mathis = Heard(space="s", voiceprint=(1.0,), duration_s=2.0, person=MATHIS.id, score=0.9, margin=0.9)
+    await make_agent(model=model).respond(message("C'est moi", VOICE, heard=mathis)).collect()
+
+    assert "- telegram: with Mathis, just now" in model.requests[0].messages[0].content, "rebuilt from the journal"
 
 
 async def test_a_spoken_exchange_is_no_longer_open_elsewhere_once_its_voice_s_silence_passed(
@@ -837,13 +847,13 @@ async def test_an_answer_that_acted_does_not_take_more_words(make_agent: MakeAge
 
 class Home(LocalCommands):
     """Understands the light of the living room and the oven (which it cannot light); leaves questions to the model;
-    serves what is said aloud."""
+    serves every channel."""
 
     def __init__(self) -> None:
         self.asked: list[tuple[str, str]] = []
 
-    def serves(self, address: Address, medium: Medium) -> bool:
-        return medium is Medium.SPOKEN
+    def serves(self, address: Address) -> bool:
+        return True
 
     async def handle(self, text: str, language: str) -> LocalAnswer | Passed:
         self.asked.append((text, language))
@@ -876,12 +886,34 @@ async def test_a_quick_action_done_by_the_home_takes_no_word_the_surface_shows_i
     assert "without a word: HassTurnOn light.salon" in note.content
 
 
+async def test_a_message_s_surface_is_the_device_it_came_from(make_agent: MakeAgent) -> None:
+    """Two devices in one room: only the one that shows it done takes a quick action at once."""
+
+    def nods_on_reachy(address: Address, medium: Medium, device: str | None) -> Surface:
+        return replace(on()(address, medium, device), signals=frozenset(Signal) if device == "reachy" else frozenset())
+
+    home = Home()
+    agent = make_agent("C'est allumé.", commands=home, surfaces=nods_on_reachy)
+    said = message("Allume la lumière du salon", VOICE)
+    assert await read(agent.respond(replace(said, device="enceinte"))) == ("C'est allumé.", [Signal.HEARD])
+    assert home.asked == [], "the speaker cannot show it done"
+    assert await read(agent.respond(replace(said, device="reachy"))) == ("", [Signal.HEARD, Signal.DONE])
+
+
 async def test_where_the_surface_cannot_show_it_done_the_home_is_never_asked(make_agent: MakeAgent) -> None:
     """Done without a word where nothing shows it, it would look like no answer: the model acts and says so."""
     home = Home()
     agent = make_agent("C'est allumé.", commands=home)
     assert await agent.respond(message("Allume la lumière du salon", VOICE)).collect() == ("C'est allumé.",)
     assert home.asked == []
+
+
+async def test_a_typed_request_goes_to_the_home_first_where_the_surface_shows_it_done(make_agent: MakeAgent) -> None:
+    """What decides is the surface, not the medium: typed on a device that shows it done, it is done at once too."""
+    home = Home()
+    typed = message("Allume la lumière du salon", VOICE, medium=Medium.WRITTEN)
+    assert await read(make_agent(commands=home, surfaces=NODS).respond(typed)) == ("", [Signal.HEARD, Signal.DONE])
+    assert home.asked == [("Allume la lumière du salon", "fr")]
 
 
 async def test_what_the_home_failed_to_do_goes_to_the_model_which_knows_the_attempt_and_never_does_it_again(

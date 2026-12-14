@@ -123,7 +123,7 @@ def _where(surface: Surface) -> str:
     if surface.abilities:
         lines.append(f"It can {', '.join(surface.abilities)}.")
     if surface.tools:
-        lines.append(f"Its own tools: {', '.join(surface.tools)}.")
+        lines.append(f"Tools of the devices there: {', '.join(surface.tools)}.")
     if surface.state:
         lines.append(f"It is {', '.join(surface.state)}.")
     return " ".join(lines)

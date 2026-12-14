@@ -147,6 +147,7 @@ class SatelliteVoice(AudioOffers):
             speech=self.speech,
             assistant=self._assistant,
             address=Address(self._channel_id, device.room),
+            device=device.id,
             settings=self._settings,
             wake=link.wake,
             body=body,

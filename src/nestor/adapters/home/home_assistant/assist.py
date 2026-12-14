@@ -34,7 +34,7 @@ from nestor.adapters.home.home_assistant.client import (
     SessionLost,
     websocket_url,
 )
-from nestor.modules.channels import Address, Medium
+from nestor.modules.channels import Address
 from nestor.modules.conversation import Handled, LocalAnswer, LocalCommands, Passed
 
 logger = logging.getLogger(__name__)
@@ -52,10 +52,10 @@ type Guarded = Callable[[str], bool]  # entity id → acting on it needs the per
 
 
 class AssistSettings(BaseModel):
-    """Which requests go to Home Assistant's own agent first."""
+    """Which requests go to Home Assistant's own agent first: those of its channels, where the turn's surface shows an
+    action done without a word (the agent decides that, whether the request was said or typed)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    written: bool = False  # typed requests too, not only spoken ones
     channels: tuple[str, ...] = ()  # the channels whose requests go there; empty: every channel
     timeout_s: PositiveFloat = Field(default=3.0, json_schema_extra={"advanced": True})
 
@@ -69,9 +69,9 @@ class HomeAssistantCommands(LocalCommands):
         self._session: HomeAssistantSession | None = None
         self._lock = asyncio.Lock()
 
-    def serves(self, address: Address, medium: Medium) -> bool:
+    def serves(self, address: Address) -> bool:
         channels = self._settings.channels
-        return (medium is Medium.SPOKEN or self._settings.written) and (not channels or address.channel in channels)
+        return not channels or address.channel in channels
 
     async def handle(self, text: str, language: str) -> LocalAnswer | Passed:
         done: str | None = None  # what it was asked to act on: past that, what it did is unknown, not nothing

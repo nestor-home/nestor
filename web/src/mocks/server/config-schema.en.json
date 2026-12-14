@@ -12667,31 +12667,8 @@
           "$defs": {
             "AssistSettings": {
               "additionalProperties": false,
-              "description": "Which requests go to Home Assistant's own agent first.",
+              "description": "Which requests go to Home Assistant's own agent first: those of its channels, where the turn's surface shows an\naction done without a word (the agent decides that, whether the request was said or typed).",
               "properties": {
-                "written": {
-                  "default": false,
-                  "title": "Written",
-                  "type": "boolean",
-                  "x-nestor": {
-                    "field": "written",
-                    "title_id": "config-home-home-assistant-assistsettings-written",
-                    "help_id": "config-home-home-assistant-assistsettings-written-help",
-                    "fallback_title_id": "config-field-written",
-                    "secret": false,
-                    "secret_values": false,
-                    "advanced": false,
-                    "group": "home-home-assistant-assistsettings",
-                    "reference": null,
-                    "model_type": null,
-                    "brands": null,
-                    "suggest_keys": null,
-                    "suggest_values": null,
-                    "variants": null,
-                    "title": "Typed requests too",
-                    "help": "Not only spoken ones."
-                  }
-                },
                 "channels": {
                   "default": [],
                   "items": {
@@ -13609,7 +13586,7 @@
                     "title_id": "config-home-home-assistant-assist-assistsettings",
                     "help_id": "config-home-home-assistant-assist-assistsettings-help",
                     "title": "For these requests",
-                    "help": "Spoken requests, on every channel by default."
+                    "help": "On every channel by default."
                   },
                   {
                     "key": "false",
@@ -13622,12 +13599,12 @@
                     "key": "default",
                     "title_id": "config-home-home-assistant-assist-default",
                     "help_id": "config-home-home-assistant-assist-default-help",
-                    "title": "Spoken requests",
-                    "help": "On every channel, when the actions server is Home Assistant's own."
+                    "title": "Every channel",
+                    "help": "When the actions server is Home Assistant's own."
                   }
                 ],
                 "title": "Assist first",
-                "help": "What Home Assistant's own agent understands without a language model (lights, timers, questions about the home) is done there at once; the rest goes to the model, and so does anything among the actions to confirm. Only with Home Assistant's own actions server."
+                "help": "What Home Assistant's own agent understands without a language model (lights, timers) is done there at once, on a device that can show it was done (a nod, a chime); the rest goes to the model, and so does anything among the actions to confirm. Only with Home Assistant's own actions server."
               }
             }
           },

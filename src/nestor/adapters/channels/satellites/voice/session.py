@@ -53,15 +53,16 @@ class VoiceSession:
         speech: Speech,
         assistant: Assistant,
         address: Address,
+        device: str,
         settings: SessionSettings,
         wake: Wakefulness,
         body: Body | None = None,
         shown: Callable[[str], None] | None = None,
         signal: Callable[[Signal], None] | None = None,
     ) -> None:
-        """`wake` is the device's wake state; `body` is animated in sync with the played audio; `shown` receives what
-        is said, to show it; `signal` shows a signal of the turn without a word (the reply's, and a speech provider
-        that failed)."""
+        """`device` is the device heard, whose turns these are; `wake` its wake state; `body` is animated in sync with
+        the played audio; `shown` receives what is said, to show it; `signal` shows a signal of the turn without a word
+        (the reply's, and a speech provider that failed)."""
         self.address, self.wake = address, wake
         self._gate = gate = WakeGate(
             wake, listen_s=settings.listen_s, idle_s=settings.idle_s, question_s=settings.question_s
@@ -71,6 +72,7 @@ class VoiceSession:
         self._bridge = AssistantBridge(
             assistant,
             address=address,
+            device=device,
             played=played,
             gate=gate,
             listener=listener,

@@ -12667,31 +12667,8 @@
           "$defs": {
             "AssistSettings": {
               "additionalProperties": false,
-              "description": "Which requests go to Home Assistant's own agent first.",
+              "description": "Which requests go to Home Assistant's own agent first: those of its channels, where the turn's surface shows an\naction done without a word (the agent decides that, whether the request was said or typed).",
               "properties": {
-                "written": {
-                  "default": false,
-                  "title": "Written",
-                  "type": "boolean",
-                  "x-nestor": {
-                    "field": "written",
-                    "title_id": "config-home-home-assistant-assistsettings-written",
-                    "help_id": "config-home-home-assistant-assistsettings-written-help",
-                    "fallback_title_id": "config-field-written",
-                    "secret": false,
-                    "secret_values": false,
-                    "advanced": false,
-                    "group": "home-home-assistant-assistsettings",
-                    "reference": null,
-                    "model_type": null,
-                    "brands": null,
-                    "suggest_keys": null,
-                    "suggest_values": null,
-                    "variants": null,
-                    "title": "Les demandes écrites aussi",
-                    "help": "Pas seulement celles dites à voix haute."
-                  }
-                },
                 "channels": {
                   "default": [],
                   "items": {
@@ -13609,7 +13586,7 @@
                     "title_id": "config-home-home-assistant-assist-assistsettings",
                     "help_id": "config-home-home-assistant-assist-assistsettings-help",
                     "title": "Pour ces demandes",
-                    "help": "Les demandes dites, sur tous les canaux par défaut."
+                    "help": "Sur tous les canaux par défaut."
                   },
                   {
                     "key": "false",
@@ -13622,12 +13599,12 @@
                     "key": "default",
                     "title_id": "config-home-home-assistant-assist-default",
                     "help_id": "config-home-home-assistant-assist-default-help",
-                    "title": "Les demandes dites",
-                    "help": "Sur tous les canaux, quand le serveur d'actions est celui de Home Assistant."
+                    "title": "Tous les canaux",
+                    "help": "Quand le serveur d'actions est celui de Home Assistant."
                   }
                 ],
                 "title": "Assist d'abord",
-                "help": "Ce que l'agent de Home Assistant comprend sans modèle de langage (lumières, minuteurs, questions sur la maison) est fait tout de suite ; le reste va au modèle, tout comme les actions à confirmer. Seulement avec le serveur d'actions de Home Assistant."
+                "help": "Ce que l'agent de Home Assistant comprend sans modèle de langage (lumières, minuteurs) est fait tout de suite, sur un appareil qui sait montrer que c'est fait (un hochement, un carillon) ; le reste va au modèle, tout comme les actions à confirmer. Seulement avec le serveur d'actions de Home Assistant."
               }
             }
           },

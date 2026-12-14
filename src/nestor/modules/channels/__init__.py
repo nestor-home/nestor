@@ -8,6 +8,7 @@ from nestor.modules.channels.ports import (
     MessageEnd,
     Reply,
     SpeechModel,
+    Surfaces,
     TranscriptionModel,
     surfaces,
 )
@@ -52,6 +53,7 @@ __all__ = [
     "Signal",
     "SpeechModel",
     "Surface",
+    "Surfaces",
     "TranscriptionModel",
     "Written",
     "base_type",
