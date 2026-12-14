@@ -8,8 +8,8 @@
 
 Each is configured by `base_url`, an optional `api_key` (local servers need none; the hosted providers known to
 require one refuse to be configured without it) and its model (`settings.py`). No vendor SDK: httpx speaks the wire
-protocol (`wire.py`, `stream.py`); the voice runs Pipecat's OpenAI services against the same endpoints (the
-`voice` extra).
+protocol (`wire.py`, `stream.py`); the satellites' voice hears through Pipecat's OpenAI transcription service and
+speaks through `pipeline.py`, against the same endpoints (the `voice` extra).
 """
 
 from nestor.adapters.models.openai_compatible.settings import (
