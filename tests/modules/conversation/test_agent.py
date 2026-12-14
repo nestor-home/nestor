@@ -846,14 +846,10 @@ async def test_an_answer_that_acted_does_not_take_more_words(make_agent: MakeAge
 
 
 class Home(LocalCommands):
-    """Understands the light of the living room and the oven (which it cannot light); leaves questions to the model;
-    serves every channel."""
+    """Understands the light of the living room and the oven (which it cannot light); leaves questions to the model."""
 
     def __init__(self) -> None:
         self.asked: list[tuple[str, str]] = []
-
-    def serves(self, address: Address) -> bool:
-        return True
 
     async def handle(self, text: str, language: str) -> LocalAnswer | Passed:
         self.asked.append((text, language))

@@ -12679,34 +12679,8 @@
           "$defs": {
             "AssistSettings": {
               "additionalProperties": false,
-              "description": "Which requests go to Home Assistant's own agent first: those of its channels, where the turn's surface shows an\naction done without a word (the agent decides that, whether the request was said or typed).",
+              "description": "How Home Assistant's own agent is asked first. Where is the agent's: wherever the turn's surface shows an action\ndone without a word, whether the request was said or typed.",
               "properties": {
-                "channels": {
-                  "default": [],
-                  "items": {
-                    "type": "string"
-                  },
-                  "title": "Channels",
-                  "type": "array",
-                  "x-nestor": {
-                    "field": "channels",
-                    "title_id": "config-home-home-assistant-assistsettings-channels",
-                    "help_id": "config-home-home-assistant-assistsettings-channels-help",
-                    "fallback_title_id": "config-field-channels",
-                    "secret": false,
-                    "secret_values": false,
-                    "advanced": false,
-                    "group": "home-home-assistant-assistsettings",
-                    "reference": null,
-                    "model_type": null,
-                    "brands": null,
-                    "suggest_keys": null,
-                    "suggest_values": null,
-                    "variants": null,
-                    "title": "Channels",
-                    "help": "Only the requests made on these channels. Empty: every channel."
-                  }
-                },
                 "timeout_s": {
                   "default": 3.0,
                   "exclusiveMinimum": 0,
@@ -13597,8 +13571,8 @@
                     "key": "assistsettings",
                     "title_id": "config-home-home-assistant-assist-assistsettings",
                     "help_id": "config-home-home-assistant-assist-assistsettings-help",
-                    "title": "For these requests",
-                    "help": "On every channel by default."
+                    "title": "With these settings",
+                    "help": "How long it may take before the model answers."
                   },
                   {
                     "key": "false",
@@ -13611,7 +13585,7 @@
                     "key": "default",
                     "title_id": "config-home-home-assistant-assist-default",
                     "help_id": "config-home-home-assistant-assist-default-help",
-                    "title": "Every channel",
+                    "title": "Always",
                     "help": "When the actions server is Home Assistant's own."
                   }
                 ],

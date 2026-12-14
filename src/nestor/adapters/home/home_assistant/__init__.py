@@ -11,9 +11,8 @@ Configuration (`home`, kind `home-assistant`):
     sensitive: {domains: [lock], device_classes: [garage, door], names: [porte]}  # confirmed by the person first
     mcp: {url: https://mcp.example/mcp, token: ${HOME_MCP_TOKEN}}  # optional: another server, as under `tools:`;
                                                                    # `false`: presence only, no actions
-    assist: {channels: [satellites]}  # requests go to Assist first where the turn's surface shows an action done
-                                      # without a word (channels: empty, every one); `false`: never. Only with Home
-                                      # Assistant's own actions
+    assist: {timeout_s: 3}  # requests go to Assist first where the turn's surface shows an action done without a
+                            # word; `false`: never. Only with Home Assistant's own actions
 """
 
 from typing import Any, Literal, Self
@@ -83,8 +82,8 @@ class HomeAssistantSettings(AdapterSettings):
     tool_timeout_s: PositiveFloat = Field(default=10.0, json_schema_extra={"advanced": True})  # its own server's
     # the server of its actions: unset, Home Assistant's own; another one; `False`, none (presence only)
     mcp: McpSettings | Literal[False] | None = None
-    # what Home Assistant's own agent handles first, without a language model; `False`, nothing. Unset: every channel,
-    # when the home's actions are Home Assistant's own (`mcp` unset), nothing otherwise
+    # Home Assistant's own agent asked first, without a language model; `False`, never. Unset: asked when the home's
+    # actions are Home Assistant's own (`mcp` unset), never otherwise
     assist: AssistSettings | Literal[False] | None = None
 
     @field_validator("url")

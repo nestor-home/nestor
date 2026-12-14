@@ -9,7 +9,6 @@ import pytest
 
 from nestor.adapters.home.home_assistant import HomeAssistantSettings, PresenceMapping
 from nestor.adapters.home.home_assistant.assist import AssistSettings, HomeAssistantCommands
-from nestor.modules.channels import Address
 from nestor.modules.conversation import Handled, LocalAnswer, Passed
 
 from .test_home_assistant import TOKEN, FakeHomeAssistant, entity
@@ -154,17 +153,3 @@ async def test_a_home_assistant_out_of_reach_leaves_the_request_to_the_model_but
     home.slow_process, home.available = False, False
     await home.drop()
     assert await commands.handle(SALON, "fr") is Passed.UNREACHABLE
-
-
-@pytest.mark.parametrize(
-    ("settings", "address", "served"),
-    [
-        (AssistSettings(), Address("web", "a"), True),
-        (AssistSettings(channels=("satellites",)), Address("web", "a"), False),
-        (AssistSettings(channels=("satellites",)), Address("satellites", "salon"), True),
-    ],
-    ids=["no channel named: every one", "another channel", "its channel"],
-)
-def test_which_requests_go_to_assist_first(settings: AssistSettings, address: Address, served: bool) -> None:
-    commands = HomeAssistantCommands("http://ha.local:8123", TOKEN, settings, lambda entity: True)
-    assert commands.serves(address) is served

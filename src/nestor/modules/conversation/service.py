@@ -564,8 +564,6 @@ class AgentReply(Reply):
         commands = agent.commands
         if commands is None or self._may_keep_silent or not self._words or Signal.DONE not in self._surface.signals:
             return False
-        if not commands.serves(self._address):
-            return False
         local = await commands.handle(self._words, agent.persona.primary_language)
         if isinstance(local, Passed):
             await turn.passed_by_home(local)
