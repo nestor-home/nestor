@@ -41,7 +41,8 @@ transcription = Plugin(
     requires="nestor-home[voice,voice-id]",
     serves=TranscriptionModel,
     card=Card(
-        summary="Hears speech on the server's CPU, with no service and nothing sent out (Parakeet, Whisper).",
+        summary="Hears speech on the server's CPU, with no service and nothing sent out (Parakeet, Whisper); it "
+        "finds the language among all its model knows and cannot keep to the household's.",
         docs="voice#choose-providers",
     ),
 )

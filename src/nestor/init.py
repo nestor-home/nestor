@@ -20,7 +20,7 @@ from nestor.runtime.app import database_path, open_accounts
 from nestor.runtime.config import ADMIN_PORT, ENV_FILE
 
 # The languages Nestor ships catalogues for, as the model's instructions name them.
-LANGUAGES = {"en": "English", "fr": "French"}
+LANGUAGES = ("en", "fr")  # those the admin is written in
 OPENROUTER = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
 
@@ -29,8 +29,7 @@ data_dir: {data_dir}
 
 persona:
   name: {name}
-  locale: {locale}
-  language: {language}
+  languages: [{language}]          # BCP 47, the most spoken first: e.g. [fr-FR, en-GB]
   timezone: {timezone}
   character: |
     You are {name}, the household's assistant: warm, direct, with a sense of humour.
@@ -58,7 +57,7 @@ channels:
 SPEECH_MODELS = """  ears:                            # hears people speak to a satellite
     type: transcription
     provider: elevenlabs
-    api_key: ${{ELEVENLABS_API_KEY}}  # finds the language each person speaks
+    api_key: ${{ELEVENLABS_API_KEY}}  # hears the household's languages (persona)
   voice:                           # the assistant's voice
     type: speech
     provider: elevenlabs
@@ -122,7 +121,7 @@ class Setup:
 
     name: str = "Nestor"
     person: str = "Me"
-    locale: str = "en"  # one of `LANGUAGES`
+    language: str = "en"  # the household's, one of `LANGUAGES`
     timezone: str = "UTC"
     base_url: str = OPENROUTER
     model: str = DEFAULT_MODEL
@@ -130,7 +129,7 @@ class Setup:
     telegram: bool = False  # a Telegram bot, whose token goes in `.env`
 
     def __post_init__(self) -> None:
-        if self.locale not in LANGUAGES:
+        if self.language not in LANGUAGES:
             raise ContractError(f"choose a language among {', '.join(LANGUAGES)}")
         if not self.model:
             raise ContractError("name the model the server serves")
@@ -174,8 +173,7 @@ def configuration(setup: Setup, data_dir: Path) -> str:
         speech_models=speech,
         data_dir=data_dir,
         name=setup.name,
-        locale=setup.locale,
-        language=LANGUAGES[setup.locale],
+        language=setup.language,
         timezone=setup.timezone,
         person=setup.person,
         person_id=person_id,

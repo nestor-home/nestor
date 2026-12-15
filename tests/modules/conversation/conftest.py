@@ -112,8 +112,7 @@ def make_agent(journal: Journal) -> MakeAgent:
             persona=Persona(
                 name="Richie",
                 character="Tu es Richie, le robot de la maison.",
-                locale=Locale("fr-FR"),
-                language="French",
+                languages=(Locale("fr-FR"), Locale("en-GB")),
                 timezone="Europe/Paris",
             ),
             journal=journal,

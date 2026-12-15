@@ -12,17 +12,20 @@ from pipecat.frames.frames import (
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
+    TranscriptionFrame,
     TTSTextFrame,
     UserStartedSpeakingFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.tests.utils import SleepFrame, run_test
+from pipecat.transcriptions.language import Language
 
-from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, PlayedText
+from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, HeardLanguage, PlayedText
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.core import PersonId
+from nestor.core.i18n import Locale, among
 from nestor.modules.channels import Address, Assistant, InboundMessage, Reply, Sender, Signal
 from nestor.modules.satellites import Sleep, Wake
 from nestor.testing.channels import ScriptedAssistant
@@ -32,6 +35,7 @@ from .doubles import FakeLink
 ROOM = Address("voice", "salon")
 DEVICE = "reachy"
 ANSWER = "Bonjour. Comment vas-tu aujourd'hui ?"
+HOUSEHOLD = (Locale("fr-FR"), Locale("en-GB"))
 
 
 def turn(content: Any, *, speculation: bool = False) -> LLMContextFrame:
@@ -54,9 +58,39 @@ async def woken(
         await wake.wake(Wake.MANUAL)
     gate = WakeGate(wake, listen_s=60, idle_s=60, question_s=60)
     played = PlayedText(gate.played)
+    language = HeardLanguage(lambda code: among(code, HOUSEHOLD) if code else None)
     return AssistantBridge(
-        assistant, address=ROOM, device=DEVICE, played=played, gate=gate, quiet_s=quiet_s, signal=signal
+        assistant,
+        address=ROOM,
+        device=DEVICE,
+        played=played,
+        gate=gate,
+        language=language,
+        quiet_s=quiet_s,
+        signal=signal,
     ), wake
+
+
+async def test_a_turn_says_the_household_language_most_of_its_words_were_heard_in() -> None:
+    assistant = ScriptedAssistant(lambda _: ANSWER)
+    wake = FakeLink().wake
+    await wake.audio(True)
+    await wake.wake(Wake.MANUAL)
+    gate = WakeGate(wake, listen_s=60, idle_s=60, question_s=60)
+    played = PlayedText(gate.played)
+    language = HeardLanguage(lambda code: among(code, HOUSEHOLD) if code else None)
+    bridge = AssistantBridge(assistant, address=ROOM, device=DEVICE, played=played, gate=gate, language=language)
+    heard = [
+        TranscriptionFrame("Hey Richie", "user", "2026-12-15T12:00:00", language=Language.EN),
+        TranscriptionFrame("allume la lumière du salon", "user", "2026-12-15T12:00:01", language=Language.FR),
+        TranscriptionFrame("bitte", "user", "2026-12-15T12:00:02", language=Language.DE),  # not the household's
+    ]
+    pipeline = Pipeline([language, bridge, played])
+    await run_test(
+        pipeline, frames_to_send=[*heard, turn("Allume la lumière du salon"), turn("Merci"), SleepFrame(0.2)]
+    )
+
+    assert [m.language for m in assistant.messages] == ["fr-FR", None], "the next turn, said in none: none"
 
 
 async def run(bridge: AssistantBridge, frames: Sequence[Frame]) -> list[Frame]:
@@ -329,7 +363,10 @@ async def test_the_signals_of_a_reply_are_shown_and_an_action_done_keeps_the_con
     await wake.wake(Wake.MANUAL)
     gate = WakeGate(wake, listen_s=0.1, idle_s=60, question_s=60)
     played = PlayedText(gate.played)
-    bridge = AssistantBridge(_Doing(), address=ROOM, device=DEVICE, played=played, gate=gate, signal=signals.append)
+    language = HeardLanguage(lambda code: None)
+    bridge = AssistantBridge(
+        _Doing(), address=ROOM, device=DEVICE, played=played, gate=gate, language=language, signal=signals.append
+    )
     audio = InputAudioRawFrame(audio=b"\0" * 640, sample_rate=16000, num_channels=1)  # the window starts
     frames = [audio, turn("Allume le salon"), SleepFrame(0.5)]
     down, _ = await run_test(Pipeline([gate, bridge, played]), frames_to_send=frames)

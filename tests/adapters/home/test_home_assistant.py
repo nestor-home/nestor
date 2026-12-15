@@ -643,7 +643,9 @@ async def test_the_plugin_builds_the_home_its_presence_and_its_overview_from_one
         "rooms": {"alice": "sensor.alice_area"},
         "occupancy_sensors": ["binary_sensor.kitchen_motion", "binary_sensor.hall_motion"],
     }
-    built = plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
+    built = plugin.create(
+        raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
+    )
     assert isinstance(built, HomeAssistant) and built.name == "home"
     await started(built)
     presence = built.presence.presence()
@@ -698,7 +700,9 @@ async def test_the_home_shows_what_home_assistant_exposes_to_assist_by_room_and_
     home.expose("device_tracker.alice_phone", "Work", friendly_name="Alice's phone")
     home.expose("device_tracker.keys", "not_home", friendly_name="Keys")
     raw = {"url": home.url, "token": TOKEN}
-    built = plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
+    built = plugin.create(
+        raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
+    )
     assert isinstance(built, HomeAssistant)
     await started(built)
 
@@ -761,7 +765,9 @@ async def test_a_home_assistant_that_does_not_answer_leaves_the_home_unavailable
     async with FakeHomeAssistant() as gone:
         url = gone.url
     raw = {"url": url, "token": TOKEN, "people": {"alice": "person.alice"}, "reconnect_min_s": 30}
-    built = plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
+    built = plugin.create(
+        raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
+    )
     assert isinstance(built, HomeAssistant)
     await started(built)
     overview = built.overview()
@@ -807,7 +813,7 @@ def test_a_reverse_proxy_prefix_is_kept_in_the_websocket_url() -> None:
 def test_the_plugin_rejects_an_inconsistent_configuration(tmp_path: Path, change: dict[str, Any], message: str) -> None:
     raw = {"url": "http://ha.local:8123", "token": TOKEN, "people": {"alice": "person.alice"}, **change}
     with pytest.raises(ContractError, match=message):
-        plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
+        plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),)))
 
 
 # -- the server of its actions ---------------------------------------------------------------------------------
@@ -844,7 +850,9 @@ async def other_server() -> AsyncIterator[Served]:
 
 def home_with(home: FakeHomeAssistant, tmp_path: Path, mcp: object) -> HomeAssistant:
     raw = {"url": home.url, "token": TOKEN, "people": {"alice": "person.alice"}, "mcp": mcp}
-    built = plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
+    built = plugin.create(
+        raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
+    )
     assert isinstance(built, HomeAssistant)
     return built
 

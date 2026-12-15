@@ -9,6 +9,7 @@ from datetime import datetime
 from enum import Enum, StrEnum
 
 from nestor.core import ContractError, PersonId, SessionId, new_id, utc_now
+from nestor.core.i18n import Locale
 from nestor.modules.identity import Heard
 
 
@@ -156,7 +157,8 @@ class InboundMessage:
     when it was said and voices are recognised. `aside`: heard in a room where the conversation stayed open after an
     answer, it may be people talking to each other rather than to the assistant. `text` may be empty when `attachments`
     carry the message (a photo without a caption, a voice message). `device`: which of the channel's devices at the
-    address heard it or had it typed on (a satellite of the room): the turn's surface (`Channel.surface`)."""
+    address heard it or had it typed on (a satellite of the room): the turn's surface (`Channel.surface`). `language`:
+    of the household's, the one its transcription heard it said in, when it says one."""
 
     address: Address
     sender: Sender | None
@@ -166,6 +168,7 @@ class InboundMessage:
     heard: Heard | None = None
     aside: bool = False
     device: str | None = None
+    language: Locale | None = None
     id: str = field(default_factory=new_id)
     at: datetime = field(default_factory=utc_now)
 

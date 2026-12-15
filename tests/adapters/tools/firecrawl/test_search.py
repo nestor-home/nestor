@@ -31,7 +31,7 @@ def firecrawl_of(**settings: object) -> WebSearch:
     return build(
         FirecrawlSettings.model_validate(settings),
         "firecrawl",
-        Services(data_dir=Path("."), localizer=EchoLocalizer(), locale=Locale("en")),
+        Services(data_dir=Path("."), localizer=EchoLocalizer(), languages=(Locale("en"),)),
     )
 
 

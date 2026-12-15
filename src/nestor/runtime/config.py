@@ -8,6 +8,7 @@ are the process environment's, completed by the `.env` next to the file (`enviro
 
 import os
 import re
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from datetime import time
 from enum import StrEnum
@@ -29,7 +30,7 @@ from pydantic import (
 )
 
 from nestor.core import ModelType, NestorError, PersonId, Unit
-from nestor.core.i18n import Locale
+from nestor.core.i18n import Locale, language_of
 from nestor.modules.channels import Address
 from nestor.modules.cognition.tools.results import RESULT_CHARS
 from nestor.modules.conversation import AgentSettings, Persona
@@ -45,6 +46,7 @@ _MODEL_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _VARIABLE = re.compile(r"\$\{(?:(?P<secret>secret):)?(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)\}")
 SECRET_KEY = "NESTOR_SECRET_KEY"
 ENV_FILE = ".env"  # next to the configuration: what `nestor init` writes
+BCP_47 = r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$"  # a language tag: "fr", "fr-FR", "zh-Hans-CN"
 # Clear of the ports local model servers and dev tools use (llama.cpp's 8080, Gradio's 7860, Ollama's 11434…);
 # the satellites channel serves them on the next one.
 ADMIN_PORT = 8470
@@ -115,15 +117,27 @@ class PersonaConfig(Section):
     # by default the household's wake word too: a word of 1 to 64 characters
     name: str = Field(min_length=1, max_length=MAX_WAKE_WORD, pattern=r"\S")
     character: str
-    locale: str = "en"  # BCP 47: the household's language, for every fixed phrase and the admin default
-    language: str = (
-        "English"  # the household's language as the model's instructions name it: it answers in it by default
-    )
+    # what the household speaks, BCP 47 ("fr-FR", "en"), the most spoken first, one per language: the first is the
+    # household's language (the admin's and its fixed texts, the answers by default), and speech is heard among them
+    languages: tuple[Annotated[Locale, Field(pattern=BCP_47)], ...] = Field(default=(Locale("en"),), min_length=1)
     timezone: str = "UTC"  # IANA name ("Europe/Paris"): the household's clock
+
+    @field_validator("languages")
+    @classmethod
+    def _one_per_language(cls, value: tuple[Locale, ...]) -> tuple[Locale, ...]:
+        counted = Counter(language_of(language) for language in value)
+        if twice := sorted(language for language, times in counted.items() if times > 1):
+            raise ValueError(f"name each language once: {', '.join(twice)} more than once")
+        return value
+
+    @property
+    def locale(self) -> Locale:
+        """The household's language: the first it speaks."""
+        return self.languages[0]
 
     def to_persona(self, *, version: str | None = None) -> Persona:
         """The persona, running on `version` of Nestor when it is told."""
-        return Persona(**{**self.model_dump(), "locale": Locale(self.locale)}, version=version)
+        return Persona(**self.model_dump(), version=version)
 
 
 class PersonConfig(Section):

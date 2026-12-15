@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from nestor.core import ContractError, Event, PersonId, ProviderError, utc_now
+from nestor.core.i18n import Locale
 from nestor.modules.channels import Address, Medium, Reply, Sender, Signal, Surface
 from nestor.modules.cognition.model import (
     Finished,
@@ -589,7 +590,7 @@ async def test_instructions_carry_persona_situation_person_and_context(make_agen
     assert "Running tasks" not in written
     for prompt in (spoken, written):
         assert "Your name is Richie" in prompt, "its name is the persona's, whatever its character says"
-        assert "the language the person speaks or writes to you, French unless" in prompt
+        assert "the language the person speaks or writes to you, fr-FR unless" in prompt
     assert (
         "Where you are: speaking aloud through Reachy in the room salon. Anyone at home may use it: it tells the "
         "place, never who speaks. It can speak aloud, hear the room." in spoken
@@ -880,6 +881,31 @@ async def test_a_quick_action_done_by_the_home_takes_no_word_the_surface_shows_i
     note = model.requests[0].messages[2]
     assert note.role is Role.USER, "a note from the home, not words of the assistant"
     assert "without a word: HassTurnOn light.salon" in note.content
+
+
+async def test_a_spoken_conversation_keeps_the_household_s_language_until_a_whole_turn_is_in_another_of_them(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """The household speaks fr-FR then en-GB: a few words heard as English, or a language it does not speak, change
+    nothing; a whole turn in English does, for the model and for the home alike. Typed, the model follows the text."""
+    home, model = Home(), ScriptedModel(*["D'accord."] * 6)
+    agent = make_agent(model=model, commands=home, surfaces=NODS)
+    said = [
+        ("Quelle température au salon ?", None),  # no language said by the transcription
+        ("Okay", Locale("en-GB")),  # a fragment
+        ("Wie warm ist es hier", Locale("de-DE")),  # not the household's
+        ("What is the temperature now", Locale("en-GB")),
+        ("Merci", Locale("fr-FR")),  # a fragment
+    ]
+    for text, language in said:
+        await agent.respond(replace(message(text, VOICE), language=language)).collect()
+    await agent.respond(message("Et demain ?", VOICE, medium=Medium.WRITTEN)).collect()
+
+    assert [language for _, language in home.asked] == ["fr", "fr", "fr", "en", "en", "en"]
+    told = [request.messages[0].content for request in model.requests]
+    spoken_in = [next((code for code in ("fr-FR", "en-GB") if f"spoken in {code}" in t), None) for t in told]
+    assert spoken_in == ["fr-FR", "fr-FR", "fr-FR", "en-GB", "en-GB", None], "nothing said of it in writing"
+    assert [u.language for u in await journal.history(UserTurn)] == [language for _, language in said] + [None]
 
 
 async def test_a_message_s_surface_is_the_device_it_came_from(make_agent: MakeAgent) -> None:

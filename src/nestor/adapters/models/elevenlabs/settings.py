@@ -1,7 +1,5 @@
 """What configures ElevenLabs' transcription and speech models, and how they are built."""
 
-from typing import Annotated
-
 from pydantic import Field
 
 from nestor.adapters.models.elevenlabs.speech import ElevenLabsSpeech
@@ -13,9 +11,6 @@ class ElevenLabsTranscriptionSettings(AdapterSettings):
     api_key: RequiredSecret
     model: str = "scribe_v2_realtime"  # the voice's, live
     file_model: str = "scribe_v2"  # recordings' (a voice message)
-    # what people speak, ISO 639-1 (fr), the most heard first: none, Scribe finds each turn's language by itself;
-    # given, the first is the one it expects and the others those it may also hear
-    languages: tuple[Annotated[str, Field(pattern=r"^[a-z]{2}$")], ...] = ()
 
 
 def build_transcription(
@@ -25,7 +20,7 @@ def build_transcription(
         api_key=settings.api_key.get_secret_value(),
         model=settings.model,
         file_model=settings.file_model,
-        languages=settings.languages,
+        languages=services.languages,
         name=name,
     )
 

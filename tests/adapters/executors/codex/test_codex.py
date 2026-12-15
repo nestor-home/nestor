@@ -442,7 +442,7 @@ async def test_the_plugin_builds_an_executor_described_by_its_configuration(tmp_
     settings = CodexSettings(
         working_directory=CWD, description="corriger le code", sandbox=Sandbox.READ_ONLY, model="gpt-6.1"
     )
-    services = Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
+    services = Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
     executor = build(settings, "codex-vps", services)
     assert (executor.name, executor.description, executor.brand) == ("codex-vps", "corriger le code", "codex")
     assert executor.details() == {"sandbox": "read-only", "model": "gpt-6.1"}
@@ -456,7 +456,7 @@ async def test_live_codex_writes_a_file_and_hands_it_back(tmp_path: Path) -> Non
     async with build(
         CodexSettings(working_directory=str(tmp_path.resolve()), description="write files"),
         "codex",
-        Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("en")),
+        Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("en"),)),
     ) as executor:
         first = await executor.run(
             Assignment("Write a file hello.txt containing the word bonjour, then report."), Progress()

@@ -100,7 +100,7 @@ class Consolidator(Component):
         *,
         over_after_s: Callable[[Address], float],
         assistant: str,
-        language: str = "English",
+        language: str = "en",
         timezone: str = "UTC",
         known_chars: int = SHOWN_CHARS,
         tick_s: float = 30.0,

@@ -64,5 +64,9 @@ def build_transcription(
     import sherpa_onnx  # noqa: F401 - the extra is checked when the configuration is built, not at the first turn
 
     return SherpaOnnxTranscription(
-        model=settings.model, data_dir=services.data_dir, threads=settings.threads, provider=name
+        model=settings.model,
+        data_dir=services.data_dir,
+        languages=services.languages,
+        threads=settings.threads,
+        provider=name,
     )

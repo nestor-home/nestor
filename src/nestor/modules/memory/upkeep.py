@@ -72,7 +72,7 @@ class Upkeep(Component):
         *,
         at: time,
         assistant: str,
-        language: str = "English",
+        language: str = "en",
         timezone: str = "UTC",
         clock: Callable[[], datetime] = utc_now,
     ) -> None:

@@ -50,15 +50,22 @@
             "help": "Who the assistant is and how it speaks."
           }
         },
-        "locale": {
-          "default": "en",
-          "title": "Locale",
-          "type": "string",
+        "languages": {
+          "default": [
+            "en"
+          ],
+          "items": {
+            "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Languages",
+          "type": "array",
           "x-nestor": {
-            "field": "locale",
-            "title_id": "config-persona-locale",
-            "help_id": "config-persona-locale-help",
-            "fallback_title_id": "config-field-locale",
+            "field": "languages",
+            "title_id": "config-persona-languages",
+            "help_id": "config-persona-languages-help",
+            "fallback_title_id": "config-field-languages",
             "secret": false,
             "secret_values": false,
             "advanced": false,
@@ -69,31 +76,8 @@
             "suggest_keys": null,
             "suggest_values": null,
             "variants": null,
-            "title": "Language",
-            "help": "E.g. en-US. Language of fixed phrases and, by default, of the admin."
-          }
-        },
-        "language": {
-          "default": "English",
-          "title": "Language",
-          "type": "string",
-          "x-nestor": {
-            "field": "language",
-            "title_id": "config-persona-language",
-            "help_id": "config-persona-language-help",
-            "fallback_title_id": "config-field-language",
-            "secret": false,
-            "secret_values": false,
-            "advanced": false,
-            "group": "persona",
-            "reference": null,
-            "model_type": null,
-            "brands": null,
-            "suggest_keys": null,
-            "suggest_values": null,
-            "variants": null,
-            "title": "Default reply language",
-            "help": "Its name in the prompt, e.g. English. The assistant answers in the language it is spoken to, this one by default."
+            "title": "Languages",
+            "help": "What the household speaks, e.g. fr-FR then en-GB, the most spoken first. The first is the admin's and the default for replies; speech is heard among them."
           }
         },
         "timezone": {
@@ -2489,33 +2473,6 @@
                 "variants": null,
                 "title": "Model for recordings",
                 "help": "For voice messages, e.g. scribe_v2. The realtime models do not read files."
-              }
-            },
-            "languages": {
-              "default": [],
-              "items": {
-                "pattern": "^[a-z]{2}$",
-                "type": "string"
-              },
-              "title": "Languages",
-              "type": "array",
-              "x-nestor": {
-                "field": "languages",
-                "title_id": "config-model-elevenlabs-transcription-languages",
-                "help_id": "config-model-elevenlabs-transcription-languages-help",
-                "fallback_title_id": "config-field-languages",
-                "secret": false,
-                "secret_values": false,
-                "advanced": false,
-                "group": "model-elevenlabs-transcription",
-                "reference": null,
-                "model_type": null,
-                "brands": null,
-                "suggest_keys": null,
-                "suggest_values": null,
-                "variants": null,
-                "title": "Languages",
-                "help": "What people speak, e.g. en, the most heard first. Empty, each turn's language is found."
               }
             },
             "price": {
@@ -5604,37 +5561,6 @@
                 "suggest_values": null,
                 "variants": null,
                 "title": "Model",
-                "help": null
-              }
-            },
-            "language": {
-              "anyOf": [
-                {
-                  "minLength": 2,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "title": "Language",
-              "x-nestor": {
-                "field": "language",
-                "title_id": "config-model-openai-compatible-transcription-language",
-                "help_id": "config-model-openai-compatible-transcription-language-help",
-                "fallback_title_id": "config-field-language",
-                "secret": false,
-                "secret_values": false,
-                "advanced": false,
-                "group": "model-openai-compatible-transcription",
-                "reference": null,
-                "model_type": null,
-                "brands": null,
-                "suggest_keys": null,
-                "suggest_values": null,
-                "variants": null,
-                "title": "Language",
                 "help": null
               }
             },

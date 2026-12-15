@@ -78,7 +78,7 @@ class AlertTriage(Suite[tuple[Alert, ...], TriageKnobs]):
 
     async def run(self, case: Case, shared: tuple[Alert, ...], trial: Trial[TriageKnobs]) -> Mapping[str, Any]:
         item = _incoming(case)
-        language = trial.config.persona.language
+        language = trial.config.persona.locale
         decisions = await decide(trial.knobs.algorithm, trial.model("alerts"), shared, item, language=language)
         return {"decisions": [{"alert": d.alert, "matches": d.matches, "unsorted": d.unsorted} for d in decisions]}
 

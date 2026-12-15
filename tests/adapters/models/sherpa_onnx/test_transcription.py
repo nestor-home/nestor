@@ -10,6 +10,7 @@ import pytest
 from nestor.adapters.models.sherpa_onnx.releases import unpack
 from nestor.adapters.models.sherpa_onnx.transcription import SherpaOnnxTranscription
 from nestor.core import ContractError
+from nestor.core.i18n import Locale
 
 av = pytest.importorskip("av", reason="the voice extra decodes recordings")
 numpy = pytest.importorskip("numpy")
@@ -65,7 +66,7 @@ class Heard(SherpaOnnxTranscription):
     """The adapter with its recognizer replaced by what it was given to hear: how many samples."""
 
     def __init__(self, tmp_path: Path) -> None:
-        super().__init__(model="parakeet-v3", data_dir=tmp_path)
+        super().__init__(model="parakeet-v3", data_dir=tmp_path, languages=(Locale("en"),))
         self.heard: list[int] = []
 
     async def hear(self, samples: "numpy.ndarray") -> str:
@@ -92,4 +93,4 @@ async def test_each_turn_the_pipeline_cuts_is_heard_once(tmp_path: Path) -> None
 
 def test_only_a_catalogued_model_is_known(tmp_path: Path) -> None:
     with pytest.raises(ContractError, match="parakeet-v3"):
-        SherpaOnnxTranscription(model="whisper-huge", data_dir=tmp_path)
+        SherpaOnnxTranscription(model="whisper-huge", data_dir=tmp_path, languages=(Locale("en"),))

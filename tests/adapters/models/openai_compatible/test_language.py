@@ -332,7 +332,7 @@ async def test_images_go_with_the_text_as_data_urls_for_a_model_that_sees(
     api: respx.MockRouter, tmp_path: Path
 ) -> None:
     route = api.post(COMPLETIONS).mock(return_value=streamed(*TEXT_REPLY))
-    services = Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
+    services = Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
     seeing = language.create({"base_url": BASE_URL, "api_key": KEY, "model": "m", "vision": True}, "eyes", services)
     assert (
         seeing.vision
@@ -517,7 +517,7 @@ async def test_the_plugin_builds_a_model_from_its_configuration(api: respx.MockR
     raw = {"base_url": BASE_URL, "api_key": KEY, "model": "vendor/model", "extra_body": {"temperature": 0.2, **pinned}}
 
     async with language.create(
-        raw, "main", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
+        raw, "main", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
     ) as m:
         assert isinstance(m, LanguageModel)
         outputs = [o async for o in m.stream(HELLO)]
@@ -536,7 +536,7 @@ async def test_a_local_server_needs_no_key(api: respx.MockRouter, tmp_path: Path
     route = api.post(f"{LOCAL}/chat/completions").mock(return_value=streamed(*TEXT_REPLY))
     raw = {"base_url": LOCAL, "model": "llama3.2", **key}
     async with language.create(
-        raw, "main", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("en"))
+        raw, "main", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("en"),))
     ) as m:
         assert isinstance(m, LanguageModel)
         outputs = [o async for o in m.stream(HELLO)]
@@ -554,7 +554,7 @@ def test_a_known_provider_refuses_a_configuration_without_a_key(
 ) -> None:
     raw = {"base_url": base_url, "model": "m", **key}
     with pytest.raises(ContractError, match=f"api_key: {host} requires an API key"):
-        language.create(raw, "main", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("en")))
+        language.create(raw, "main", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("en"),)))
 
 
 OPENROUTER_KEY = os.environ.get("OPENROUTER_API_KEY", "")

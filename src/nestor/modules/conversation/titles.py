@@ -35,7 +35,7 @@ class ConversationTitles(Component):
         titled: Iterable[str],
         *,
         assistant: str,
-        language: str = "English",
+        language: str = "en",
     ) -> None:
         """`titled`: the channels whose sessions are listed by title."""
         self.journal, self.model, self._channels = journal, model, frozenset(titled)

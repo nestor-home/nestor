@@ -35,7 +35,7 @@ TINY = CataloguedSpeaker(
 
 
 def services(folder: Path) -> Services:
-    return Services(data_dir=folder, localizer=EchoLocalizer(), locale=Locale("en"))
+    return Services(data_dir=folder, localizer=EchoLocalizer(), languages=(Locale("en"),))
 
 
 @pytest.fixture
