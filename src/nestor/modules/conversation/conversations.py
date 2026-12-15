@@ -17,7 +17,8 @@ source.
 
 This module is the only one that writes a conversation and reads it back, always in the journal: a `Turn` writes
 what happens in one turn (what opened it, the answers, a cut, a fallback), `history` reads a conversation as the
-model sees it. It is also where turns wait for each other: one at a time per session (`free`).
+model sees it, its start summed up once it grew long (`Compaction` writes that summary). It is also where turns wait
+for each other: one at a time per session (`free`).
 """
 
 import asyncio
@@ -38,6 +39,7 @@ from nestor.modules.conversation.events import (
     AnswerFailed,
     AnswerWithheld,
     AssistantTurn,
+    ConversationCompacted,
     HandledAtHome,
     NotificationTurn,
     PassedByHome,
@@ -49,8 +51,11 @@ from nestor.modules.conversation.history import (
     Names,
     Shown,
     addressed,
+    after,
+    from_a_turn,
     in_conversation,
     seen_attached,
+    summary_message,
     to_messages,
 )
 from nestor.modules.conversation.types import Attached, LocalAnswer, Mentioned, Notification, Passed
@@ -302,7 +307,8 @@ class Conversations:
         document_pages: int | None = None,
         then: Sequence[Attached] = (),
     ) -> tuple[Message, ...]:
-        """A conversation's last turns as the model reads them, whatever process held them (restarts included);
+        """A conversation as the model reads it, whatever process held them (restarts included): the summary of its
+        start once it grew long (`Compaction`), then its turns since, within the session's latest `max_events`;
         nothing without one. Earlier conversations of the session are not replayed, as in Assist.
 
         `look` gives the files a model looks at itself (`to_show`): the others are mentioned only, a document read as
@@ -310,15 +316,27 @@ class Conversations:
         looked at first, and those of these turns make room for them."""
         if conversation is None:
             return ()
-        events = await self.journal.history(
-            *HISTORY_EVENTS, session=address.session, newest_first=True, limit=max_events
-        )
-        events = addressed(in_conversation(reversed(events), conversation))
+        compacted, events = await self.since_summary(address, conversation, limit=max_events)
         sent = [a for e in events for a in _files(e)]
         later = {a.blob.digest for a in then}
         wanted = [a for a in to_show([*sent, *then], sees, reads, document_pages) if a.blob.digest not in later]
         shown = await look(wanted) if look is not None and wanted else {}
-        return to_messages(events, names=names, shown=shown, sees=sees)
+        messages = to_messages(events, names=names, shown=shown, sees=sees)
+        return (summary_message(compacted.summary), *messages) if compacted else messages
+
+    async def since_summary(
+        self, address: Address, conversation: str, *, limit: int
+    ) -> tuple[ConversationCompacted | None, list[Event]]:
+        """The latest summary of the start of `conversation` (`Compaction`), if any, and the events of the conversation
+        it does not cover, among the session's latest `limit`: from the first that opens a turn, without the turns
+        kept silent on. Without a summary, or with one that fell behind, the latest `limit` events are all there is."""
+        events, compacted = await asyncio.gather(
+            self.journal.history(*HISTORY_EVENTS, session=address.session, newest_first=True, limit=limit),
+            self.journal.history(ConversationCompacted, session=address.session, newest_first=True, limit=1),
+        )
+        summary = next((c for c in compacted if c.conversation_id == conversation), None)
+        ours = after(in_conversation(reversed(events), conversation), summary.through if summary else None)
+        return summary, from_a_turn(addressed(ours))
 
     async def last_said(self, address: Address, conversation: str | None, person: PersonId) -> UserTurn | None:
         """What `person` said last in `conversation`, if anything: how they speak there now (others may share it)."""

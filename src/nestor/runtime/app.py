@@ -50,6 +50,7 @@ from nestor.modules.conversation import (
     Agent,
     AgentSettings,
     Attachments,
+    Compaction,
     Mentions,
     ModelChoice,
     RunningNotes,
@@ -462,6 +463,14 @@ class Nestor:
             timezone=config.persona.timezone,
             known_chars=config.memory.shown_chars,
         )
+        self.compaction = Compaction(
+            self.agent.conversations,
+            model("memory.consolidation", roles["consolidation"]),
+            self.household,
+            assistant=config.persona.name,
+            timezone=config.persona.timezone,
+            settings=self.agent.settings,
+        )
         self.upkeep = (
             Upkeep(
                 self.journal,
@@ -559,6 +568,7 @@ class Nestor:
             self.activity,
             self.consolidator,
             *([self.upkeep] if self.upkeep else []),
+            self.compaction,
             *updates,
         ]
 

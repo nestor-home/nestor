@@ -1,14 +1,15 @@
 """A past conversation as it was heard, rebuilt from the journal: who said what, and when, in the household's
 clock, with the tools Nestor used in it, briefly (a question answered by a tool is otherwise an empty exchange).
-What the consolidation reads, and what `read_conversation` gives back.
+What the consolidation and the compaction read, and what `read_conversation` gives back.
 
 A conversation is followed by its id, whatever session its turns were written under."""
 
 import json
+from collections.abc import Iterable
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from nestor.core import shorten
+from nestor.core import Event, shorten
 from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolReturned
 from nestor.modules.conversation.events import AnswerCut, AnswerWithheld, AssistantTurn, NotificationTurn, UserTurn
 from nestor.modules.conversation.history import addressed, heard, in_conversation
@@ -17,6 +18,16 @@ from nestor.modules.journal import Journal
 
 ARGUMENTS = 120  # characters of a call's arguments kept
 OUTPUT = 300  # characters of what it gave back
+TRANSCRIBED = (
+    UserTurn,
+    NotificationTurn,
+    AssistantTurn,
+    AnswerCut,
+    AnswerWithheld,
+    ToolCalled,
+    ToolCompleted,
+    ToolReturned,
+)
 
 
 async def transcript(
@@ -24,25 +35,22 @@ async def transcript(
 ) -> list[str]:
     """One line per message and per tool call, in the order they happened; an answer cut short keeps only what was
     heard of it, and talk the assistant kept silent on (not said to it) is left out."""
-    events = await journal.history(
-        UserTurn,
-        NotificationTurn,
-        AssistantTurn,
-        AnswerCut,
-        AnswerWithheld,
-        ToolCalled,
-        ToolCompleted,
-        ToolReturned,
-        since=since,
-    )
+    events = await journal.history(*TRANSCRIBED, since=since)
     ours = sorted(
         addressed(in_conversation(events, conversation)), key=lambda e: e.at
     )  # as it happened, whenever written
-    cut = heard(ours)
-    called = {e.call_id: e for e in ours if isinstance(e, ToolCalled)}
+    return lines(ours, household, assistant=assistant, timezone=timezone)
+
+
+def lines(events: Iterable[Event], household: Household, *, assistant: str, timezone: str) -> list[str]:
+    """`events` of one conversation, in order, as the lines of its transcript: the messages and the tools' calls
+    (`TRANSCRIBED`); the rest is left out."""
+    events = list(events)
+    cut = heard(events)
+    called = {e.call_id: e for e in events if isinstance(e, ToolCalled)}
     zone = ZoneInfo(timezone)
-    lines = []
-    for event in ours:
+    found = []
+    for event in events:
         if isinstance(event, UserTurn):
             said, who = event.text, household.name_of(event.person, "Someone")
         elif isinstance(event, NotificationTurn):  # what Nestor brought in (a task's result): its answer needs it
@@ -57,5 +65,5 @@ async def transcript(
         else:
             continue
         if said:
-            lines.append(f"[{event.at.astimezone(zone):%H:%M}] {who}: {said}")
-    return lines
+            found.append(f"[{event.at.astimezone(zone):%H:%M}] {who}: {said}")
+    return found

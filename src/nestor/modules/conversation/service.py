@@ -124,7 +124,11 @@ class ModelChoice:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AgentSettings:
     max_tool_rounds: int = 6
-    history_events: int = 60
+    history_events: int = 60  # the latest events of a session a turn reads its conversation from
+    # a conversation whose events since its summary pass this many is summed up again, in the background
+    # (`Compaction`); below `history_events` by more than a turn, so that a summary that keeps up leaves nothing out
+    compact_after_events: int = 40
+    compact_keeps_events: int = 16  # what stays word for word: the latest turns, a person's first, this many events
     slow_after_s: float = 4.0  # the surface shows again that the turn was heard when the first words take longer
     # how long a turn waits for a tool before it goes on in the background: a voice cannot stay silent long
     spoken_tool_wait_s: float = 3.0

@@ -15838,6 +15838,7 @@
           "notification",
           "alert",
           "consolidation",
+          "compaction",
           "indexing",
           "enrollment",
           "task",

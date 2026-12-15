@@ -37,6 +37,7 @@ journal-answer-files = { $count ->
    *[other] { $assistant } sent { $count } files with its answer
 }
 journal-detail-heard = Heard: { $heard }
+journal-conversation-compacted = Start of a long conversation summarized for { $assistant }
 
 journal-tool-called = Tool { $tool } called
 journal-tool-completed = Tool { $tool } finished in { NUMBER($seconds, maximumFractionDigits: 1) } s

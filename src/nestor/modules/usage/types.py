@@ -17,6 +17,7 @@ class CallPurpose(StrEnum):
     NOTIFICATION = "notification"  # telling someone of a task, an alert, a message
     ALERT = "alert"  # sorting what came in for the alerts
     CONSOLIDATION = "consolidation"  # summing up a conversation that ended into memory
+    COMPACTION = "compaction"  # summing up the start of a long conversation, read by the model in its place
     INDEXING = "indexing"  # embedding memories and episodes to find them by meaning
     ENROLLMENT = "enrollment"  # recording a person's voice
     TASK = "task"  # work delegated to an executor, and what it asks of Nestor meanwhile

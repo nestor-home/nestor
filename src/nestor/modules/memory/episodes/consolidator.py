@@ -17,12 +17,12 @@ from zoneinfo import ZoneInfo
 from nestor.core import Component, ContractError, PersonId, ProviderError, utc_now
 from nestor.modules.channels import Address, Exchange, Medium
 from nestor.modules.cognition.model import LanguageModel, Message, ModelRequest, Role, json_answer
+from nestor.modules.conversation import transcript
 from nestor.modules.conversation.events import AnswerWithheld, AssistantTurn, NotificationTurn, UserTurn
 from nestor.modules.household import Household
 from nestor.modules.journal import Journal
 from nestor.modules.memory.episodes.events import EpisodeSummarized
 from nestor.modules.memory.episodes.service import Episodes
-from nestor.modules.memory.episodes.transcript import transcript
 from nestor.modules.memory.episodes.types import Episode, how
 from nestor.modules.memory.service import Memories, filed, placed
 from nestor.modules.memory.types import HOUSEHOLD, SHOWN_CHARS, Memory, Place

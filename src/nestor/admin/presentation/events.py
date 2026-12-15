@@ -60,6 +60,7 @@ from nestor.modules.conversation import (
     AnswerWithheld,
     AssistantTurn,
     Attached,
+    ConversationCompacted,
     HandledAtHome,
     NotificationTurn,
     PassedByHome,
@@ -173,6 +174,7 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         AnswerWithheld,
         HandledAtHome,
         PassedByHome,
+        ConversationCompacted,
         ModelFellBack,
     ),
     Kind.DELIVERY: (
@@ -393,6 +395,12 @@ class EventDescriber:
             ),
             AnswerCut: lambda e: self._line(
                 e, Message.of("journal-answer-cut"), detail_message=Message.of("journal-detail-heard", heard=e.heard)
+            ),
+            ConversationCompacted: lambda e: self._line(
+                e,
+                Message.of("journal-conversation-compacted", assistant=self.assistant),
+                detail=e.summary,
+                channels=[e.address],
             ),
             ToolCalled: lambda e: self._line(
                 e,

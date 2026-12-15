@@ -1045,13 +1045,15 @@ async def test_questions_and_what_the_home_does_not_understand_go_to_the_model(
 ) -> None:
     home = Home()
     model = ScriptedModel("Il fait 21 degrés.", "Une blague.")
-    agent = make_agent(model=model, commands=home, surfaces=NODS, settings=AgentSettings(history_events=1))
+    agent = make_agent(model=model, commands=home, surfaces=NODS, settings=AgentSettings(history_events=2))
     assert await agent.respond(message("Quelle température au salon ?", VOICE)).collect() == ("Il fait 21 degrés.",)
     assert await agent.respond(message("Raconte une blague", VOICE)).collect() == ("Une blague.",)
     assert await journal.history(HandledAtHome) == []
     assert [p.reason for p in await journal.history(PassedByHome)] == [Passed.QUESTION, Passed.NOT_UNDERSTOOD]
     read_by_model = [m.content for m in model.requests[-1].messages[1:]]
-    assert read_by_model == ["Il fait 21 degrés.", "Raconte une blague"], "what the home passed takes no room"
+    assert read_by_model == ["Quelle température au salon ?", "Il fait 21 degrés.", "Raconte une blague"], (
+        "what the home passed takes no room"
+    )
 
 
 async def test_why_the_home_left_the_words_to_the_model_is_kept_when_the_answer_is_cut_before_it_is_written(

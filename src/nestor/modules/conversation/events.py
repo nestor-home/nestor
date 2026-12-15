@@ -104,6 +104,17 @@ class AnswerFailed(Event, event_type="conversation.turn.failed"):
     exchange: Exchange
 
 
+class ConversationCompacted(Event, event_type="conversation.compacted"):
+    """The start of a long conversation, summed up for the model in place of its turns (`Compaction`): `summary`
+    covers every turn up to `through` (a turn id) and the earlier summary of it, if any. Only that conversation's
+    history reads it."""
+
+    address: Address
+    conversation_id: str
+    through: str
+    summary: str
+
+
 class AnswerCut(Event, event_type="conversation.turn.cut"):
     """The user cut in while a fully written answer was still being spoken: only `heard` reached them."""
 
