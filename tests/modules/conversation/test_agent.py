@@ -176,6 +176,26 @@ async def test_a_satellite_turn_is_said_on_a_shared_device_and_a_sensitive_actio
     assert "confirmed" in model.requests[3].messages[-1].content
 
 
+@pytest.mark.parametrize(("check", "opened"), [("yes", True), ("maybe", False)], ids=["said to it", "unsure"])
+async def test_a_follow_up_the_listening_filter_finds_said_to_the_assistant_runs_a_sensitive_action_at_once(
+    make_agent: MakeAgent, check: str, opened: bool
+) -> None:
+    done: list[Address] = []
+
+    async def garage(arguments: Mapping[str, object], context: ToolContext) -> str:
+        done.append(context.address)
+        return "ouvert"
+
+    sensitive = replace(tool("open_garage", garage), risk=Risk.SENSITIVE)
+    agent = make_agent(
+        model=ScriptedModel(ToolCall("c1", "open_garage"), "C'est ouvert."),
+        tools=[sensitive],
+        addressed=ScriptedModel(check),
+    )
+    await agent.respond(message("Et ouvre le garage", VOICE, aside=True)).collect()
+    assert done == ([VOICE] if opened else []), "only a clear yes vouches, as a wake word does"
+
+
 class Seeing(ScriptedModel):
     vision = True
 
