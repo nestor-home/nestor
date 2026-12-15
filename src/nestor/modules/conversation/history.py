@@ -101,14 +101,24 @@ def _looked(text: str, seen: Sequence[FileRef], shown: Shown, sees: bool) -> tup
     return "\n".join(p for p in (text, *(_note(a, shown, sees) for a in attached)) if p), images
 
 
-def user_message(turn: UserTurn, *, name: str | None = None, shown: Shown | None = None, sees: bool = False) -> Message:
-    """A person's message as the model reads it: their words, labelled with `name` on a shared device, and a note for
-    each file that came with it. `shown` are the files the model looks at itself, by digest; `sees` tells whether it
-    sees images at all. What it cannot see or hear is said, so that it tells the person rather than ignore it."""
+def user_message(
+    text: str,
+    attachments: Sequence[Attached],
+    speaker: Speaker,
+    *,
+    names: Names | None = None,
+    shown: Shown | None = None,
+    sees: bool = False,
+) -> Message:
+    """A person's message as the model reads it (a `UserTurn`, or one not written yet): their words, labelled on a
+    shared device with who said it when `names` knows, and a note for each file that came with it. `shown` are the
+    files the model looks at itself, by digest; `sees` tells whether it sees images at all. What it cannot see or hear
+    is said, so that it tells the person rather than ignore it."""
     shown = shown or {}
-    files = [shown[a.blob.digest] for a in turn.attachments if a.blob.digest in shown]
-    notes = [_note(a, shown, sees) for a in turn.attachments]
-    words = f"[{name}] {turn.text}" if name and turn.text else turn.text
+    name = names(speaker) if names and speaker.by is not Identified.ACCOUNT else None
+    files = [shown[a.blob.digest] for a in attachments if a.blob.digest in shown]
+    notes = [_note(a, shown, sees) for a in attachments]
+    words = f"[{name}] {text}" if name and text else text
     return Message.user(
         "\n".join(part for part in (*notes, words) if part),
         images=tuple(f for f in files if isinstance(f, Image)),
@@ -168,8 +178,8 @@ def to_messages(
     messages: list[Message] = []
     for event in events:
         if isinstance(event, UserTurn):
-            name = names(event.speaker) if names and event.speaker.by is not Identified.ACCOUNT else None
-            messages.append(user_message(event, name=name, shown=shown, sees=sees))
+            said = user_message(event.text, event.attachments, event.speaker, names=names, shown=shown, sees=sees)
+            messages.append(said)
         elif isinstance(event, NotificationTurn):
             notification = Notification(event.text, event.about, seen=event.seen)
             messages.append(notification_message(notification, shown, sees))

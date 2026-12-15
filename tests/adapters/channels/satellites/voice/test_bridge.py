@@ -177,7 +177,7 @@ class _Patient(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return None
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         self.replies.append(_Going(message.text, went_on=self.went_on))
         return self.replies[-1]
 
@@ -240,7 +240,7 @@ class _FailingAssistant(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return PersonId("mathis")
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         return self._reply()
 
 
@@ -318,7 +318,7 @@ class _Doing(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return None
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         return _Done()
 
 

@@ -40,6 +40,16 @@ class LocalAnswer:
     done: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class Recognised:
+    """An action the home system's own assistant understood, nothing done yet: the words and the language to do it
+    with, and what it would act on (`done`, for the model, in English)."""
+
+    text: str
+    language: str
+    done: str
+
+
 class ReplyPhase(StrEnum):
     """Where an answer being produced stands."""
 

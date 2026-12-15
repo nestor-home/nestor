@@ -34,7 +34,7 @@ class _Assistant(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return PersonId("mathis")
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         return _ThinkingAloud()
 
 

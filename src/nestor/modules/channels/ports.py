@@ -79,8 +79,19 @@ class Reply(ABC):
     async def continued(self, message: InboundMessage) -> "Reply | None":
         """The person was not done: `message` goes on with what this answers, of which nothing was heard yet. The
         answer stops, leaving nothing of itself in the conversation, and the reply to both takes its place, in the same
-        turn. `None` when it cannot (it already acted): the channel then interrupts it and answers `message` alone."""
+        turn. `None` when it cannot (it already acted): the channel then interrupts it and answers `message` alone. The
+        reply to both is provisional when this one was and is not confirmed yet."""
         return None
+
+    async def confirm(self) -> None:
+        """The message a provisional reply answers is complete (`Assistant.respond`): it goes on as an ordinary reply,
+        heard at once, with what it wrote so far. Nothing to do for an ordinary reply; twice is once."""
+        return
+
+    async def drop(self) -> None:
+        """The message a provisional reply answers was not complete after all, or not what the person said: it stops,
+        leaving nothing in the conversation (only what its model calls cost is recorded). Only before `confirm`."""
+        raise ContractError("only a provisional reply that is not confirmed can be dropped")
 
     async def answers(self) -> AsyncIterator[Answer | Signal]:
         """Each complete message with its attachments, as soon as it ends, and the signals where they happen."""
@@ -131,7 +142,11 @@ class Assistant(ABC):
         asks nothing: it serves whoever is there (`InboundMessage.sender` is `None`)."""
 
     @abstractmethod
-    def respond(self, message: InboundMessage) -> Reply: ...
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
+        """The reply to `message`. `provisional`: the message may not be complete yet (a voice that paused, as LiveKit
+        and Pipecat anticipate a turn): the reply prepares everything and starts its model, but nothing comes out of it
+        until `Reply.confirm` (no word, no signal, no tool call, nothing in the conversation); `Reply.drop` abandons
+        it. An interruption before `confirm` drops it."""
 
     def anticipate(self, message: InboundMessage) -> None:
         """`message` is about to be answered, once something else is known (who said it, from their voice): start

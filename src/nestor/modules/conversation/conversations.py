@@ -258,10 +258,10 @@ class Conversations:
             if not queue.users:
                 del self._queues[session]
 
-    async def turn(self, address: Address, medium: Medium) -> Turn:
+    async def turn(self, address: Address, medium: Medium, *, turn_id: str | None = None) -> Turn:
         """A new turn in this session: in its open conversation, or in a new one when the last turn is
         too old. Nothing awaits between the decision and its record, so two turns starting together
-        land in the same conversation."""
+        land in the same conversation. `turn_id`: the id it was given before it opened (a provisional reply's)."""
         await self._load()
         now = self._clock()
         current = self._live(address, medium, now)
@@ -269,7 +269,7 @@ class Conversations:
             current = self._open[address] = _Open(new_id(), now)
         else:
             current.last = now
-        return Turn(self, address, Exchange(conversation_id=current.id, turn_id=new_id()))
+        return Turn(self, address, Exchange(conversation_id=current.id, turn_id=turn_id or new_id()))
 
     async def history(
         self,
