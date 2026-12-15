@@ -94,7 +94,6 @@ class Courier(Component):
         unprompted: bool,
         origin: Address | None = None,
         written: bool = False,
-        private: bool = False,
         to: Address | None = None,
     ) -> Sent | None:
         """Deliver now what `notification` brings to `person`; returns where and whether the agent told something
@@ -106,9 +105,11 @@ class Courier(Component):
         asked (a slow tool's result, a task's, a confirmation's); only then does presence choose the place, and is
         what was said aloud and got no reaction written after a while.
         `to` is a place asked for (a channel someone named): it is written there, whatever the policy.
-        `private`: its content is the person's (a mail): aloud, others may hear, so the room only hears that something
-        waits for them once the content is written; aloud in full only with nowhere to write. Files (a document a
-        task made) cannot be said either: written with them, and the room hears what it brings."""
+        A private notification (`Notification.private`: its content is the person's, a mail): aloud, others may hear, so
+        the room only hears that something waits for them once the content is written; aloud in full only with nowhere
+        to write. Files (a document a task made) cannot be said either: written with them, and the room hears what it
+        brings."""
+        private = notification.private is not None
         plan = (
             Plan(spoken=None, written=to, reason=Message.of("delivery-place-asked", channel=to.channel))
             if to
