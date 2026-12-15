@@ -27,7 +27,7 @@ src/nestor/
 │   └── exceptions.py     error hierarchy
 ├── modules/              domain modules
 │   ├── channels/         entry points (voice, messaging, web) and the assistant they reach
-│   ├── conversation/     the central agent (Agent), persona, history rebuilt from the journal
+│   ├── conversation/     the central agent (Agent), persona, history rebuilt from the journal (its start summed up once long)
 │   ├── cognition/
 │   │   ├── model/        the central agent's language model
 │   │   ├── tools/        direct tools, the toolbox that runs and logs them

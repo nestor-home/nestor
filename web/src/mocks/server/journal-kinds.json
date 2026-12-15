@@ -8,6 +8,7 @@
   "conversation.turn.withheld": "conversation",
   "conversation.turn.home": "conversation",
   "conversation.turn.home.passed": "conversation",
+  "conversation.compacted": "conversation",
   "conversation.titled": "conversation",
   "model.fell-back": "conversation",
   "initiative.considered": "delivery",

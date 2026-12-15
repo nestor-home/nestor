@@ -1,7 +1,7 @@
 """How the journal's turns read as the model's messages: pure functions, used by `Conversations.history`."""
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Protocol
+from typing import Protocol, TypeGuard
 
 from nestor.core import Event, byte_size
 from nestor.modules.channels import AttachmentKind, Exchange
@@ -52,6 +52,32 @@ def addressed[E: InExchange](events: Iterable[E]) -> list[E]:
     events = list(events)
     aside = {e.exchange for e in events if isinstance(e, AnswerWithheld)}
     return [e for e in events if e.exchange is None or e.exchange not in aside]
+
+
+def opens(event: object) -> TypeGuard[UserTurn | NotificationTurn]:
+    """Whether `event` opens a turn: a person's message, or a notification of Nestor's."""
+    return isinstance(event, UserTurn | NotificationTurn)
+
+
+def after[E: InExchange](events: Sequence[E], through: str | None) -> list[E]:
+    """The events of one conversation, in order, after those of turn `through`, the last its summary covers (the
+    events of a turn follow each other: one turn at a time per session). All of them when nothing is summed up or when
+    that turn is earlier than they are."""
+    covered = [i for i, e in enumerate(events) if e.exchange is not None and e.exchange.turn_id == through]
+    return list(events[covered[-1] + 1 :] if covered else events)
+
+
+def from_a_turn[E](events: Sequence[E]) -> list[E]:
+    """The events from the first that opens a turn: a window of the journal never begins halfway through one (an
+    answer without what it answers, a tool's result without its call)."""
+    start = next((i for i, e in enumerate(events) if opens(e)), len(events))
+    return list(events[start:])
+
+
+def summary_message(summary: str) -> Message:
+    """The summary of the start of a conversation (`ConversationCompacted`) as the model reads it, before the turns
+    that follow it: a user-role message that says what it is, not said by anyone in the conversation."""
+    return Message.user(f"[The start of this conversation, summed up, not said by anyone here]\n{summary}")
 
 
 def _done_at_home(event: HandledAtHome) -> str:

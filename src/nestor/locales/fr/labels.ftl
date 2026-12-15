@@ -172,6 +172,7 @@ usage-purpose = { $purpose ->
     [title] titres
     [alert] alertes
     [consolidation] mémoire
+    [compaction] conversations longues
     [indexing] recherche dans la mémoire
     [enrollment] enregistrement de voix
     [task] tâches
