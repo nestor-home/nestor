@@ -222,7 +222,9 @@ async def test_the_plugin_builds_an_executor_described_by_its_configuration(tmp_
     settings = ClaudeCodeSettings(
         command=[sys.executable], working_directory=tmp_path, description="corriger le code", api_key="sk-ant-x"
     )
-    executor = build(settings, "claude", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
+    executor = build(
+        settings, "claude", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
+    )
     assert (executor.name, executor.description, executor.brand) == ("claude", "corriger le code", "claude-code")
     assert executor.details() == {"permission_mode": "dontAsk"} and executor.health() is Health.STARTED
 

@@ -141,7 +141,10 @@ class Nestor:
         self.localizer = FluentLocalizer(catalogue_dirs(["nestor", *registry.packages()]), default=Locale("en"))
         self.ice = config.ice.servers()  # every live peer's, the admin's browser included
         services = Services(
-            data_dir=config.data_dir, localizer=self.localizer, locale=Locale(config.persona.locale), ice=self.ice
+            data_dir=config.data_dir,
+            localizer=self.localizer,
+            languages=config.persona.languages,
+            ice=self.ice,
         )
         self.plugged: list[Plugged] = []  # every adapter built from the configuration, in build order
         environ = os.environ if environ is None else environ
@@ -436,7 +439,7 @@ class Nestor:
             self.alert_book,
             self.household,
             self.courier,
-            Triage(model("alerts.model", roles["alerts"]), language=config.persona.language),
+            Triage(model("alerts.model", roles["alerts"]), language=config.persona.locale),
             self.sources,
         )
         self.consolidator = Consolidator(
@@ -447,7 +450,7 @@ class Nestor:
             self.household,
             over_after_s=self.agent.conversations.over_after_s,
             assistant=config.persona.name,
-            language=config.persona.language,
+            language=config.persona.locale,
             timezone=config.persona.timezone,
             known_chars=config.memory.shown_chars,
         )
@@ -459,7 +462,7 @@ class Nestor:
                 self.household,
                 at=config.memory.upkeep_at,
                 assistant=config.persona.name,
-                language=config.persona.language,
+                language=config.persona.locale,
                 timezone=config.persona.timezone,
             )
             if config.memory.upkeep_at is not None
@@ -470,7 +473,7 @@ class Nestor:
             model("agent.titles", roles["titles"]),
             [c.channel_id for c in self.channels if c.titled],
             assistant=config.persona.name,
-            language=config.persona.language,
+            language=config.persona.locale,
         )
         self.activity = ActivityMonitor(
             self.journal, self.agent.replies, self.tasks, quiet_hours=quiet_hours, timezone=config.persona.timezone

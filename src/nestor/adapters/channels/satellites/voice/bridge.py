@@ -11,6 +11,7 @@ and announcements wait until it sleeps and nobody speaks near it.
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 
@@ -23,15 +24,17 @@ from pipecat.frames.frames import (
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
+    TranscriptionFrame,
     TTSTextFrame,
 )
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor, FrameProcessorSetup
 
-from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame
+from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame, words_in
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.core import ProviderError
+from nestor.core.i18n import Locale
 from nestor.modules.channels import Address, Assistant, InboundMessage, Medium, Reply, Signal
 
 logger = logging.getLogger(__name__)
@@ -75,6 +78,27 @@ class PlayedText(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+class HeardLanguage(FrameProcessor):
+    """Placed after the transcription: of the household's languages, the one a turn was heard in, as its transcriptions
+    say (`recognised`): the one most of its words were heard in. `take` gives it once the turn ends."""
+
+    def __init__(self, recognised: Callable[[str | None], Locale | None]) -> None:
+        super().__init__()
+        self._recognised = recognised
+        self._words: Counter[Locale] = Counter()
+
+    def take(self) -> Locale | None:
+        """The language of the turn that ended, `None` when no transcription said one; the next turn starts afresh."""
+        counted, self._words = self._words, Counter()
+        return counted.most_common(1)[0][0] if counted else None
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        await super().process_frame(frame, direction)
+        if isinstance(frame, TranscriptionFrame) and (language := self._recognised(frame.language)):
+            self._words[language] += words_in(frame.text)
+        await self.push_frame(frame, direction)
+
+
 @dataclass(slots=True)
 class _Answer:
     """The reply being spoken: `start` identifies it on its way to the speaker."""
@@ -88,7 +112,8 @@ class AssistantBridge(FrameProcessor):
     """Turns each user turn into a message for the assistant and streams its reply to the synthesis.
 
     - Whoever speaks to the awake device is answered: a satellite is a place. Each turn names the device that heard it
-      (`device`), its surface. `listener`, when voices are recognised, says who it was.
+      (`device`), its surface, and the language it was heard in (`language`). `listener`, when voices are recognised,
+      says who it was.
     - One reply at a time: a new turn or the user cutting in drops the current one, and a reply cut
       before its end is interrupted with the text played so far; one cut before a word of it was heard is `held`
       until the next turn, which continues it (`Reply.continued`).
@@ -109,6 +134,7 @@ class AssistantBridge(FrameProcessor):
         device: str,
         played: PlayedText,
         gate: WakeGate,
+        language: HeardLanguage | None = None,
         listener: VoiceListener | None = None,
         quiet_s: float = 0.5,
         shown: Callable[[str], None] | None = None,
@@ -121,6 +147,7 @@ class AssistantBridge(FrameProcessor):
         self._shown = shown
         self._played = played
         self._gate = gate
+        self._language = language
         self._quiet_s = quiet_s
         self._answer: _Answer | None = None
         self._held: _Answer | None = None  # cut before a word of it was heard: the next turn may go on with it
@@ -169,6 +196,7 @@ class AssistantBridge(FrameProcessor):
 
     async def _on_turn(self, context: LLMContext) -> None:
         text = _last_user_text(context)
+        language = self._language.take() if self._language else None
         context.set_messages([])  # the conversation lives in the assistant, not in the pipeline
         previous = await self._drop()
         if previous is None or not self._unheard(previous):
@@ -188,6 +216,7 @@ class AssistantBridge(FrameProcessor):
             medium=Medium.SPOKEN,
             aside=self._gate.answered,
             device=self._device,
+            language=language,
         )
         self._assistant.anticipate(message)  # meanwhile: who spoke, what was said before
         wait_s = self._assistant.voice_wait_s

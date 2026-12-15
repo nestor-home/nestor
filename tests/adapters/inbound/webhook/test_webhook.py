@@ -132,7 +132,7 @@ async def test_each_hook_has_its_own_secret_and_kind(tmp_path: Path) -> None:
 
 def test_two_hooks_of_one_name_are_refused_by_the_configuration(tmp_path: Path) -> None:
     hook = {"name": "github", "kind": "github", "secret": SECRET}
-    services = Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("en"))
+    services = Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("en"),))
     with pytest.raises(ContractError, match="same name"):
         plugin.create({"hooks": [hook, hook]}, "webhooks", services)
 

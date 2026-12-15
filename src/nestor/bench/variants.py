@@ -29,7 +29,7 @@ from pydantic import ValidationError
 from nestor.bench.errors import BenchError
 from nestor.bench.ports import Knobs, Suite
 from nestor.core import Component, ModelType
-from nestor.core.i18n import Locale, Localizer, Message
+from nestor.core.i18n import Localizer, Message
 from nestor.modules.channels import SpeechModel, TranscriptionModel
 from nestor.modules.cognition import LanguageModel
 from nestor.modules.cognition.delegation import Executor
@@ -71,7 +71,7 @@ class Variant[K: Knobs]:
         return {
             "source": str(self.source),
             "models": {role: dict(d) for role, d in self.described.items()},
-            "persona": {"locale": self.config.persona.locale, "language": self.config.persona.language},
+            "persona": {"languages": list(self.config.persona.languages)},
             "bench": self.knobs.model_dump(mode="json"),
         }
 
@@ -92,7 +92,7 @@ def load_variant[K: Knobs](
         raise BenchError(Message.of("bench-variant-invalid", path=str(path), problems=problems(error))) from None
     merged = DEFAULTS | {k: _over(DEFAULTS.get(k), v) for k, v in fragment.items()}
     config = validate_config(merged, environ if environ is not None else environment(path), origin=str(path))
-    services = Services(data_dir=config.data_dir, localizer=localizer, locale=Locale(config.persona.locale))
+    services = Services(data_dir=config.data_dir, localizer=localizer, languages=config.persona.languages)
     plugged: list[Plugged] = []
     built = build_models(config, registry, services, plugged)
     answering = [k for k, m in config.models.items() if m.type is ModelType.LANGUAGE]

@@ -445,7 +445,7 @@ async def test_close_can_be_called_twice() -> None:
 async def test_the_plugin_builds_an_executor_described_by_its_configuration(tmp_path: Any) -> None:
     raw = {"base_url": BASE_URL, "api_key": API_KEY, "model": "Richie", "description": "search the web"}
     executor = plugin.create(
-        raw, "hermes", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
+        raw, "hermes", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
     )
     assert isinstance(executor, HermesExecutor) and executor.description == "search the web"
     assert API_KEY not in repr(HermesSettings.model_validate(raw))

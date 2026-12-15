@@ -3,7 +3,8 @@ this machine, so nothing said leaves the house and no key is needed.
 
 `model` names one of the catalogue (`catalogue.py`), downloaded once from the sherpa-onnx releases into
 `<data_dir>/models/speech/`, checked against its pinned sha256 and unpacked there. Parakeet TDT v3 hears 25 European
-languages, French and English among them, and finds the language by itself: there is nothing to set.
+languages, French and English among them, and finds the language by itself: it cannot keep to the household's, and
+does not say which it heard.
 
 Recordings (a voice message, OGG/Opus or any format FFmpeg reads) are decoded by PyAV, which the voice extra
 installs. The voice of satellites runs it segment by segment: the pipeline's voice activity detection cuts each

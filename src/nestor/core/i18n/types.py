@@ -39,6 +39,15 @@ def language_of(locale: Locale | str) -> str:
     return str(locale).replace("_", "-").split("-")[0].lower()
 
 
+def among(code: str | None, languages: Iterable[Locale]) -> Locale | None:
+    """The one of `languages` that `code` names (`fr`, `fr-FR` and `fr_CA` all name `fr-FR`, as `negotiate` finds it),
+    `None` when it names none of them or is none."""
+    return (negotiate(code, languages, _NONE) or None) if code else None
+
+
+_NONE = Locale("")  # what `among` asks `negotiate` for when nothing matches
+
+
 def negotiate(wanted: Locale | str, available: Iterable[Locale], default: Locale) -> Locale:
     """The best available locale for `wanted`: exact, then same language, then `default`
     (BCP 47 lookup, RFC 4647 §3.4, without wildcards)."""

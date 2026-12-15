@@ -265,6 +265,9 @@ class TranscriptionModel(Model, ABC):
     How it streams (a realtime pipeline, its frames and timings) is the voice adapter's business: an implementation
     also gives that adapter what it runs. The core transcribes recordings (a voice message) through `transcribe`.
 
+    It is built with the household's languages (`Services.languages`, its own first) and hears speech among them, never
+    among all it knows; one that cannot keep to them says so in its plugin's card.
+
     Contract (checked by `nestor.testing.channels.TranscriptionModelContract`): `transcribe` returns what was said,
     stripped, empty when nothing was; a provider failure raises `ProviderError`, never a vendor exception.
     """

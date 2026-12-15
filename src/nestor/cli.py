@@ -196,7 +196,7 @@ def _init(config: Path) -> int:
         return 0
     name = _ask("Name of the assistant", "Nestor")
     person = _ask("Your first name", "Me")
-    locale = _ask(f"Language of the household ({', '.join(LANGUAGES)})", "en")
+    language = _ask(f"Language of the household ({', '.join(LANGUAGES)})", "en")
     timezone = _ask("Time zone", local_timezone())
     print(
         "The model: any OpenAI-compatible server. Local ones need no key: Ollama http://localhost:11434/v1,\n"
@@ -213,7 +213,7 @@ def _init(config: Path) -> int:
     setup = Setup(
         name=name,
         person=person,
-        locale=locale,
+        language=language,
         timezone=timezone,
         base_url=base_url,
         model=model,

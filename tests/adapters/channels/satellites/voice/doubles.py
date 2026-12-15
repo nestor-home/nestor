@@ -26,6 +26,7 @@ from nestor.adapters.channels.satellites.voice.speech import Speech
 from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.adapters.models.pipecat.eager import EagerSentenceFlush
 from nestor.core import Capability, PersonId, utc_now
+from nestor.core.i18n import Locale, among
 from nestor.modules.channels import Address, Assistant, InboundMessage, MessageEnd, Reply, Sender, Signal
 from nestor.modules.identity import Heard
 from nestor.modules.journal import Journal
@@ -143,6 +144,9 @@ class FakeSpeech(Speech):
 
     def tts(self) -> TTSService:
         return self._tts if isinstance(self._tts, TTSService) else self._tts()
+
+    def recognised(self, code: str | None) -> Locale | None:
+        return among(code, (Locale("fr-FR"),))
 
 
 class TimedReply(Reply):

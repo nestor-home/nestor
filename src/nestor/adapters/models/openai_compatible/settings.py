@@ -11,7 +11,6 @@ from nestor.adapters.models.openai_compatible.language import OpenAICompatibleLa
 from nestor.adapters.models.openai_compatible.speech import OpenAICompatibleSpeech
 from nestor.adapters.models.openai_compatible.transcription import OpenAICompatibleTranscription
 from nestor.adapters.models.openai_compatible.wire import ImageEndpoint
-from nestor.core.i18n import language_of
 from nestor.runtime.plugins import Services
 
 
@@ -101,8 +100,6 @@ def build_image(settings: OpenAICompatibleImageSettings, name: str, services: Se
 
 class OpenAICompatibleTranscriptionSettings(EndpointSettings):
     model: str  # whisper-1, gpt-4o-transcribe, whisper-large-v3-turbo (Groq), voxtral-mini-latest (Mistral)…
-    # what people speak, ISO 639-1; none: a recording's is found, the live voice names the household's
-    language: str | None = Field(default=None, min_length=2)
     timeout_s: PositiveFloat = Field(default=60.0, json_schema_extra={"advanced": True})
 
 
@@ -113,8 +110,7 @@ def build_transcription(
         base_url=settings.base_url,
         api_key=settings.api_key.get_secret_value() if settings.api_key else None,
         model=settings.model,
-        language=settings.language,
-        household=language_of(services.locale),
+        languages=services.languages,
         timeout_s=settings.timeout_s,
         provider=name,
     )

@@ -58,7 +58,7 @@ def api() -> Iterator[respx.MockRouter]:
 class TestTranscription(TranscriptionModelContract):
     def model(self) -> OpenAICompatibleTranscription:
         return OpenAICompatibleTranscription(
-            base_url=BASE_URL, api_key=KEY, model="whisper-1", language="fr", household="fr"
+            base_url=BASE_URL, api_key=KEY, model="whisper-1", languages=(Locale("fr-FR"),)
         )
 
     def recording(self) -> tuple[bytes, str, str]:
@@ -66,7 +66,7 @@ class TestTranscription(TranscriptionModelContract):
 
     def unavailable_model(self) -> OpenAICompatibleTranscription:
         return OpenAICompatibleTranscription(
-            base_url=BASE_URL, api_key="sk-revoked", model="whisper-1", language="fr", household="fr"
+            base_url=BASE_URL, api_key="sk-revoked", model="whisper-1", languages=(Locale("fr-FR"),)
         )
 
 
@@ -79,21 +79,23 @@ class TestSpeech(SpeechModelContract):
 
 
 def test_each_session_gets_its_own_services_and_speech_does_not_wait_for_more_text(tmp_path: Path) -> None:
-    services = Services(tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
+    services = Services(tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
     endpoint = {"base_url": "http://localhost:8880/v1"}  # a local server asks for no key
-    ears = transcription.create(endpoint | {"model": "whisper-1", "language": "fr"}, "ears", services)
+    ears = transcription.create(endpoint | {"model": "whisper-1"}, "ears", services)
     mouth = speech.create(endpoint | {"model": "kokoro", "voice": "ff_siwis"}, "mouth", services)
     assert isinstance(ears, TranscriptionModel) and isinstance(mouth, SpeechModel)
     assert ears.stt() is not ears.stt()
     assert isinstance(mouth.tts(), EagerSentenceFlush), "a complete sentence is spoken without waiting for more"
 
 
-@pytest.mark.parametrize(("language", "sent"), [("fr", b'name="language"\r\n\r\nfr\r\n'), (None, None)])
-async def test_a_recording_s_language_is_found_unless_one_is_set(
-    tmp_path: Path, api: respx.MockRouter, language: str | None, sent: bytes | None
+@pytest.mark.parametrize(
+    ("languages", "sent"), [(("fr-FR",), b'name="language"\r\n\r\nfr\r\n'), (("fr-FR", "en-GB"), None)]
+)
+async def test_a_recording_is_heard_in_the_household_s_language_unless_it_speaks_several(
+    tmp_path: Path, api: respx.MockRouter, languages: tuple[str, ...], sent: bytes | None
 ) -> None:
-    services = Services(tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
-    settings = {"base_url": BASE_URL, "api_key": KEY, "model": "whisper-1", "language": language}
+    services = Services(tmp_path, localizer=EchoLocalizer(), languages=tuple(Locale(code) for code in languages))
+    settings = {"base_url": BASE_URL, "api_key": KEY, "model": "whisper-1"}
     async with transcription.create(settings, "ears", services) as ears:
         assert isinstance(ears, TranscriptionModel)
         assert await ears.transcribe(b"bonjour", "audio/ogg") == "bonjour"

@@ -10,9 +10,10 @@ talk; a conversation is one exchange there, never merged across channels, and it
 replays to the model, as Assist's chat log does. What must outlive it belongs in memories.
 
 The open conversation of each session is kept in memory as turns are written (who spoke or was told in it, the
-medium people last spoke in, when its last turn ended) and forgotten once it is over: that is what a turn looks at to
-know where it belongs and what Nestor is doing elsewhere, never the whole journal. It is rebuilt from the journal on
-first use, so a restart keeps it while it lasts: the journal stays the source.
+medium people last spoke in, the language it is spoken in, when its last turn ended) and forgotten once it is over:
+that is what a turn looks at to know where it belongs, in which language, and what Nestor is doing elsewhere, never the
+whole journal. It is rebuilt from the journal on first use, so a restart keeps it while it lasts: the journal stays the
+source.
 
 This module is the only one that writes a conversation and reads it back, always in the journal: a `Turn` writes
 what happens in one turn (what opened it, the answers, a cut, a fallback), `history` reads a conversation as the
@@ -27,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from nestor.core import Event, PersonId, SessionId, new_id, utc_now
+from nestor.core.i18n import Locale
 from nestor.modules.channels import LONGEST_SILENCE_S, Address, AttachmentKind, Exchange, Medium
 from nestor.modules.cognition.model import Message, reads_whole
 from nestor.modules.cognition.tools import ToolCompleted
@@ -59,6 +61,7 @@ SOURCE = "agent"
 TOLD = 3  # the last answers of a thread read back before its next notification is answered
 SAID_LOOKBACK = 20  # the latest turns of a session looked through for what one person said last
 ELSEWHERE = 5  # the other open conversations a turn is told of
+SWITCH_WORDS = 3  # a spoken turn in another of the household's languages this long or longer changes the conversation's
 IMAGES = 4  # the last images of a conversation a model that sees them looks at again, every turn
 DOCUMENT_BYTES = 10_000_000  # a document larger than this is read as text, never sent whole
 DOCUMENTS = 2  # the last documents of a conversation a model that reads them whole reads again, every turn
@@ -82,8 +85,9 @@ class Turn:
         speaker: Speaker,
         attachments: tuple[Attached, ...] = (),
         mentions: tuple[Mentioned, ...] = (),
+        language: Locale | None = None,
     ) -> UserTurn:
-        """A person opened the turn."""
+        """A person opened the turn, said in `language` as its transcription heard it."""
         return await self._publish(
             UserTurn(
                 source=SOURCE,
@@ -95,6 +99,7 @@ class Turn:
                 exchange=self.exchange,
                 attachments=attachments,
                 mentions=mentions,
+                language=language,
             )
         )
 
@@ -215,6 +220,7 @@ class _Open:
     last: datetime  # when its latest turn began, or ended once it did
     people: dict[PersonId | None, None] = field(default_factory=dict)  # who spoke or was told in it, once each
     medium: Medium | None = None  # of its latest turn a person opened
+    language: Locale | None = None  # the one it is spoken in, once a spoken turn changed it from the household's
 
 
 class Conversations:
@@ -223,11 +229,13 @@ class Conversations:
         journal: Journal,
         *,
         ends_after_s: Callable[[Address, Medium], float],
+        languages: tuple[Locale, ...] = (Locale("en"),),
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         """`ends_after_s` gives the silence after which a turn at this address, through this medium,
-        opens a new conversation."""
+        opens a new conversation; `languages`, what the household speaks, its own first."""
         self.journal = journal
+        self._languages = languages
         self._ends_after_s = ends_after_s
         self._clock = clock
         self._open: dict[Address, _Open] = {}  # each session's latest conversation, until it is over
@@ -373,6 +381,15 @@ class Conversations:
         current = self._live(address, medium, self._clock())
         return current.id if current else None
 
+    async def language(self, address: Address, medium: Medium) -> Locale:
+        """The language of the session's open conversation for a turn through `medium`: the household's, until a
+        person speaks another of its languages there for a whole turn (`SWITCH_WORDS` words or more). A few words
+        heard as another language, or one the household does not speak, change nothing; what is typed neither (the
+        model follows the text)."""
+        await self._load()
+        current = self._live(address, medium, self._clock())
+        return current.language if current is not None and current.language else self._languages[0]
+
     def _live(self, address: Address, medium: Medium, now: datetime) -> _Open | None:
         current = self._open.get(address)
         return current if current is not None and self._open_at(address, medium, current.last, now) else None
@@ -414,6 +431,13 @@ class Conversations:
             current.people[event.person] = None
         if isinstance(event, UserTurn):
             current.medium = event.medium
+            if self._switches(event):
+                current.language = event.language
+
+    def _switches(self, said: UserTurn) -> bool:
+        """Whether `said` changes the language its conversation is spoken in: a whole turn its transcription heard in
+        one of the household's languages (what is typed says none)."""
+        return said.language in self._languages and len(said.text.split()) >= SWITCH_WORDS
 
 
 def _files(event: Event) -> Sequence[Attached]:

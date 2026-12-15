@@ -55,13 +55,12 @@ def test_a_new_home_gets_a_valid_configuration_and_private_secrets(tmp_path: Pat
 def test_a_first_configuration_is_in_english_unless_another_language_is_chosen(tmp_path: Path) -> None:
     initialise(tmp_path / "en" / "nestor.yaml", Setup(), login="me", password=PASSWORD)
     english = load_config(tmp_path / "en" / "nestor.yaml", env_of(tmp_path / "en" / ".env")).persona
-    assert (english.locale, english.language, english.timezone) == ("en", "English", "UTC")
+    assert (english.languages, english.timezone) == (("en",), "UTC")
 
-    chosen = Setup(locale="fr", timezone="Europe/Paris", voice=True)
+    chosen = Setup(language="fr", timezone="Europe/Paris", voice=True)
     initialise(tmp_path / "fr" / "nestor.yaml", chosen, login="moi", password=PASSWORD)
     french = load_config(tmp_path / "fr" / "nestor.yaml", env_of(tmp_path / "fr" / ".env"))
-    assert (french.persona.locale, french.persona.language, french.persona.timezone) == ("fr", "French", "Europe/Paris")
-    assert not {"language", "languages"} & french.models["ears"].settings().keys(), "found, never forced"
+    assert (french.persona.languages, french.persona.timezone) == (("fr",), "Europe/Paris")
 
 
 def test_telegram_is_written_only_when_asked_for(tmp_path: Path) -> None:
@@ -119,7 +118,7 @@ def test_every_language_nestor_speaks_can_be_chosen() -> None:
 @pytest.mark.parametrize(
     ("setup", "reason"),
     [
-        (lambda: Setup(locale="de"), "choose a language among en, fr"),
+        (lambda: Setup(language="de"), "choose a language among en, fr"),
         (lambda: Setup(timezone="Mars/Olympus"), "unknown time zone 'Mars/Olympus'"),
         (lambda: Setup(model=""), "name the model"),
     ],
@@ -169,8 +168,8 @@ def test_the_command_asks_then_writes(
     assert next(answers, None) is None, "every question was asked"
     loaded = load_config(config, env_of(tmp_path / ".env"))
     assert sign_in(loaded, "mathis")
-    assert (loaded.persona.locale, loaded.models["main"].settings()["base_url"]) == (
-        "en",
+    assert (loaded.persona.languages, loaded.models["main"].settings()["base_url"]) == (
+        ("en",),
         "https://openrouter.ai/api/v1",
     )
     assert [c.kind for c in loaded.channels] == ["web", "satellites", "telegram"]

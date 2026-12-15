@@ -596,7 +596,7 @@ def test_the_plugin_builds_a_named_connector_from_its_settings(tmp_path: Any) ->
     connector = plugin.create(
         {"poll_interval_s": 120},
         "gmail",
-        Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")),
+        Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),)),
     )
     assert isinstance(connector, GoogleConnector)
     assert (connector.name, connector.poll_interval_s, connector.info.kind) == ("gmail", 120, "google")

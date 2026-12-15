@@ -15,6 +15,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from nestor.core import ContractError, PersonId, ProviderError, new_id, shorten, utc_now
+from nestor.core.i18n import language_of
 from nestor.modules.channels import (
     Address,
     Assistant,
@@ -184,7 +185,10 @@ class Agent(Assistant):
         self.models, self.persona, self.journal, self.clock = models, persona, journal, clock
         self.surfaces, self.presence = surfaces or surfaces_of(), presence
         self.conversations = Conversations(
-            journal, ends_after_s=lambda address, medium: self.surfaces(address, medium).ends_after_s, clock=clock
+            journal,
+            ends_after_s=lambda address, medium: self.surfaces(address, medium).ends_after_s,
+            languages=persona.languages,
+            clock=clock,
         )
         self.household, self.toolbox = household, toolbox
         self.speakers = speakers or Speakers(journal, household)
@@ -288,7 +292,8 @@ class Agent(Assistant):
     ) -> Situation:
         """Where the assistant speaks this turn and who is there: on `surface`, to `speaker`, or by itself
         (`unprompted`) for `told`; who is home, as this speaker may be told (`presence`); its other open
-        conversations, whom they are with named only to someone known for sure (they tell where people are)."""
+        conversations, whom they are with named only to someone known for sure (they tell where people are); the
+        language it speaks in, when aloud."""
         person = self.household.person(speaker.person) if speaker.person else None
         known = speaker.person if speaker.private else None
         home = self.presence.told(known) if self.presence else None
@@ -302,6 +307,8 @@ class Agent(Assistant):
             )
             for o in await self.conversations.ongoing(besides=address)
         )
+        aloud = surface.medium is Medium.SPOKEN
+        language = await self.conversations.language(address, surface.medium) if aloud else None
         return Situation(
             surface=surface,
             speaker=speaker,
@@ -310,6 +317,7 @@ class Agent(Assistant):
             told=told,
             home=home,
             elsewhere=elsewhere,
+            language=language,
         )
 
     async def instructions(
@@ -547,7 +555,9 @@ class AgentReply(Reply):
         if self._turn is None:
             self._turn = await agent.conversations.turn(self._address, self._medium)
         self._attribute()  # in which turn
-        self._writing = asyncio.ensure_future(self._turn.said(words, self._medium, self._speaker, kept, self._mentions))
+        self._writing = asyncio.ensure_future(
+            self._turn.said(words, self._medium, self._speaker, kept, self._mentions, message.language)
+        )
         said = await asyncio.shield(self._writing)
         self._opened = True
         agent.speakers.remember(message, said)
@@ -557,7 +567,7 @@ class AgentReply(Reply):
         await self._end_message()
 
     async def _done_at_home(self, turn: Turn) -> bool:
-        """Whether the home system's own assistant did what the words ask first (`LocalCommands`), in the household's
+        """Whether the home system's own assistant did what the words ask first (`LocalCommands`), in the conversation's
         language: only an action, only where the surface shows it was done (`Signal.DONE`), never what may not be said
         to the assistant. Done, nothing is said and the surface shows it. Tried and failed, the model answers, the
         attempt in its history; what it left goes on to the model too."""
@@ -565,7 +575,8 @@ class AgentReply(Reply):
         commands = agent.commands
         if commands is None or self._may_keep_silent or not self._words or Signal.DONE not in self._surface.signals:
             return False
-        local = await commands.handle(self._words, agent.persona.primary_language)
+        language = await agent.conversations.language(self._address, self._medium)
+        local = await commands.handle(self._words, language_of(language))
         if isinstance(local, Passed):
             await turn.passed_by_home(local)
             return False

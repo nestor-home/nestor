@@ -80,10 +80,16 @@ class Services:
 
     data_dir: Path
     localizer: Localizer  # renders what adapters say to people (a channel's apology, a setup guide…)
-    locale: Locale  # the household's language (the persona's locale)
+    # what the household speaks (the persona's), its own first: what a transcription listens for
+    languages: tuple[Locale, ...]
     ice: IceServers = DIRECT  # how peers reach Nestor live: whatever opens WebRTC uses them
     # finds a model of `models` by key (see `model`); the runtime lends it once models are built
     models: Callable[[str, type[Model], tuple[str | int, ...]], Model] = field(default=_no_models)
+
+    @property
+    def locale(self) -> Locale:
+        """The household's language: the first it speaks."""
+        return self.languages[0]
 
     def model[M: Model](self, key: str, wanted: type[M], path: tuple[str | int, ...]) -> M:
         """The model of `models` an adapter's settings name by `key`, at `path` in those settings: the runtime

@@ -35,11 +35,11 @@ def test_a_variant_naming_only_the_model_under_test_runs_it_with_the_suites_knob
 
 def test_a_section_of_the_fragment_completes_the_defaults_rather_than_replacing_them(tmp_path: Path) -> None:
     text = "models: {m: {type: language, provider: oracle}}\n"
-    text += "persona: {language: French, locale: fr-FR}\nbench: {name: french}\n"
+    text += "persona: {languages: [fr-FR]}\nbench: {name: french}\n"
     variant = load(write_variant(tmp_path, "v", text))
-    assert (variant.name, variant.config.persona.language, variant.config.persona.name) == (
+    assert (variant.name, variant.config.persona.languages, variant.config.persona.name) == (
         "french",
-        "French",
+        ("fr-FR",),
         "Nestor",
     )
 
@@ -70,7 +70,7 @@ def test_what_a_run_keeps_of_a_variant_never_holds_a_secret(tmp_path: Path) -> N
 
 def test_a_variant_without_models_is_refused_as_a_configuration_would_be(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="models"):
-        load(write_variant(tmp_path, "v", "persona: {language: French}\n"))
+        load(write_variant(tmp_path, "v", "persona: {languages: [fr-FR]}\n"))
 
 
 def test_a_missing_variable_is_named_as_in_a_configuration(tmp_path: Path) -> None:
