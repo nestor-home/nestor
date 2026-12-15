@@ -39,12 +39,12 @@ def language_of(locale: Locale | str) -> str:
     return str(locale).replace("_", "-").split("-")[0].lower()
 
 
-def negotiate(wanted: Locale | str, available: Iterable[Locale], default: Locale) -> Locale:
-    """The best available locale for `wanted`: exact, then same language, then `default`
-    (BCP 47 lookup, RFC 4647 §3.4, without wildcards)."""
-    options = list(available)
+def among(code: str | None, languages: Iterable[Locale]) -> Locale | None:
+    """The one of `languages` that `code` names: exact, then same language (`fr`, `fr-FR` and `fr_CA` all name `fr-FR`),
+    `None` when it names none of them or is none (BCP 47 lookup, RFC 4647 §3.4, without wildcards)."""
+    options = list(languages)
     by_tag = {o.casefold(): o for o in options}
-    tag = str(wanted).replace("_", "-").casefold()
+    tag = str(code or "").replace("_", "-").casefold()
     while tag:
         if tag in by_tag:
             return by_tag[tag]
@@ -52,4 +52,9 @@ def negotiate(wanted: Locale | str, available: Iterable[Locale], default: Locale
         if same_language:
             return same_language[0]
         tag = tag.rpartition("-")[0]
-    return default
+    return None
+
+
+def negotiate(wanted: Locale | str, available: Iterable[Locale], default: Locale) -> Locale:
+    """The best available locale for `wanted` (`among`), else `default`."""
+    return among(wanted, available) or default

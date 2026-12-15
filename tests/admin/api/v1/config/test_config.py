@@ -27,9 +27,9 @@ async def test_the_schema_gives_every_section_and_every_installed_plugin_its_for
         schema = (await (await admin.api()).get("/api/v1/config/schema")).json()
         assert {"persona", "household", "agent", "alerts", "initiative", "admin", "data_dir"} <= set(schema["sections"])
         assert schema["section_titles"]["household"] == "Foyer"
-        locale = schema["sections"]["persona"]["properties"]["locale"]["x-nestor"]
-        assert locale["title"] == "Langue" and locale["help"].startswith("Ex. fr-FR")
-        assert locale["title_id"] == "config-persona-locale" and locale["group"] == "persona"
+        languages = schema["sections"]["persona"]["properties"]["languages"]["x-nestor"]
+        assert languages["title"] == "Langues" and languages["help"].startswith("Les langues du foyer")
+        assert languages["title_id"] == "config-persona-languages" and languages["group"] == "persona"
         slots = schema["slots"]
         assert slots["channels"]["shape"] == "list" and slots["channels"]["required"]
         assert slots["channels"]["title"] == "Canaux"

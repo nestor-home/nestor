@@ -282,7 +282,7 @@ class _UnheardAssistant(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return PersonId(sender.id)
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         return _Unheard()
 
 
@@ -473,7 +473,9 @@ async def test_only_addresses_of_this_channel_are_reachable(api: FakeBotApi) -> 
 
 async def test_the_plugin_names_the_channel_after_its_configured_instance(tmp_path: Path) -> None:
     channel = plugin.create(
-        {"token": TOKEN}, "family-bot", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
+        {"token": TOKEN},
+        "family-bot",
+        Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),)),
     )
     assert isinstance(channel, TelegramChannel)
     assert channel.channel_id == "family-bot"
@@ -487,7 +489,7 @@ async def test_the_plugin_names_the_channel_after_its_configured_instance(tmp_pa
 async def test_the_apology_is_the_households_language_unless_configured(
     tmp_path: Path, configured: dict[str, str], said: str
 ) -> None:
-    services = Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
+    services = Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
     channel = plugin.create({"token": TOKEN, **configured}, "bot", services)
     assert isinstance(channel, TelegramChannel) and channel._apology == said
     await channel.close()
@@ -497,7 +499,7 @@ async def test_the_apology_is_the_households_language_unless_configured(
 async def test_a_written_conversation_lasts_hours_unless_configured(
     tmp_path: Path, configured: dict[str, int], seconds: float
 ) -> None:
-    services = Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
+    services = Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
     channel = plugin.create({"token": TOKEN, **configured}, "bot", services)
     assert channel.conversation_ends_after_s == seconds
     await channel.close()
@@ -530,7 +532,7 @@ class _LookingAssistant(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return PersonId(sender.id)
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         return _LookingUp(self._done)
 
 

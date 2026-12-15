@@ -7,6 +7,7 @@ const RISK_TONE: Record<Risk, string> = {
   read: "",
   write: "border-amber/50 text-amber",
   sensitive: "border-brick/50 text-brick",
+  restricted: "border-brick text-brick",
 };
 
 /** A tool's risk as a chip, the same colour wherever a tool is listed. */

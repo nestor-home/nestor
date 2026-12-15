@@ -32,7 +32,7 @@ OGG = b"OggS"  # how an OGG recording starts
 class ScriptedReply(Reply):
     """Signals the message heard, then streams `text` word by word, as one message, with `attachments`; stops as soon
     as it is interrupted. `ending`: what it signals then, as the agent does (`Signal.DONE`: done without a word,
-    `Signal.FAILED`: no answer could be written)."""
+    `Signal.FAILED`: no answer could be written). `provisional`: nothing comes out of it until it is confirmed."""
 
     def __init__(
         self,
@@ -41,14 +41,22 @@ class ScriptedReply(Reply):
         word_delay_s: float = 0.0,
         attachments: tuple[Attachment, ...] = (),
         ending: Signal | None = None,
+        provisional: bool = False,
     ) -> None:
         self._words = text.split()
         self._word_delay_s = word_delay_s
         self._attachments = attachments
         self._ending = ending
+        self._released = asyncio.Event()  # confirmed, or dropped
+        if not provisional:
+            self._released.set()
+        self.confirmed = not provisional
         self.heard: str | None = None
 
     async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
+        await self._released.wait()
+        if self.dropped:
+            return
         yield Signal.HEARD
         for i, word in enumerate(self._words):
             if self.heard is not None:
@@ -60,7 +68,15 @@ class ScriptedReply(Reply):
             yield self._ending
 
     async def interrupt(self, heard: str) -> None:
+        if not self.confirmed:
+            await self.drop()
         self.heard = heard
+
+    async def _on_confirm(self) -> None:
+        self._released.set()
+
+    async def _on_drop(self) -> None:
+        self._released.set()
 
 
 class ScriptedAssistant(Assistant):
@@ -104,7 +120,7 @@ class ScriptedAssistant(Assistant):
         self.heard.append(audio)
         return self._voice
 
-    def respond(self, message: InboundMessage) -> ScriptedReply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> ScriptedReply:
         self.messages.append(message)
         answered = self._answer(message)
         ending = answered if isinstance(answered, Signal) else None
@@ -112,7 +128,9 @@ class ScriptedAssistant(Assistant):
         voiced = self._speaks and any(a.kind is AttachmentKind.VOICE for a in message.attachments)
         voice = Attachment(kind=AttachmentKind.VOICE, data=OGG + text.encode(), media_type="audio/ogg")
         attachments = ((voice,) if voiced else ()) + self._files
-        reply = ScriptedReply(text, word_delay_s=self._word_delay_s, attachments=attachments, ending=ending)
+        reply = ScriptedReply(
+            text, word_delay_s=self._word_delay_s, attachments=attachments, ending=ending, provisional=provisional
+        )
         self.replies.append(reply)
         return reply
 
@@ -177,6 +195,7 @@ class ScriptedTranscription(TranscriptionModel):
     name = "scripted"
 
     def __init__(self, *, failing: bool = False) -> None:
+        super().__init__()
         self.failing = failing
 
     async def transcribe(self, audio: bytes, media_type: str) -> str:

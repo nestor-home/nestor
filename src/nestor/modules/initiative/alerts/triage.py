@@ -32,7 +32,7 @@ class Triage:
     since an outage would otherwise ring every alert, and the journal keeps it.
     """
 
-    def __init__(self, model: LanguageModel, *, language: str = "English") -> None:
+    def __init__(self, model: LanguageModel, *, language: str = "en") -> None:
         self.model, self.language = model, language
 
     async def matches(self, alerts: Sequence[Alert], item: Incoming) -> Mapping[str, str] | None:

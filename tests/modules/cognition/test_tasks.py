@@ -487,12 +487,16 @@ async def test_the_model_names_the_executor_even_when_there_is_only_one(journal:
 
 
 async def test_an_executor_with_real_power_is_sensitive_for_the_toolbox_to_confirm(journal: Journal) -> None:
-    async with TaskManager(journal, [ScriptedExecutor(sensitive=True), Forgetful()]) as tasks:
+    powerful, restricted = ScriptedExecutor(risk=Risk.SENSITIVE), Forgetful()
+    restricted.risk = Risk.RESTRICTED
+    async with TaskManager(journal, [powerful, restricted]) as tasks:
         tools = tools_of(tasks)
         start, cont = tools["start_task"], tools["continue_task"]
         assert start.account_vouches and cont.account_vouches, "their own account in conversation is enough"
         assert "executor" in start.spec.parameters["required"], "with two, the model names the one it means"
         assert start.risk_of({"executor": "scripted-executor"}) is Risk.SENSITIVE
+        assert start.risk_of({"executor": "forgetful"}) is Risk.RESTRICTED, "never from a satellite"
+        restricted.risk = Risk.WRITE
         assert start.risk_of({"executor": "forgetful"}) is Risk.WRITE
         task = await started(tasks, executor="forgetful")
         assert cont.risk_of({"task": task.id}) is Risk.WRITE

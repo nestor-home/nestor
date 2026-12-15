@@ -13,14 +13,15 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from nestor.adapters.channels.satellites.settings import VOICE_REQUIREMENT
+from nestor.adapters.i18n.fluent import catalogue_dirs
 from nestor.core import ContractError, PersonId
 from nestor.modules.accounts import MIN_LENGTH, Role, normalise_login
 from nestor.modules.household import Person
 from nestor.runtime.app import database_path, open_accounts
 from nestor.runtime.config import ADMIN_PORT, ENV_FILE
 
-# The languages Nestor ships catalogues for, as the model's instructions name them.
-LANGUAGES = {"en": "English", "fr": "French"}
+# those the admin is written in: its catalogues
+LANGUAGES = tuple(sorted(d.name for folder in catalogue_dirs(["nestor"]) for d in folder.iterdir() if d.is_dir()))
 OPENROUTER = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
 
@@ -29,8 +30,7 @@ data_dir: {data_dir}
 
 persona:
   name: {name}
-  locale: {locale}
-  language: {language}
+  languages: [{language}]          # BCP 47, the most spoken first: e.g. [fr-FR, en-GB]
   timezone: {timezone}
   character: |
     You are {name}, the household's assistant: warm, direct, with a sense of humour.
@@ -58,7 +58,7 @@ channels:
 SPEECH_MODELS = """  ears:                            # hears people speak to a satellite
     type: transcription
     provider: elevenlabs
-    api_key: ${{ELEVENLABS_API_KEY}}  # finds the language each person speaks
+    api_key: ${{ELEVENLABS_API_KEY}}  # hears the household's languages (persona)
   voice:                           # the assistant's voice
     type: speech
     provider: elevenlabs
@@ -98,8 +98,11 @@ tools:                             # no key needed
 #   url: ${{HOME_ASSISTANT_URL}}
 #   token: ${{HOME_ASSISTANT_TOKEN}}
 #   people: {{{person_id}: person.{person_id}}}
-#   # confirmed by the person first, by default: locks, the alarm, garage, gate and doors
+#   # sensitive, by default: locks, the alarm, garage, gate and doors. Asked on a satellite, done at once;
+#   # on one's account or for an alert, confirmed by the person first
 #   # sensitive: {{domains: [lock, alarm_control_panel], device_classes: [garage, gate, door], names: [porte]}}
+#   # never done from a satellite, asked for from one's account only: none by default
+#   # never_from_satellites: {{domains: [alarm_control_panel]}}
 
 # voices:                           # who speaks to a satellite, from their voice: pip install 'nestor-home[voice-id]'
 #   embedder: voices               # under models: {{type: speaker, provider: sherpa-onnx}} (CAM++ by default)
@@ -122,7 +125,7 @@ class Setup:
 
     name: str = "Nestor"
     person: str = "Me"
-    locale: str = "en"  # one of `LANGUAGES`
+    language: str = "en"  # the household's, one of `LANGUAGES`
     timezone: str = "UTC"
     base_url: str = OPENROUTER
     model: str = DEFAULT_MODEL
@@ -130,7 +133,7 @@ class Setup:
     telegram: bool = False  # a Telegram bot, whose token goes in `.env`
 
     def __post_init__(self) -> None:
-        if self.locale not in LANGUAGES:
+        if self.language not in LANGUAGES:
             raise ContractError(f"choose a language among {', '.join(LANGUAGES)}")
         if not self.model:
             raise ContractError("name the model the server serves")
@@ -174,8 +177,7 @@ def configuration(setup: Setup, data_dir: Path) -> str:
         speech_models=speech,
         data_dir=data_dir,
         name=setup.name,
-        locale=setup.locale,
-        language=LANGUAGES[setup.locale],
+        language=setup.language,
         timezone=setup.timezone,
         person=setup.person,
         person_id=person_id,

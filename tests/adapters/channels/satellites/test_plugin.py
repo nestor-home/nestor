@@ -16,7 +16,7 @@ VOICE = {"transcription": "ears", "speech": "mouth"}
 
 
 def services(tmp_path: Path) -> Services:
-    bare = Services(tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"))
+    bare = Services(tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
     models = {
         "ears": transcription.create({"api_key": "xi-test"}, "ears", bare),
         "mouth": speech.create(SPEECH, "mouth", bare),
@@ -25,7 +25,7 @@ def services(tmp_path: Path) -> Services:
     def model(key: str, wanted: type[Model], path: tuple[str | int, ...]) -> Model:
         return models[key]
 
-    return Services(tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR"), models=model)
+    return Services(tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),), models=model)
 
 
 def test_without_a_voice_satellites_only_write(tmp_path: Path) -> None:

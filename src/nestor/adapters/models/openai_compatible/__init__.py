@@ -76,7 +76,7 @@ transcription = Plugin(
     serves=TranscriptionModel,
     card=Card(
         summary="Hears speech with any OpenAI-compatible transcription API (OpenAI or Groq with a key, a local "
-        "Whisper server).",
+        "Whisper server); it cannot keep to several household languages: live, it hears only the first.",
         docs="voice#choose-providers",
     ),
 )

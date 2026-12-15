@@ -151,9 +151,9 @@ class McpToolProvider(ToolProvider):
     servers' tools apart. A tool's annotations only tell reading from
     writing: MCP holds any tool that writes destructive unless it says otherwise, and Home Assistant marks turning on
     a light so, so the hint cannot tell what needs a person's go-ahead. What does is the household's to say: `risks`
-    sets a tool's risk by its name, `sensitive` makes some calls of a tool sensitive by what they act on (a lock, the
-    garage), where the tool also drives lights. `on_demand`: its tools are kept aside until the agent looks for them
-    (`ToolProvider.on_demand`).
+    sets a tool's risk by its name, `sensitive` raises some calls of a tool by what they act on (a lock, the garage) to
+    each rule's risk, sensitive or restricted, where the tool also drives lights. `on_demand`: its tools are kept
+    aside until the agent looks for them (`ToolProvider.on_demand`).
     """
 
     def __init__(
@@ -506,7 +506,9 @@ def _reason(error: BaseException) -> str:
 
 
 def _assessed(risk: Risk, rules: Sequence[SensitiveWhen]) -> Callable[[Mapping[str, object]], Risk]:
+    """A call's risk: the highest of the rules matching what it acts on, never below the tool's own."""
+
     def assess(arguments: Mapping[str, object]) -> Risk:
-        return Risk.SENSITIVE if any(rule.matches(arguments) for rule in rules) else risk
+        return max((risk, *(rule.risk for rule in rules if rule.matches(arguments))))
 
     return assess

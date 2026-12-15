@@ -15748,6 +15748,7 @@
           "enrollment",
           "task",
           "search",
+          "addressed",
           "unattributed"
         ],
         "title": "CallPurpose",
@@ -20521,7 +20522,8 @@
         "enum": [
           "read",
           "write",
-          "sensitive"
+          "sensitive",
+          "restricted"
         ],
         "title": "Risk"
       },

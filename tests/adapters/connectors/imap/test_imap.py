@@ -647,7 +647,7 @@ def test_the_plugin_builds_a_named_connector_from_its_settings(tmp_path: Any) ->
     connector = plugin.create(
         {"poll_s": 120, "idle_s": 600},
         "mailbox",
-        Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")),
+        Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),)),
     )
     assert isinstance(connector, ImapConnector)
     assert (connector.name, connector.timing.poll_s, connector.timing.idle_s) == ("mailbox", 120, 600)

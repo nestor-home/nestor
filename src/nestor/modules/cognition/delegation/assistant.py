@@ -300,9 +300,9 @@ class Delegation(ToolProvider, ContextProvider, MentionSource):
         return task.executor if task else None
 
     def _risk(self, executor: object) -> Risk:
-        """Sensitive when the executor acts with real power: confirmed when asked from a shared device."""
+        """The executor's own (`Executor.risk`); a write for one it does not know, whose call fails anyway."""
         chosen = self.tasks.executors.get(str(executor))
-        return Risk.SENSITIVE if chosen is not None and chosen.sensitive else Risk.WRITE
+        return chosen.risk if chosen is not None else Risk.WRITE
 
     async def _given(self, arguments: Mapping[str, object], context: ToolContext) -> tuple[FileRef, ...]:
         """The files sent in the conversation that go with an instruction, but recordings of what was said: those

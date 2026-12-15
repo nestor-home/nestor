@@ -51,7 +51,8 @@ def speech(seconds: float) -> list[Frame]:
     ]
 
 
-async def heard_after(frames: list[Frame], assistant: ScriptedAssistant, wait_s: float = 0.5) -> Heard | None:
+async def heard_each(frames: list[Frame], assistant: ScriptedAssistant, wait_s: float = 0.5) -> list[Heard | None]:
+    """What the bridge is told at each `TurnComplete` among `frames`."""
     listener = VoiceListener(assistant, Address("satellites", "salon"))
     found: list[Heard | None] = []
 
@@ -62,11 +63,13 @@ async def heard_after(frames: list[Frame], assistant: ScriptedAssistant, wait_s:
                 found.append(await listener.heard(wait_s))
             await self.push_frame(frame, direction)
 
-    await run_test(
-        Pipeline([listener, Detector(), Turn()]),
-        frames_to_send=[*frames, SleepFrame(0.1), TurnComplete(), SleepFrame(0.6)],
-    )
-    return found[0]
+    await run_test(Pipeline([listener, Detector(), Turn()]), frames_to_send=[*frames, SleepFrame(0.6)])
+    return found
+
+
+async def heard_after(frames: list[Frame], assistant: ScriptedAssistant, wait_s: float = 0.5) -> Heard | None:
+    [heard] = await heard_each([*frames, SleepFrame(0.1), TurnComplete()], assistant, wait_s)
+    return heard
 
 
 async def test_the_speech_of_a_turn_is_heard_once_the_speaker_stops() -> None:
@@ -94,3 +97,23 @@ async def test_a_recognition_too_slow_is_not_waited_for() -> None:
 async def test_nothing_said_is_nothing_heard() -> None:
     assistant = ScriptedAssistant(lambda _: "", voice=LEA)
     assert await heard_after([], assistant) is None
+
+
+async def test_a_turn_answered_at_its_pause_then_at_its_end_is_told_the_same_even_once_too_slow() -> None:
+    """At the pause the recognition is not waited for; it goes on, and the turn's end gets it."""
+
+    class Slow(ScriptedAssistant):
+        async def hear(self, address: Address, audio: bytes) -> Heard | None:
+            await asyncio.sleep(0.2)
+            return LEA
+
+    assistant = Slow(lambda _: "", voice=LEA)
+    pause = await heard_each([*speech(0.2), TurnComplete(), TurnComplete()], assistant, wait_s=0.05)
+    end = await heard_each([*speech(0.2), TurnComplete(), SleepFrame(0.3), TurnComplete()], assistant, wait_s=0.05)
+    assert (pause, end) == ([None, None], [None, LEA])
+
+
+async def test_a_new_turn_is_not_told_who_spoke_the_last_one() -> None:
+    assistant = ScriptedAssistant(lambda _: "", voice=LEA)
+    told = await heard_each([*speech(0.2), SleepFrame(0.1), UserStartedSpeakingFrame(), TurnComplete()], assistant)
+    assert told == [None]

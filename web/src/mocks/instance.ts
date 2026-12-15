@@ -57,8 +57,7 @@ export function document(): ConfigDocument {
     data_dir: "data/richie",
     persona: {
       name: "Richie",
-      locale: "en",
-      language: "English",
+      languages: ["en", "fr"],
       timezone: "UTC",
       character:
         "You are Richie, the Martin household's assistant. You speak plainly, warmly and with a touch of humour, and you get to the point.",

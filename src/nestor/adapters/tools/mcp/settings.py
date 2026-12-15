@@ -2,6 +2,8 @@
 (`McpServerSettings`), or as the server of a home's actions (`home.mcp`, `McpSettings`). Its words are the same
 wherever it is embedded (`messages`)."""
 
+from collections.abc import Sequence
+
 from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, SecretStr
 
 from nestor.adapters.tools.mcp.provider import BearerToken, McpToolProvider, McpTransport, Negotiation
@@ -10,15 +12,16 @@ from nestor.runtime import AdapterSettings, Services
 
 
 class SensitiveCalls(BaseModel):
-    """Calls confirmed by the person first when one of these values appears in an argument: a server's tools may
-    drive harmless and dangerous things alike."""
+    """Calls told by what they act on, one of these values appearing in an argument: a server's tools may drive
+    harmless and dangerous things alike. Under `sensitive`, they are confirmed by the person first unless asked on a
+    satellite; under `never_from_satellites`, they are also refused on a satellite."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, json_schema_extra={"messages": "tools-mcp-sensitivecalls"})
     tool: str | None = None  # its name on the server (`delete_issue`); none: every tool that acts
     arguments: dict[str, list[str]]  # `{device_class: [garage, gate], domain: [lock], name: [porte]}`
 
-    def rule(self) -> SensitiveWhen:
-        return SensitiveWhen(self.tool, {key: tuple(values) for key, values in self.arguments.items()})
+    def rule(self, risk: Risk) -> SensitiveWhen:
+        return SensitiveWhen(self.tool, {key: tuple(values) for key, values in self.arguments.items()}, risk)
 
 
 class McpSettings(AdapterSettings):
@@ -32,8 +35,16 @@ class McpSettings(AdapterSettings):
     exclude: list[str] = Field(default_factory=list)
     risks: dict[str, Risk] = Field(default_factory=dict)  # by server tool name, over the annotations
     sensitive: list[SensitiveCalls] = Field(default_factory=list)  # calls confirmed first, by what they act on
+    never_from_satellites: list[SensitiveCalls] = Field(default_factory=list)  # and refused on a satellite
     retry_after_s: PositiveFloat = 30.0  # least delay between two reconnection attempts
     negotiation: Negotiation = "auto"  # `legacy` skips the 2026-07-28 discovery probe
+
+    def rules(self) -> list[SensitiveWhen]:
+        """The household's rules over the server's calls, each with the risk it gives the calls it matches."""
+        return [
+            *(calls.rule(Risk.SENSITIVE) for calls in self.sensitive),
+            *(calls.rule(Risk.RESTRICTED) for calls in self.never_from_satellites),
+        ]
 
 
 class McpServerSettings(McpSettings):
@@ -47,8 +58,11 @@ def build(settings: McpServerSettings, name: str, services: Services) -> McpTool
     return provider(settings, name, on_demand=not settings.always)
 
 
-def provider(settings: McpSettings, name: str, *, on_demand: bool = False) -> McpToolProvider:
-    """The provider of a server, its tools offered `on_demand` or always."""
+def provider(
+    settings: McpSettings, name: str, *, on_demand: bool = False, rules: Sequence[SensitiveWhen] = ()
+) -> McpToolProvider:
+    """The provider of a server, its tools offered `on_demand` or always; `rules`, the household's beyond its own
+    (a home's targets, whichever server acts for it)."""
     return McpToolProvider(
         settings.url,
         name=name,
@@ -59,7 +73,7 @@ def provider(settings: McpSettings, name: str, *, on_demand: bool = False) -> Mc
         include=settings.include,
         exclude=settings.exclude,
         risks=settings.risks,
-        sensitive=[calls.rule() for calls in settings.sensitive],
+        sensitive=[*settings.rules(), *rules],
         retry_after_s=settings.retry_after_s,
         negotiation=settings.negotiation,
         on_demand=on_demand,

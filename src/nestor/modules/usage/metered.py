@@ -87,6 +87,10 @@ class CountedSpeaker(Counted[SpeakerModel], SpeakerModel):
 
 
 class CountedTranscription(Counted[TranscriptionModel], TranscriptionModel):
+    def __init__(self, model: TranscriptionModel, consumer: Consumer, meter: Meter) -> None:
+        super().__init__(model, consumer, meter)
+        TranscriptionModel.__init__(self, model.languages)
+
     async def transcribe(self, audio: bytes, media_type: str) -> str:
         with self.counting():
             return await self.model.transcribe(audio, media_type)

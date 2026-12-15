@@ -80,7 +80,7 @@ class Device:
 
     `kinds`: what it is, in the home system's words (Home Assistant's domains: `light`, `media_player`…). `parts`:
     what else it shows, by name, its own name left out when theirs starts with it (a washing machine's `Phase`,
-    `Time remaining`). `sensitive`: acting on it waits for the person's go-ahead. `id`: the home system's, to tell
+    `Time remaining`). `sensitive`: acting on it is sensitive, or restricted (`Risk`). `id`: the home system's, to tell
     two devices of one name apart."""
 
     id: str

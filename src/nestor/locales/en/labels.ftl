@@ -66,6 +66,7 @@ tool-risk = { $risk ->
     [read] read
     [write] write
     [sensitive] sensitive
+    [restricted] restricted
    *[other] { $risk }
 }
 auth-kind = { $auth ->
@@ -176,6 +177,7 @@ usage-purpose = { $purpose ->
     [enrollment] voice recording
     [task] tasks
     [search] admin search
+    [addressed] listening filter
     [unattributed] unattributed
    *[other] { $purpose }
 }

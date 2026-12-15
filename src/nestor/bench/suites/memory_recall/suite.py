@@ -230,7 +230,7 @@ class MemoryRecall(Suite[Remembered, RecallKnobs]):
                 Household([]),
                 at=time(3, 30),
                 assistant="Nestor",
-                language=trial.config.persona.language,
+                language=trial.config.persona.locale,
                 clock=lambda: UPKEPT_ON,
             ).upkeep()
         for index in (memories.index, episodes.index):

@@ -9,12 +9,14 @@ import asyncio
 import contextlib
 import json
 import logging
-from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from enum import StrEnum
 from zoneinfo import ZoneInfo
 
 from nestor.core import ContractError, PersonId, ProviderError, new_id, shorten, utc_now
+from nestor.core.i18n import Locale, language_of
 from nestor.modules.channels import (
     Address,
     Assistant,
@@ -42,10 +44,11 @@ from nestor.modules.cognition.model import (
     ToolCallRequested,
 )
 from nestor.modules.cognition.tools import Toolbox, ToolContext
+from nestor.modules.conversation.addressed import AddressedCheck
 from nestor.modules.conversation.attachments import Attachments
 from nestor.modules.conversation.conversations import IMAGES, SHOWN_BYTES, Conversations, Turn, to_show
 from nestor.modules.conversation.events import AssistantTurn, UserTurn
-from nestor.modules.conversation.history import Shown, notification_message, seen_attached, tool_message
+from nestor.modules.conversation.history import Shown, notification_message, seen_attached, tool_message, user_message
 from nestor.modules.conversation.mentions import Mentions
 from nestor.modules.conversation.persona import (
     ALREADY_TOLD,
@@ -67,6 +70,7 @@ from nestor.modules.conversation.types import (
     Notification,
     Outgoing,
     Passed,
+    Recognised,
     ReplyPhase,
     Situation,
 )
@@ -125,6 +129,7 @@ class AgentSettings:
     # how long a turn waits for a tool before it goes on in the background: a voice cannot stay silent long
     spoken_tool_wait_s: float = 3.0
     written_tool_wait_s: float = 20.0
+    addressed_wait_s: float = 1.0  # past this, words heard aside count as said to the assistant (`agent.addressed`)
 
     def tool_wait_s(self, medium: Medium) -> float:
         return self.spoken_tool_wait_s if medium is Medium.SPOKEN else self.written_tool_wait_s
@@ -173,6 +178,7 @@ class Agent(Assistant):
         attachments: Attachments,
         settings: AgentSettings | None = None,
         commands: LocalCommands | None = None,
+        addressed: LanguageModel | None = None,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         """`surfaces` tells where the assistant speaks at an address, through a medium, on the device a turn came from
@@ -180,11 +186,15 @@ class Agent(Assistant):
         who of the household is home. `speakers` tells who speaks on shared devices (with recognised voices when it has
         them); its tools and guidance belong in `toolbox` and `context`. `mentions` finds what a message names with
         `@`. `attachments` keeps the files sent with messages and records answers to voice messages. `commands`, the
-        home system's own assistant, handles first the requests it serves."""
+        home system's own assistant, handles first the requests it serves. `addressed` decides whether what is heard
+        aside was said to the assistant, while the answer is written, which waits for it (`AddressedCheck`)."""
         self.models, self.persona, self.journal, self.clock = models, persona, journal, clock
         self.surfaces, self.presence = surfaces or surfaces_of(), presence
         self.conversations = Conversations(
-            journal, ends_after_s=lambda address, medium: self.surfaces(address, medium).ends_after_s, clock=clock
+            journal,
+            ends_after_s=lambda address, medium: self.surfaces(address, medium).ends_after_s,
+            languages=persona.languages,
+            clock=clock,
         )
         self.household, self.toolbox = household, toolbox
         self.speakers = speakers or Speakers(journal, household)
@@ -194,6 +204,11 @@ class Agent(Assistant):
         self.attachments = attachments
         self.settings = settings or AgentSettings()
         self.commands = commands
+        self.addressed = (
+            AddressedCheck(addressed, assistant=persona.name, wait_s=self.settings.addressed_wait_s)
+            if addressed is not None
+            else None
+        )
         self.replies = LiveReplies()  # what it is answering right now
         self._anticipating: set[asyncio.Task[None]] = set()
 
@@ -201,8 +216,8 @@ class Agent(Assistant):
         person = self.household.identify(address.channel, sender)
         return person.id if person else None
 
-    def respond(self, message: InboundMessage) -> Reply:
-        return AgentReply(self, message.address, message.medium, message)
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
+        return AgentReply(self, message.address, message.medium, message, provisional=provisional)
 
     def anticipate(self, message: InboundMessage) -> None:
         """What the turn of `message` will look things up with is known before its speaker: the modules start on it."""
@@ -215,16 +230,19 @@ class Agent(Assistant):
         with attributed(purpose=CallPurpose.TURN, channel=address.channel, session=address.session):
             try:
                 conversation = await self.conversations.current(address, message.medium)
-                earlier = await self.conversations.opened(address, conversation, limit=SAID_MESSAGES)
-                said = " ".join([*earlier, message.text.strip()][-SAID_MESSAGES:])
-                if said:
+                if said := await self.said(address, conversation, message.text):
                     await asyncio.gather(*(p.anticipate(said) for p in self._context))
             except Exception:  # only a head start: the turn does it all again if need be
                 logger.exception("could not anticipate the turn in %s", address)
 
-    async def said(self, address: Address, conversation: str | None) -> str | None:
-        """What a turn looks things up with: the words that opened the conversation's latest turns."""
-        return " ".join(await self.conversations.opened(address, conversation, limit=SAID_MESSAGES)) or None
+    async def said(
+        self, address: Address, conversation: str | None, new: str, *, besides: str | None = None
+    ) -> str | None:
+        """What a turn looks things up with: the words that opened the conversation's latest turns, the last being
+        `new`, those opening this turn, not read from the conversation (turn `besides` is left out: it may be written
+        meanwhile)."""
+        earlier = await self.conversations.opened(address, conversation, limit=SAID_MESSAGES, besides=besides)
+        return " ".join([text for text in (*earlier, new.strip()) if text][-SAID_MESSAGES:]) or None
 
     @property
     def voice_wait_s(self) -> float | None:
@@ -285,10 +303,12 @@ class Agent(Assistant):
         *,
         unprompted: bool = False,
         told: Person | None = None,
+        language: Locale | None = None,
     ) -> Situation:
         """Where the assistant speaks this turn and who is there: on `surface`, to `speaker`, or by itself
         (`unprompted`) for `told`; who is home, as this speaker may be told (`presence`); its other open
-        conversations, whom they are with named only to someone known for sure (they tell where people are)."""
+        conversations, whom they are with named only to someone known for sure (they tell where people are); the
+        language it speaks in, when aloud: `language` when the turn knows it, its conversation's otherwise."""
         person = self.household.person(speaker.person) if speaker.person else None
         known = speaker.person if speaker.private else None
         home = self.presence.told(known) if self.presence else None
@@ -302,6 +322,10 @@ class Agent(Assistant):
             )
             for o in await self.conversations.ongoing(besides=address)
         )
+        if surface.medium is not Medium.SPOKEN:
+            language = None
+        elif language is None:
+            language = await self.conversations.language(address, surface.medium)
         return Situation(
             surface=surface,
             speaker=speaker,
@@ -310,6 +334,7 @@ class Agent(Assistant):
             told=told,
             home=home,
             elsewhere=elsewhere,
+            language=language,
         )
 
     async def instructions(
@@ -322,13 +347,15 @@ class Agent(Assistant):
         unprompted: bool = False,
         told: Person | None = None,
         mentions: tuple[Mentioned, ...] = (),
+        language: Locale | None = None,
     ) -> Instructions:
-        """The instructions of a turn at `address`, in its situation (`situation`); `said`: what it looks things up
-        with; `mentions`: what the person's message names. The situation is read while the modules look things up."""
+        """The instructions of a turn at `address`, in its situation (`situation`, spoken in `language`); `said`: what
+        it looks things up with; `mentions`: what the person's message names. The situation is read while the modules
+        look things up."""
         person = self.household.person(speaker.person) if speaker.person else None
         turn = TurnContext(person=person, speaker=speaker, address=address, said=said, mentions=mentions)
         situation, sections = await asyncio.gather(
-            self.situation(address, surface, speaker, unprompted=unprompted, told=told),
+            self.situation(address, surface, speaker, unprompted=unprompted, told=told, language=language),
             asyncio.gather(*(p.context(turn) for p in self._context)),
         )
         return self.persona.instructions(
@@ -339,6 +366,24 @@ class Agent(Assistant):
             household=tuple(text for found in sections if (text := found.get(Layer.HOUSEHOLD))),
             turn=tuple(text for found in sections if (text := found.get(Layer.TURN))),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class _Said:
+    """A person's message, read and not written yet: their words, the files that came with them, and the conversation
+    as it was before them (`before`), which the answer is written from, the message after it as if written."""
+
+    words: str
+    files: tuple[Attached, ...]
+    before: asyncio.Task[tuple[Message, ...]]
+
+
+class _Hold(StrEnum):
+    """What holds a reply back besides a message that may not be complete (`Reply.confirmed`): while one does, nothing
+    it writes comes out, nothing it does is the conversation's."""
+
+    HOME = "home"  # the home system's own assistant may do what it asks, without a word
+    ADDRESSED = "addressed"  # what was heard aside may not have been said to the assistant (`AddressedCheck`)
 
 
 class AgentReply(Reply):
@@ -356,6 +401,14 @@ class AgentReply(Reply):
     with why (`AnswerFailed`). What is heard aside (`InboundMessage.aside`) is not signalled heard: it may not be said
     to the assistant.
 
+    Every answer to a message is written ahead: it reads who speaks, the conversation as it was and its instructions,
+    and starts the model with the message after it as if written, while the home system's own assistant tries to
+    recognise an action; the message is written meanwhile. Recognised by the home, the model stops, and the action is
+    done instead. A provisional answer (`provisional`) is to a message that may not be complete: what the model writes
+    waits, and so does every effect (signals, tool calls, the conversation's events), until `confirm`: it is heard then,
+    and goes on as any answer. `drop` leaves nothing but what the model's calls cost. An ordinary answer is a
+    provisional one confirmed from the start.
+
     The answer to a notification is a draft, logged with its notification by whoever delivers it (`Agent.delivered`):
     it signals nothing, and fails its delivery when the model fails."""
 
@@ -369,6 +422,7 @@ class AgentReply(Reply):
         person: Person | None = None,
         turn: Turn | None = None,
         before: str = "",
+        provisional: bool = False,
     ) -> None:
         """`person`: whom a notification is for (who sent a message is found when the turn starts); `turn`: the turn
         a message goes on with, the person not having been done when it was answered (`continued`), and `before`, the
@@ -387,18 +441,26 @@ class AgentReply(Reply):
         self._ended: list[tuple[str, AssistantTurn | None]] = []  # the messages written, logged if recorded
         self._made: list[FileRef] = []  # files the tools made, to go with the last message
         self._worker: asyncio.Task[None] | None = None
-        self._interrupted = False
+        self._interrupted = False  # stopped from outside: interrupted, dropped or continued
         self._over = False
         self._turn: Turn | None = turn  # the turn this reply writes in, once a message opened it
+        self._turn_id = turn.exchange.turn_id if turn else new_id()  # its id, known before it opens
+        self._conversation: str | None = None  # the conversation it answers in, until its turn opens
         self._drafted_in: str | None = None  # the conversation a notification's draft belongs to
-        self._opened = turn is not None  # its opening words are in the journal
+        self._said: _Said | None = None  # the person's message, once read
+        self._language: Locale | None = None  # the conversation's, with the person's words, once read
         self._writing: asyncio.Future[UserTurn] | None = None  # its opening words on their way to the journal
+        self._passed: Passed | None = None  # why the home left the words to the model, written with the turn
         self._acted = False  # it called tools: what they did stands
         self._before = before
         self._words = ""  # the person's words in its turn, once read
+        self.confirmed = not provisional
         # what is heard aside may not be said to it: the answer may be `SILENT`, so its first words wait (here) until
         # they show it is not; what follows `SILENT` is the reason
         self._may_keep_silent = isinstance(opening, InboundMessage) and opening.aside
+        self._holds = {_Hold.ADDRESSED} if self._may_keep_silent and agent.addressed is not None else set[_Hold]()
+        self._pending: list[str] = []  # what it wrote while held back
+        self._change = asyncio.Event()  # set, then replaced, whenever its confirmation or what holds it back changes
         # only a message said to it shows it was heard: a draft is read once written, and what is heard aside may
         # not be answered at all
         self._heard = isinstance(opening, InboundMessage) and not self._may_keep_silent
@@ -409,6 +471,8 @@ class AgentReply(Reply):
         if self._worker is not None:
             raise ContractError("a reply can only be read once")
         self._worker = asyncio.create_task(self._produce(), name=f"reply {self._address}")
+        if self.dropped:  # before anyone read it: nothing to answer
+            self._worker.cancel()
         read = False
         try:
             while (chunk := await self._chunks.get()) is not None:
@@ -422,14 +486,28 @@ class AgentReply(Reply):
         if not self._interrupted:
             await self._worker  # surface a bug in the agent instead of ending silently
 
+    async def _on_confirm(self) -> None:
+        self._begun()
+        self._write()
+        self._changed()
+
+    async def _on_drop(self) -> None:
+        self._interrupted = True
+        await self._stop()
+        if self._said is not None:  # never written: what it would have been written after is not needed either
+            self._said.before.cancel()
+        self._chunks.put_nowait(None)
+
     async def interrupt(self, heard: str) -> None:
+        if not self.confirmed:  # nothing of it came out: nothing was heard
+            await self.drop()
+            return
         if self._interrupted:
             return
         self._interrupted = True
-        if self._worker is not None and not self._worker.done():
-            self._worker.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._worker
+        await self._stop()
+        if self._writing is not None:  # its turn, open once they are written
+            await self._written()
         *parts, rest = _share(heard, [text for text, _ in self._ended])
         if self._turn is not None:
             for (text, answer), part in zip(self._ended, parts, strict=True):
@@ -442,49 +520,61 @@ class AgentReply(Reply):
         self._chunks.put_nowait(None)
 
     async def continued(self, message: InboundMessage) -> Reply | None:
-        if self._interrupted or self._acted or not isinstance(self._opening, InboundMessage):
+        opening = self._opening
+        if self._interrupted or self._acted or not isinstance(opening, InboundMessage):
             return None
         self._interrupted = True
+        await self._stop()
+        if self._writing is not None:  # whether cut or not, they are written: what follows goes on in their turn
+            await self._written()
+        self._message.clear()
+        self._chunks.put_nowait(None)
+        if self._turn is None:  # nothing in the journal yet: one message said in two goes
+            whole = replace(message, text=f"{opening.text.strip()} {message.text.strip()}".strip(),
+                            attachments=(*opening.attachments, *message.attachments))  # fmt: skip
+            return AgentReply(self._agent, self._address, self._medium, whole)
+        for _, answer in self._ended:  # written, never heard
+            if answer is not None:
+                await self._turn.cut(answer, "")
+        return AgentReply(self._agent, self._address, self._medium, message, turn=self._turn, before=self._words)
+
+    async def _stop(self) -> None:
         if self._worker is not None and not self._worker.done():
             self._worker.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._worker
-        if self._writing is not None:  # whether cut or not, they are written: what follows goes on in their turn
-            await self._writing
-            self._opened = True
-        if self._turn is not None:
-            for _, answer in self._ended:  # written, never heard
-                if answer is not None:
-                    await self._turn.cut(answer, "")
-        self._message.clear()
-        self._chunks.put_nowait(None)
-        if self._opened:
-            return AgentReply(self._agent, self._address, self._medium, message, turn=self._turn, before=self._words)
-        opening = self._opening  # nothing in the journal yet: one message, said in two goes
-        whole = replace(message, text=f"{opening.text.strip()} {message.text.strip()}".strip(),
-                        attachments=(*opening.attachments, *message.attachments))  # fmt: skip
-        return AgentReply(self._agent, self._address, self._medium, whole)
 
     async def _produce(self) -> None:
         agent = self._agent
-        agent.replies.set(self, ReplyPhase.THINKING)
+        self._begun()
         opening = self._opening
         try:
             if isinstance(opening, InboundMessage):
-                self._signal(Signal.HEARD)
                 async with agent.conversations.free(self._address):  # after the turn in progress, if any
                     await self._reply_to(opening)
             else:  # a notification's draft belongs to the conversation open there, if any
                 conversation = await agent.conversations.current(self._address, self._medium)
                 self._drafted_in = conversation or new_id()  # none open: what it finds holds for the draft alone
+                self._conversation = conversation
                 self._voiced = await self._by_voice(conversation)
-                self._attribute(conversation)
+                self._attribute()
                 await self._answer(conversation)
                 await self._end_message()
             self._end_turn()
+        except asyncio.CancelledError:  # stopped from outside: it ends there
+            raise
+        except Exception:  # nothing comes out before the message is known complete, not even a failure
+            await self._until(lambda: self.confirmed)
+            raise
         finally:
             self._agent.replies.set(self, None)
             self._chunks.put_nowait(None)
+
+    def _begun(self) -> None:
+        """Once the message is known complete, while the answer is produced: it is thinking, and shows it heard."""
+        if self.confirmed and self._worker is not None and not self._worker.done():
+            self._agent.replies.set(self, ReplyPhase.THINKING)
+            self._signal(Signal.HEARD)
 
     async def _by_voice(self, conversation: str | None) -> bool:
         """Whether the answer goes back as voice messages: the person's latest words here were one (the message
@@ -512,13 +602,15 @@ class AgentReply(Reply):
             drafted_in=self._drafted_in,
             thread=opening.thread if isinstance(opening, Notification) else None,
             asked=not isinstance(opening, Notification),  # a person's message, not what Nestor brought by itself
+            shared=self._surface.shared,
+            aside=self._may_keep_silent,
             sees=self._agent.models.of(self._medium).vision,
         )
 
-    def _attribute(self, conversation: str | None = None) -> None:
-        """Say what the answer's calls to models are for, from what it knows of itself so far: a person's message or
-        Nestor's own telling, who it is for, where, and the conversation and turn (`conversation` until the turn is
-        opened). The answer is its own task: it holds for the rest of it."""
+    def _attribute(self) -> None:
+        """Say what the answer's calls to models are for, in the task that makes them, from what it knows of itself so
+        far: a person's message or Nestor's own telling, who it is for, where, and the conversation and turn (the one
+        it answers in until its turn opens, and the turn's id, known before). It holds for the rest of the task."""
         opening, exchange = self._opening, self._turn.exchange if self._turn else None
         told = opening if isinstance(opening, Notification) else None
         attribute(
@@ -527,64 +619,163 @@ class AgentReply(Reply):
             channel=self._address.channel,
             medium=self._medium,
             session=self._address.session,
-            conversation=exchange.conversation_id if exchange else conversation,
-            turn=exchange.turn_id if exchange else None,
+            conversation=exchange.conversation_id if exchange else self._conversation,
+            turn=exchange.turn_id if exchange else None if told else self._turn_id,
             origin=told.about.key if told else None,
         )
 
     async def _reply_to(self, message: InboundMessage) -> None:
         agent = self._agent
-        conversation = await agent.conversations.current(self._address, self._medium)
+        conversation = self._conversation = await agent.conversations.current(self._address, self._medium)
         self._voiced = await self._by_voice(conversation)
         self._speaker = await agent.speakers.of(message, conversation)
         self._person = agent.household.person(self._speaker.person) if self._speaker.person else None
-        self._attribute(conversation)  # who spoke, before their voice message is transcribed
+        self._attribute()  # who spoke, before their voice message is transcribed
         kept = await agent.attachments.keep(message.attachments, self._context())
         heard = (a.transcript for a in kept if a.kind is AttachmentKind.VOICE and a.transcript)
         words = "\n".join(part for part in (message.text.strip(), *heard) if part)
         self._mentions = agent.mentions.named(words, self._person)
-        if self._turn is None:
-            self._turn = await agent.conversations.turn(self._address, self._medium)
-        self._attribute()  # in which turn
-        self._writing = asyncio.ensure_future(self._turn.said(words, self._medium, self._speaker, kept, self._mentions))
-        said = await asyncio.shield(self._writing)
-        self._opened = True
-        agent.speakers.remember(message, said)
+        language = self._language = await agent.conversations.language(
+            self._address, self._medium, said=(words, message.language)
+        )
         self._words = " ".join(part for part in (self._before, words) if part)
-        if not await self._done_at_home(self._turn):
-            await self._answer(self._turn.exchange.conversation_id)
+        # what the answer is written from, read before the message is written (which may be meanwhile)
+        self._said = _Said(words, kept, asyncio.create_task(self._history(conversation, then=kept)))
+        self._write()  # once the message is known complete: now, or when it is
+        await self._if_addressed(self._ahead(conversation, language), conversation)
         await self._end_message()
 
-    async def _done_at_home(self, turn: Turn) -> bool:
-        """Whether the home system's own assistant did what the words ask first (`LocalCommands`), in the household's
-        language: only an action, only where the surface shows it was done (`Signal.DONE`), never what may not be said
-        to the assistant. Done, nothing is said and the surface shows it. Tried and failed, the model answers, the
-        attempt in its history; what it left goes on to the model too."""
-        agent = self._agent
-        commands = agent.commands
+    async def _if_addressed(self, answering: Coroutine[None, None, None], conversation: str | None) -> None:
+        """Answer, unless what was heard aside was not said to the assistant (`AddressedCheck`): the check runs while
+        the answer is written, which waits for it. Not said to it, nothing comes out; the turn is kept, withheld."""
+        check = self._agent.addressed if _Hold.ADDRESSED in self._holds else None
+        if check is None:
+            await answering
+            return
+        async with asyncio.TaskGroup() as group:
+            answer = group.create_task(answering)
+            last = await self._agent.conversations.last_answered(self._address, conversation)
+            with attributed(purpose=CallPurpose.ADDRESSED):
+                addressed = await check.addressed(self._words, last)
+            if addressed:
+                self._release(_Hold.ADDRESSED)
+            else:
+                self._discard(answer)
+        if not addressed:
+            await (await self._written()).withheld(checked=True)
+
+    def _discard(self, answering: asyncio.Task[None]) -> None:
+        """Stop the answer held back, and forget what it wrote: none of it comes out."""
+        answering.cancel()
+        self._message.clear()
+        self._pending.clear()
+
+    def _write(self) -> None:
+        """Start writing the person's message, once it is read and known complete: it opens the turn."""
+        if self._said is not None and self.confirmed and self._writing is None:
+            self._writing = asyncio.ensure_future(self._open_turn(self._said))
+
+    async def _open_turn(self, said: _Said) -> UserTurn:
+        """Write the person's message once what the answer is written from was read, and keep who said it."""
+        message = self._opening
+        assert isinstance(message, InboundMessage)  # only a person's message is written so
+        await asyncio.shield(said.before)
+        if self._turn is None:
+            self._turn = await self._agent.conversations.turn(self._address, self._medium, turn_id=self._turn_id)
+        written = await self._turn.said(
+            said.words, self._medium, self._speaker, said.files, self._mentions, message.language
+        )
+        self._agent.speakers.remember(message, written)
+        return written
+
+    async def _written(self) -> Turn:
+        """Its turn, open in the journal with the person's message once it is known complete, then why the home left
+        the words to the model, if it did."""
+        await self._until(lambda: self.confirmed)
+        assert self._writing is not None  # read and complete: on its way
+        await asyncio.shield(self._writing)
+        assert self._turn is not None
+        if self._passed is not None:
+            passed, self._passed = self._passed, None
+            await self._turn.passed_by_home(passed)
+        self._attribute()  # in which turn
+        return self._turn
+
+    async def _history(self, conversation: str | None, *, then: Sequence[Attached] = ()) -> tuple[Message, ...]:
+        """`conversation` as the journal has it now, as the model reads it, before a message with the files `then`."""
+        agent, model = self._agent, self._agent.models.of(self._medium)
+        return await agent.conversations.history(
+            self._address,
+            conversation,
+            max_events=agent.settings.history_events,
+            names=agent.speakers.name_of,
+            look=agent.attachments.shown,
+            sees=model.vision,
+            reads=model.reads,
+            document_pages=model.document_pages,
+            then=then,
+        )
+
+    def _local(self) -> LocalCommands | None:
+        """The home system's own assistant, when it is asked first: only for words that may be an action, only where
+        the surface shows it was done (`Signal.DONE`), never for what may not be said to the assistant."""
+        commands = self._agent.commands
         if commands is None or self._may_keep_silent or not self._words or Signal.DONE not in self._surface.signals:
-            return False
-        local = await commands.handle(self._words, agent.persona.primary_language)
+            return None
+        return commands
+
+    async def _ahead(self, conversation: str | None, language: Locale) -> None:
+        """The answer, written from the conversation as it was with the message after it, while the home system's own
+        assistant tries to recognise an action, in the conversation's `language`, which stops the model. Nothing comes
+        out until the message is known complete and the home has told."""
+        commands = self._local()
+        if commands is None:
+            await self._answer(conversation, unwritten=self._said)
+            return
+        self._holds.add(_Hold.HOME)
+        async with asyncio.TaskGroup() as group:
+            answering = group.create_task(self._answer(conversation, unwritten=self._said))
+            found = await commands.recognise(self._words, language_of(language))
+            if isinstance(found, Passed):  # the model's: what it writes comes out once confirmed
+                self._passed = found
+                self._release(_Hold.HOME)
+            else:  # the home's: the model is not needed
+                self._discard(answering)
+        if isinstance(found, Passed):
+            return
+        done = await self._act(commands, found)
+        self._release(_Hold.HOME)
+        if not done:
+            await self._answer((await self._written()).exchange.conversation_id)
+
+    async def _act(self, commands: LocalCommands, found: Recognised) -> bool:
+        """Whether the home did what it recognised, once the message is known complete, its turn written meanwhile.
+        Done, nothing is said and the surface shows it. Tried and failed, the model answers, the attempt in its
+        history; what it left goes on to the model too."""
+        await self._until(lambda: self.confirmed)
+        self._acted = True  # whatever it may do stands
+        local, turn = await asyncio.gather(commands.act(found), self._written())
         if isinstance(local, Passed):
             await turn.passed_by_home(local)
             return False
-        self._acted = True  # whatever it may have done stands
         await turn.at_home(local)
         if local.outcome is Handled.FAILED:
             return False
         self._signal(Signal.DONE)
         return True
 
-    async def _answer(self, conversation: str | None) -> None:
+    async def _answer(self, conversation: str | None, *, unwritten: _Said | None = None) -> None:
+        """Answer in `conversation` as the journal has it, or as it was before the person's message `unwritten`, with
+        the message after it (it is written meanwhile, or once known complete)."""
         agent = self._agent
         model = agent.models.of(self._medium)
         opening = self._opening
         unprompted = isinstance(opening, Notification)
+        # what opens the turn and is not read from the journal: as it will be once written
+        new = opening.text if isinstance(opening, Notification) else self._words if unwritten else ""
 
         async def instructed() -> Instructions:
-            said = await agent.said(self._address, conversation)
-            if isinstance(opening, Notification):  # not in the journal yet
-                said = " ".join(p for p in (said, opening.text) if p)
+            said = await agent.said(self._address, conversation, new, besides=self._turn_id if unwritten else None)
             return await agent.instructions(
                 self._address,
                 self._surface,
@@ -593,25 +784,27 @@ class AgentReply(Reply):
                 unprompted=unprompted,
                 told=self._person if unprompted else None,
                 mentions=self._mentions,
+                language=self._language,
             )
 
         history, instructions = await asyncio.gather(
-            agent.conversations.history(
-                self._address,
-                conversation,
-                max_events=agent.settings.history_events,
-                names=agent.speakers.name_of,
-                look=agent.attachments.shown,
-                sees=model.vision,
-                reads=model.reads,
-                document_pages=model.document_pages,
-            ),
-            instructed(),
+            asyncio.shield(unwritten.before) if unwritten else self._history(conversation), instructed()
         )
-        if isinstance(opening, Notification):  # not in the journal yet: read as it will be once delivered
-            earlier = list(history)
-            shown = await self._look(opening.seen, model, earlier)
+        earlier = list(history)
+        if isinstance(opening, Notification):
+            shown = await self._look(seen_attached(opening.seen), model, earlier)
             history = (*earlier, notification_message(opening, shown, model.vision))
+        elif unwritten:
+            shown = await self._look(unwritten.files, model, earlier)
+            said = user_message(
+                unwritten.words,
+                unwritten.files,
+                self._speaker,
+                names=agent.speakers.name_of,
+                shown=shown,
+                sees=model.vision,
+            )
+            history = (*earlier, said)
         rules = [instructions.turn]
         if self._may_keep_silent:
             rules.append(OVERHEARD)
@@ -628,7 +821,6 @@ class AgentReply(Reply):
             Message(role=Role.SYSTEM, layers=(instructions.stable, instructions.household), content="\n\n".join(rules)),
             *history,
         ]
-        context = self._context()
         wait_s = agent.settings.tool_wait_s(self._medium)
         for _ in range(agent.settings.max_tool_rounds):
             try:
@@ -636,8 +828,10 @@ class AgentReply(Reply):
             except ProviderError as error:
                 if isinstance(opening, Notification):  # a draft fails its delivery rather than excuse itself
                     raise
+                await self._until_released()
                 await self._failed(error)
                 return
+            await self._until_released()
             if self._silence is not None and not calls:  # not said to it: nothing is said
                 if self._turn is not None:
                     await self._turn.withheld(self._silence)
@@ -650,17 +844,18 @@ class AgentReply(Reply):
             messages.append(Message(role=Role.ASSISTANT, content=text, tool_calls=calls))
             agent.replies.set(self, ReplyPhase.THINKING)
             self._acted = True
+            context = self._context()
             done = await asyncio.gather(*(agent.toolbox.call(call, context, wait_s=wait_s) for call in calls))
             self._made += [file for called in done for file in called.files]
-            shown = await self._look([f for called in done for f in called.seen], model, messages)
+            shown = await self._look(seen_attached([f for called in done for f in called.seen]), model, messages)
             messages += [
                 tool_message(c.id, d.output, d.seen, shown, model.vision) for c, d in zip(calls, done, strict=True)
             ]
 
-    async def _look(self, seen: Sequence[FileRef], model: LanguageModel, request: list[Message]) -> Shown:
-        """The pictures of `seen` the model looks at now (none when it does not see images). They come first: the
-        oldest pictures of the `request` give way, so that it stays within what providers take."""
-        wanted = to_show(seen_attached(seen), model.vision, model.reads, model.document_pages)
+    async def _look(self, files: Sequence[Attached], model: LanguageModel, request: list[Message]) -> Shown:
+        """The files the model looks at now (none it cannot see or read). They come first: the oldest pictures of the
+        `request` give way, so that it stays within what providers take."""
+        wanted = to_show(files, model.vision, model.reads, model.document_pages)
         shown = await self._agent.attachments.shown(wanted) if wanted else {}
         _make_room(request, list(shown.values()))
         return shown
@@ -682,6 +877,7 @@ class AgentReply(Reply):
         text: list[str] = []
         calls: list[ToolCall] = []
         model = agent.models.of(self._medium)
+        self._attribute()
         with attributed(prompt=_shape(request)):  # what the ledger shows of the request
             stream = model.stream(request)
             slow = self._slow() if self._heard and not self._ended else None  # once words came, nothing more to show
@@ -723,9 +919,11 @@ class AgentReply(Reply):
         self._waiting = "" if self._may_keep_silent and not (self._message or self._ended) else None
 
     def _slow(self) -> asyncio.Task[None]:
-        """Once the first words are slow to come, the surface shows again that the turn was heard."""
+        """Once the first words are slow to come, from when the message is known complete, the surface shows again
+        that the turn was heard."""
 
         async def wait_then_signal() -> None:
+            await self._until(lambda: self.confirmed)
             await asyncio.sleep(self._agent.settings.slow_after_s)
             self._signal(Signal.HEARD)
 
@@ -741,15 +939,52 @@ class AgentReply(Reply):
             await self._turn.failed(str(error))
 
     def _signal(self, signal: Signal) -> None:
-        """Show `signal` on the surface: only for a message said to the assistant (`_heard`)."""
+        """Show `signal` on the surface: only for a message said to the assistant (`_heard`). Never before it is known
+        complete: heard is shown then (`_begun`), what fails or is done only happens after (`_until_released`)."""
         if self._heard:
             self._chunks.put_nowait(signal)
 
     def _say(self, text: str) -> None:
         self._message.append(text)
+        if self._held():
+            self._pending.append(text)
+        else:
+            self._out(text)
+
+    def _out(self, text: str) -> None:
         self._chunks.put_nowait(text)
-        if self._turn is not None:  # a draft is only words to send later: still thinking
+        if not isinstance(self._opening, Notification):  # a draft is only words to send later: still thinking
             self._agent.replies.set(self, ReplyPhase.SPEAKING)
+
+    def _held(self) -> bool:
+        """Whether something holds the answer back: a message that may not be complete, or a `_Hold`."""
+        return not self.confirmed or bool(self._holds)
+
+    def _release(self, hold: _Hold) -> None:
+        """`hold` no longer holds the answer back."""
+        self._holds.discard(hold)
+        self._changed()
+
+    def _changed(self) -> None:
+        """Its confirmation or what holds it back changed: once nothing holds it, what it wrote comes out (and the rest
+        as it comes); whatever waits on it looks again (`_until`)."""
+        if not self._held():
+            pending, self._pending = self._pending, []
+            for text in pending:
+                self._out(text)
+        self._change.set()
+        self._change = asyncio.Event()
+
+    async def _until(self, ready: Callable[[], bool]) -> None:
+        """Wait until `ready`, which only its confirmation or what holds it back can change."""
+        while not ready():
+            await self._change.wait()
+
+    async def _until_released(self) -> None:
+        """Wait until nothing holds the answer back: from then on, what it does is the conversation's."""
+        await self._until(lambda: not self._held())
+        if isinstance(self._opening, InboundMessage):
+            await self._written()
 
     async def _end_message(self, *, last: bool = True) -> None:
         """The message being written is complete: hand it over and log it (nothing if it is empty).
@@ -776,8 +1011,8 @@ class AgentReply(Reply):
         return await self._agent.attachments.outgoing(text, made, self._surface.sends, voiced=self._voiced)
 
     def _end_turn(self) -> None:
-        """The reply is over, written or cut: the conversation's silence starts now."""
-        if not self._over and self._turn is not None:
+        """The reply is over, written or cut: the conversation's silence starts now (nothing when it never was)."""
+        if not self._over and self._turn is not None and self.confirmed:
             self._turn.end()
         self._over = True
 

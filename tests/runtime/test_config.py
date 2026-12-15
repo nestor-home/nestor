@@ -167,7 +167,7 @@ def test_a_model_name_is_one_word() -> None:
 
 def test_a_household_that_says_nothing_is_english_speaking_on_utc() -> None:
     persona = parse_config(VALID + "admin: {}\n", ENV).persona
-    assert (persona.locale, persona.language, persona.timezone) == ("en", "English", "UTC")
+    assert (persona.languages, persona.timezone) == (("en",), "UTC")
 
 
 def test_live_peers_reach_nestor_directly_unless_a_relay_is_configured() -> None:
@@ -252,6 +252,9 @@ def test_a_line_the_dot_env_cannot_parse_is_skipped_with_its_line_named(
         (VALID + "memory: {upkeep_at: 23:15}\n", 'memory.upkeep_at: .*quoted: "03:30"'),
         (VALID.replace("  name: Richie", f"  name: {'R' * 65}"), "persona.name: String should have at most 64"),
         (VALID.replace("  name: Richie", "  name: ' '"), "persona.name: String should match"),
+        (VALID.replace("  name: Richie", "  name: Richie\n  languages: []"), "persona.languages: .*at least 1"),
+        (VALID.replace("  name: Richie", "  name: Richie\n  languages: [fr-FR, fr-CA]"), "fr more than once"),
+        (VALID.replace("  name: Richie", "  name: Richie\n  languages: [fr_FR]"), "persona.languages.0: String"),
         (VALID + "ice: {turn: ['turn:relay.example.org']}\n", "ice: .*shared secret, or a username"),
         (VALID + "ice: {turn: ['turn:r.example.org'], secret: s, username: u, credential: c}\n", "ice: .*one of"),
         (VALID + "ice: {secret: s}\n", "ice: .*need a TURN server"),
@@ -272,6 +275,9 @@ def test_a_line_the_dot_env_cannot_parse_is_skipped_with_its_line_named(
         "unquoted-time",
         "name-too-long",
         "blank-name",
+        "no-language",
+        "a-language-twice",
+        "not-a-language-tag",
         "relay-without-credentials",
         "relay-with-both-credentials",
         "secret-without-relay",

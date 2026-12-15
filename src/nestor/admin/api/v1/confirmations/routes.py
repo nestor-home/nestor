@@ -1,5 +1,5 @@
-"""Sensitive actions asked aloud, waiting for their person to confirm in writing. The person answers here as on
-their account in a conversation: approved, the action runs as theirs and the room hears it is done."""
+"""Sensitive actions waiting for their person to confirm them. The person answers here as on their account in a
+conversation: approved, the action runs as theirs and where it was asked hears it is done."""
 
 from typing import Annotated
 

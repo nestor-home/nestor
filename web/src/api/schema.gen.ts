@@ -2287,7 +2287,7 @@ export interface components {
          * @description Why Nestor called: what the call serves, whichever model type answers it.
          * @enum {string}
          */
-        CallPurpose: "turn" | "notification" | "title" | "alert" | "consolidation" | "indexing" | "enrollment" | "task" | "search" | "unattributed";
+        CallPurpose: "turn" | "notification" | "title" | "alert" | "consolidation" | "indexing" | "enrollment" | "task" | "search" | "addressed" | "unattributed";
         /** CallsOut */
         CallsOut: {
             /** Calls */
@@ -3933,7 +3933,7 @@ export interface components {
          * Risk
          * @enum {string}
          */
-        Risk: "read" | "write" | "sensitive";
+        Risk: "read" | "write" | "sensitive" | "restricted";
         /**
          * Role
          * @enum {string}
@@ -15695,7 +15695,7 @@ type ReadonlyArray<T> = [
 export const activityValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Activity"]> = ["listening", "speaking", "thinking", "working", "sleeping", "idle"];
 export const attachmentKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AttachmentKind"]> = ["image", "voice", "audio", "file"];
 export const authKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AuthKind"]> = ["oauth2", "secret", "none", "discovered"];
-export const callPurposeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CallPurpose"]> = ["turn", "notification", "title", "alert", "consolidation", "indexing", "enrollment", "task", "search", "unattributed"];
+export const callPurposeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CallPurpose"]> = ["turn", "notification", "title", "alert", "consolidation", "indexing", "enrollment", "task", "search", "addressed", "unattributed"];
 export const changeKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChangeKind"]> = ["breaking", "feature", "fix", "other"];
 export const chatRoleValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatRole"]> = ["person", "assistant", "note", "failed", "tool"];
 export const chatStreamOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatStreamOut"]["type"]> = ["text", "end", "failed", "done"];
@@ -15727,7 +15727,7 @@ export const proofValues: ReadonlyArray<FlattenedDeepRequired<components>["schem
 export const purposeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Purpose"]> = ["view", "call"];
 export const retirementValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Retirement"]> = ["ended", "stale", "merged"];
 export const ringCauseValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["RingCause"]> = ["due", "event", "match"];
-export const riskValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Risk"]> = ["read", "write", "sensitive"];
+export const riskValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Risk"]> = ["read", "write", "sensitive", "restricted"];
 export const roleValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Role"]> = ["owner", "admin", "member", "guest"];
 export const scopeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Scope"]> = ["accounts.manage", "accounts.owners.manage", "household.read", "agent.read", "agent.chat", "household.connections.manage", "own.connections.manage", "satellites.manage", "system.read", "config.manage", "journal.read.all", "journal.read.own", "memory.manage.all", "memory.manage.own", "tasks.manage", "tasks.manage.own", "alerts.manage.all", "alerts.manage.own", "messages.read.all", "messages.read.own", "media.view", "media.view.all", "media.call", "media.call.all", "usage.read.all", "usage.read.own"];
 export const shapeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Shape"]> = ["one", "list", "named"];

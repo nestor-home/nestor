@@ -1,9 +1,10 @@
 """Values of the dialogue, shared by every channel."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
+from nestor.core.i18n import Locale
 from nestor.modules.channels import Attachment, AttachmentKind, Surface
 from nestor.modules.household import Person
 from nestor.modules.identity import Speaker
@@ -38,6 +39,18 @@ class LocalAnswer:
     outcome: Handled
     speech: str = ""
     done: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Recognised:
+    """An action the home system's own assistant understood, nothing done yet: the words and the language to do it
+    with, what it would act on (`done`, for the model, in English), and how long doing it may take (`within_s`: what
+    recognising it left of the time the home system is given for both)."""
+
+    text: str
+    language: str
+    done: str
+    within_s: float = field(compare=False)
 
 
 class ReplyPhase(StrEnum):
@@ -186,7 +199,8 @@ class Situation:
     `surface` is where it speaks; `speaker` who speaks to it and how anyone knows, `person` who that is when known.
     `unprompted`: Nestor speaks by itself (a notification), for `told` when it is for someone; on a shared surface its
     speaker is then nobody, since anyone there hears it. `home` says who of the household is home, as this speaker may
-    be told; `elsewhere`, its other open conversations."""
+    be told; `elsewhere`, its other open conversations; `language`, the one a spoken conversation is in (`None`
+    written: the model follows the text)."""
 
     surface: Surface
     speaker: Speaker
@@ -195,3 +209,4 @@ class Situation:
     told: Person | None = None
     home: str | None = None
     elsewhere: tuple[Elsewhere, ...] = ()
+    language: Locale | None = None

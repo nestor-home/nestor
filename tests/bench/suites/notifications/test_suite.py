@@ -74,7 +74,7 @@ def test_scores_tell_silence_from_noise_and_name_the_wrong_decisions() -> None:
 
 async def test_a_case_runs_through_the_variant_s_persona_and_model(tmp_path: Path) -> None:
     path = tmp_path / "richie.yaml"
-    path.write_text("models: {m: {type: language, provider: oracle}}\npersona: {name: Richie, language: French}\n")
+    path.write_text("models: {m: {type: language, provider: oracle}}\npersona: {name: Richie, languages: [fr-FR]}\n")
     config = load_variant(path, suite, Registry((ORACLE,)), EchoLocalizer(), environ={}).config
     dataset, _ = read_dataset(suite, suite.dataset())
     case = next(c for c in dataset.cases if c.data["expected"] == "silent")
@@ -95,7 +95,7 @@ async def test_a_case_runs_through_the_variant_s_persona_and_model(tmp_path: Pat
         "failed": False,
         "said": "rien sous 1 600 €",
     }
-    assert "French unless" in model.requests[0].messages[0].text, "the variant's persona writes it"
+    assert "fr-FR unless" in model.requests[0].messages[0].text, "the variant's persona writes it"
     down = ScriptedModel(fail=ProviderError("openrouter", "503", transient=True))
     failed = await suite.run(case, None, trial("down", down))
     assert failed["failed"] and not failed["told"]

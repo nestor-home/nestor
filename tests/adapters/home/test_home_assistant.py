@@ -643,7 +643,9 @@ async def test_the_plugin_builds_the_home_its_presence_and_its_overview_from_one
         "rooms": {"alice": "sensor.alice_area"},
         "occupancy_sensors": ["binary_sensor.kitchen_motion", "binary_sensor.hall_motion"],
     }
-    built = plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
+    built = plugin.create(
+        raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
+    )
     assert isinstance(built, HomeAssistant) and built.name == "home"
     await started(built)
     presence = built.presence.presence()
@@ -672,8 +674,8 @@ async def test_the_home_shows_what_home_assistant_exposes_to_assist_by_room_and_
     home: FakeHomeAssistant, started: Any, tmp_path: Path
 ) -> None:
     """As Assist's own static context: what is exposed only, by its name and aliases, in its room or its device's, the
-    entities of one device in one room as one device; without a state; sensitive only for what acts. A registry change
-    (an entity exposed) is followed live."""
+    entities of one device in one room as one device; without a state; sensitive only for what acts, by the household's
+    sensitive or restricted targets. A registry change (an entity exposed) is followed live."""
     home.floors = [{"floor_id": "ground", "name": "Ground floor", "aliases": [], "level": 0, "icon": None}]
     home.areas[1]["floor_id"] = "ground"
     home.devices = [
@@ -697,8 +699,10 @@ async def test_the_home_shows_what_home_assistant_exposes_to_assist_by_room_and_
     home.expose("person.alice", "Work", friendly_name="Alice", device_trackers=["device_tracker.alice_phone"])
     home.expose("device_tracker.alice_phone", "Work", friendly_name="Alice's phone")
     home.expose("device_tracker.keys", "not_home", friendly_name="Keys")
-    raw = {"url": home.url, "token": TOKEN}
-    built = plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
+    raw = {"url": home.url, "token": TOKEN, "never_from_satellites": {"names": ["pantry"]}}
+    built = plugin.create(
+        raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
+    )
     assert isinstance(built, HomeAssistant)
     await started(built)
 
@@ -707,7 +711,7 @@ async def test_the_home_shows_what_home_assistant_exposes_to_assist_by_room_and_
     assert rooms["kitchen"].floor == "Ground floor" and rooms["living_room"].floor is None
     assert rooms["kitchen"].devices == (
         Device(id="light.kitchen", name="Kitchen light", kinds=("light",)),
-        Device(id="light.relay_1", name="Pantry", kinds=("light",)),
+        Device(id="light.relay_1", name="Pantry", kinds=("light",), sensitive=True),  # never from a satellite
         Device(
             id="sensor.washing_machine_phase",
             name="Washing Machine",
@@ -761,7 +765,9 @@ async def test_a_home_assistant_that_does_not_answer_leaves_the_home_unavailable
     async with FakeHomeAssistant() as gone:
         url = gone.url
     raw = {"url": url, "token": TOKEN, "people": {"alice": "person.alice"}, "reconnect_min_s": 30}
-    built = plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
+    built = plugin.create(
+        raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
+    )
     assert isinstance(built, HomeAssistant)
     await started(built)
     overview = built.overview()
@@ -781,7 +787,7 @@ async def test_a_home_assistant_that_does_not_answer_leaves_the_home_unavailable
 def test_by_default_locks_the_alarm_and_doors_need_a_go_ahead_whatever_the_tool_not_lights(
     arguments: dict[str, Any], sensitive: bool
 ) -> None:
-    rule = HomeAssistantSettings(url="http://ha.local:8123", token=TOKEN).sensitive.calls().rule()
+    (rule,) = HomeAssistantSettings(url="http://ha.local:8123", token=TOKEN).rules()
     assert rule.applies_to("intent__HassTurnOff", Risk.WRITE) and rule.applies_to("light__HassLightSet", Risk.WRITE)
     assert not rule.applies_to("homeassistant__GetLiveContext", Risk.READ), "a rule never makes a read sensitive"
     assert rule.matches(arguments) is sensitive
@@ -807,7 +813,7 @@ def test_a_reverse_proxy_prefix_is_kept_in_the_websocket_url() -> None:
 def test_the_plugin_rejects_an_inconsistent_configuration(tmp_path: Path, change: dict[str, Any], message: str) -> None:
     raw = {"url": "http://ha.local:8123", "token": TOKEN, "people": {"alice": "person.alice"}, **change}
     with pytest.raises(ContractError, match=message):
-        plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
+        plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),)))
 
 
 # -- the server of its actions ---------------------------------------------------------------------------------
@@ -842,9 +848,11 @@ async def other_server() -> AsyncIterator[Served]:
     await served.stop()
 
 
-def home_with(home: FakeHomeAssistant, tmp_path: Path, mcp: object) -> HomeAssistant:
-    raw = {"url": home.url, "token": TOKEN, "people": {"alice": "person.alice"}, "mcp": mcp}
-    built = plugin.create(raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), locale=Locale("fr-FR")))
+def home_with(home: FakeHomeAssistant, tmp_path: Path, mcp: object, **settings: object) -> HomeAssistant:
+    raw = {"url": home.url, "token": TOKEN, "people": {"alice": "person.alice"}, "mcp": mcp, **settings}
+    built = plugin.create(
+        raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
+    )
     assert isinstance(built, HomeAssistant)
     return built
 
@@ -854,7 +862,8 @@ async def test_another_actions_server_alone_serves_the_home_with_its_settings_an
 ) -> None:
     home.state("person.alice", "home")
     mcp = {"url": other_server.url(), "token": OTHER_TOKEN, "exclude": ["reboot"], "risks": {"home_state": "write"}}
-    built = await started(home_with(home, tmp_path, mcp))
+    restricted = {"domains": ["alarm_control_panel"]}  # sensitive by default too: never from a satellite here
+    built = await started(home_with(home, tmp_path, mcp, never_from_satellites=restricted))
     assert built.tools is not None
     assert {t.name: t.risk for t in built.tools.tools()} == {"home_state": Risk.WRITE, "set_device": Risk.WRITE}
     assert not built.tools.on_demand, "whichever server acts for the home, its tools are offered on every turn"
@@ -863,6 +872,7 @@ async def test_another_actions_server_alone_serves_the_home_with_its_settings_an
     set_device = next(t for t in built.tools.tools() if t.name == "set_device")
     assert set_device.risk_of({"name": "Salon", "domain": "light"}) is Risk.WRITE
     assert set_device.risk_of({"name": "Entrée", "domain": "lock"}) is Risk.SENSITIVE, "the home's rule still holds"
+    assert set_device.risk_of({"name": "Alarme", "domain": "alarm_control_panel"}) is Risk.RESTRICTED
     assert people_of(built.presence.presence()) == {ALICE: Whereabouts(home=True)}
 
 

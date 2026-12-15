@@ -2,8 +2,8 @@
 
 `VoiceListener` sits right after the transport input. It keeps the last seconds of the microphone and follows the
 speech detector (its frames come back upstream): each time someone stops speaking, it hands the turn's speech so
-far to the assistant to recognise the voice. By the time the transcription is final and the turn starts, the
-answer is usually there; the bridge waits for it a little at most, then goes on without.
+far to the assistant to recognise the voice. By the time the transcription is final and the turn is answered (at a
+pause, then at its end), the answer is usually there; the bridge waits for it a little at most, then goes on without.
 """
 
 import asyncio
@@ -38,16 +38,17 @@ class VoiceListener(FrameProcessor):
         self._hearing: asyncio.Task[Heard | None] | None = None
 
     async def heard(self, wait_s: float) -> Heard | None:
-        """What the voice of the turn that just ended tells, waiting `wait_s` at most; then a new turn starts."""
-        hearing, self._hearing, self._spans = self._hearing, None, []
+        """What the voice of the turn so far tells, waiting `wait_s` at most. Asked again in the same turn (at a pause,
+        then at its end), it tells the same, or what more speech tells."""
+        hearing = self._hearing
         if hearing is None:
             return None
-        try:
-            return await asyncio.wait_for(hearing, wait_s)
-        except TimeoutError:
+        done, _ = await asyncio.wait({hearing}, timeout=wait_s)
+        if not done or hearing.cancelled():  # too slow, or replaced by a recognition of more speech or a new turn
             return None
-        except Exception:  # recognition is a bonus: the turn goes on without it
+        if hearing.exception() is not None:  # recognition is a bonus: the turn goes on without it
             return None
+        return hearing.result()
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
@@ -61,15 +62,22 @@ class VoiceListener(FrameProcessor):
                 self._open = None
                 self._listen()
         elif isinstance(frame, UserStartedSpeakingFrame) and direction is FrameDirection.UPSTREAM:
-            self._spans.clear()  # a turn starts: what was heard before (an acknowledgement) is not part of it
+            # a turn starts: what was heard before (an acknowledgement, the last turn) is not part of it
+            self._spans.clear()
+            self._forget()
         await self.push_frame(frame, direction)
 
     async def cleanup(self) -> None:
-        if self._hearing is not None:
-            self._hearing.cancel()
+        if (hearing := self._forget()) is not None:
             with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._hearing
+                await hearing
         await super().cleanup()
+
+    def _forget(self) -> asyncio.Task[Heard | None] | None:
+        hearing, self._hearing = self._hearing, None
+        if hearing is not None:
+            hearing.cancel()
+        return hearing
 
     def _keep(self, audio: bytes) -> None:
         now = time.time()

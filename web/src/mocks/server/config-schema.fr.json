@@ -50,15 +50,22 @@
             "help": "Qui est l'assistant et comment il parle."
           }
         },
-        "locale": {
-          "default": "en",
-          "title": "Locale",
-          "type": "string",
+        "languages": {
+          "default": [
+            "en"
+          ],
+          "items": {
+            "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Languages",
+          "type": "array",
           "x-nestor": {
-            "field": "locale",
-            "title_id": "config-persona-locale",
-            "help_id": "config-persona-locale-help",
-            "fallback_title_id": "config-field-locale",
+            "field": "languages",
+            "title_id": "config-persona-languages",
+            "help_id": "config-persona-languages-help",
+            "fallback_title_id": "config-field-languages",
             "secret": false,
             "secret_values": false,
             "advanced": false,
@@ -69,31 +76,8 @@
             "suggest_keys": null,
             "suggest_values": null,
             "variants": null,
-            "title": "Langue",
-            "help": "Ex. fr-FR. Langue des textes fixes et, par défaut, de l'admin."
-          }
-        },
-        "language": {
-          "default": "English",
-          "title": "Language",
-          "type": "string",
-          "x-nestor": {
-            "field": "language",
-            "title_id": "config-persona-language",
-            "help_id": "config-persona-language-help",
-            "fallback_title_id": "config-field-language",
-            "secret": false,
-            "secret_values": false,
-            "advanced": false,
-            "group": "persona",
-            "reference": null,
-            "model_type": null,
-            "brands": null,
-            "suggest_keys": null,
-            "suggest_values": null,
-            "variants": null,
-            "title": "Langue des réponses par défaut",
-            "help": "Son nom dans le prompt, ex. français. L'assistant répond dans la langue qu'on lui parle, celle-ci par défaut."
+            "title": "Langues",
+            "help": "Les langues du foyer, ex. fr-FR puis en-GB, la plus parlée d'abord. La première est celle de l'admin et des réponses par défaut ; la voix est reconnue parmi elles."
           }
         },
         "timezone": {
@@ -301,7 +285,7 @@
     },
     "agent": {
       "additionalProperties": false,
-      "description": "Which model of `models` answers in each medium. One left out takes the other's; with a single\nmodel, neither needs saying. `transcription` hears the voice messages people send and `speech` records the\nanswers to them, `images` draws the pictures asked for; each defaults to the only model of its type, and without\none, voice messages go unheard, answers stay written and no picture is drawn.",
+      "description": "Which model of `models` answers in each medium. One left out takes the other's; with a single\nmodel, neither needs saying. `transcription` hears the voice messages people send and `speech` records the\nanswers to them, `images` draws the pictures asked for; each defaults to the only model of its type, and without\none, voice messages go unheard, answers stay written and no picture is drawn. `addressed` decides whether what a\nsatellite hears aside was said to the assistant, before it answers; without it, the assistant decides alone.",
       "properties": {
         "spoken": {
           "anyOf": [
@@ -481,6 +465,61 @@
             "variants": null,
             "title": "Images",
             "help": "Dessine les images demandées. Par défaut, le seul modèle d'images."
+          }
+        },
+        "addressed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Addressed",
+          "x-nestor": {
+            "field": "addressed",
+            "title_id": "config-agent-addressed",
+            "help_id": "config-agent-addressed-help",
+            "fallback_title_id": "config-field-addressed",
+            "secret": false,
+            "secret_values": false,
+            "advanced": false,
+            "group": "agent",
+            "reference": "models",
+            "model_type": "language",
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Filtre d'écoute",
+            "help": "Pour ce qu'un satellite entend pendant qu'il écoute encore : décide si c'était dit à l'assistant, avant qu'il réponde. Un petit modèle rapide. Aucun par défaut : l'assistant décide seul."
+          }
+        },
+        "addressed_wait_s": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "maximum": 10,
+          "title": "Addressed Wait S",
+          "type": "number",
+          "x-nestor": {
+            "field": "addressed_wait_s",
+            "title_id": "config-agent-addressed_wait_s",
+            "help_id": "config-agent-addressed_wait_s-help",
+            "fallback_title_id": "config-field-addressed_wait_s",
+            "secret": false,
+            "secret_values": false,
+            "advanced": false,
+            "group": "agent",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Attente du filtre d'écoute (s)",
+            "help": "Au-delà, ou si le modèle échoue, ce qui a été entendu compte comme dit à l'assistant."
           }
         },
         "spoken_tool_wait_s": {
@@ -2489,33 +2528,6 @@
                 "variants": null,
                 "title": "Modèle des enregistrements",
                 "help": "Pour les messages vocaux, ex. scribe_v2. Les modèles temps réel ne lisent pas de fichiers."
-              }
-            },
-            "languages": {
-              "default": [],
-              "items": {
-                "pattern": "^[a-z]{2}$",
-                "type": "string"
-              },
-              "title": "Languages",
-              "type": "array",
-              "x-nestor": {
-                "field": "languages",
-                "title_id": "config-model-elevenlabs-transcription-languages",
-                "help_id": "config-model-elevenlabs-transcription-languages-help",
-                "fallback_title_id": "config-field-languages",
-                "secret": false,
-                "secret_values": false,
-                "advanced": false,
-                "group": "model-elevenlabs-transcription",
-                "reference": null,
-                "model_type": null,
-                "brands": null,
-                "suggest_keys": null,
-                "suggest_values": null,
-                "variants": null,
-                "title": "Langues",
-                "help": "Les langues parlées, ex. fr, la plus courante d'abord. Vide, la langue de chaque tour est reconnue."
               }
             },
             "price": {
@@ -5604,37 +5616,6 @@
                 "suggest_values": null,
                 "variants": null,
                 "title": "Modèle",
-                "help": null
-              }
-            },
-            "language": {
-              "anyOf": [
-                {
-                  "minLength": 2,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "title": "Language",
-              "x-nestor": {
-                "field": "language",
-                "title_id": "config-model-openai-compatible-transcription-language",
-                "help_id": "config-model-openai-compatible-transcription-language-help",
-                "fallback_title_id": "config-field-language",
-                "secret": false,
-                "secret_values": false,
-                "advanced": false,
-                "group": "model-openai-compatible-transcription",
-                "reference": null,
-                "model_type": null,
-                "brands": null,
-                "suggest_keys": null,
-                "suggest_values": null,
-                "variants": null,
-                "title": "Langue",
                 "help": null
               }
             },
@@ -9497,7 +9478,30 @@
                 "suggest_values": null,
                 "variants": null,
                 "title": "Agit avec de vrais pouvoirs",
-                "help": "Lancée ou réorientée depuis un appareil partagé, une tâche est d’abord confirmée par écrit."
+                "help": "Lancée ou réorientée par une alerte, une tâche est d’abord confirmée par écrit."
+              }
+            },
+            "never_from_satellites": {
+              "default": false,
+              "title": "Never From Satellites",
+              "type": "boolean",
+              "x-nestor": {
+                "field": "never_from_satellites",
+                "title_id": "config-executor-claude-code-never_from_satellites",
+                "help_id": "config-executor-claude-code-never_from_satellites-help",
+                "fallback_title_id": "config-field-never_from_satellites",
+                "secret": false,
+                "secret_values": false,
+                "advanced": false,
+                "group": "executor-claude-code",
+                "reference": null,
+                "model_type": null,
+                "brands": null,
+                "suggest_keys": null,
+                "suggest_values": null,
+                "variants": null,
+                "title": "Jamais depuis un satellite",
+                "help": "Ses tâches se lancent ou se réorientent depuis son propre compte seulement."
               }
             },
             "archive_after_days": {
@@ -9925,7 +9929,30 @@
                 "suggest_values": null,
                 "variants": null,
                 "title": "Agit avec de vrais pouvoirs",
-                "help": "Lancée ou réorientée depuis un appareil partagé, une tâche est d’abord confirmée par écrit."
+                "help": "Lancée ou réorientée par une alerte, une tâche est d’abord confirmée par écrit."
+              }
+            },
+            "never_from_satellites": {
+              "default": false,
+              "title": "Never From Satellites",
+              "type": "boolean",
+              "x-nestor": {
+                "field": "never_from_satellites",
+                "title_id": "config-executor-codex-never_from_satellites",
+                "help_id": "config-executor-codex-never_from_satellites-help",
+                "fallback_title_id": "config-field-never_from_satellites",
+                "secret": false,
+                "secret_values": false,
+                "advanced": false,
+                "group": "executor-codex",
+                "reference": null,
+                "model_type": null,
+                "brands": null,
+                "suggest_keys": null,
+                "suggest_values": null,
+                "variants": null,
+                "title": "Jamais depuis un satellite",
+                "help": "Ses tâches se lancent ou se réorientent depuis son propre compte seulement."
               }
             },
             "archive_after_days": {
@@ -10275,7 +10302,30 @@
                 "suggest_values": null,
                 "variants": null,
                 "title": "Agit avec de vrais pouvoirs",
-                "help": "Lancée ou réorientée depuis un appareil partagé, une tâche est d’abord confirmée par écrit."
+                "help": "Lancée ou réorientée par une alerte, une tâche est d’abord confirmée par écrit."
+              }
+            },
+            "never_from_satellites": {
+              "default": false,
+              "title": "Never From Satellites",
+              "type": "boolean",
+              "x-nestor": {
+                "field": "never_from_satellites",
+                "title_id": "config-executor-hermes-never_from_satellites",
+                "help_id": "config-executor-hermes-never_from_satellites-help",
+                "fallback_title_id": "config-field-never_from_satellites",
+                "secret": false,
+                "secret_values": false,
+                "advanced": false,
+                "group": "executor-hermes",
+                "reference": null,
+                "model_type": null,
+                "brands": null,
+                "suggest_keys": null,
+                "suggest_values": null,
+                "variants": null,
+                "title": "Jamais depuis un satellite",
+                "help": "Ses tâches se lancent ou se réorientent depuis son propre compte seulement."
               }
             },
             "archive_after_days": {
@@ -10943,14 +10993,15 @@
               "enum": [
                 "read",
                 "write",
-                "sensitive"
+                "sensitive",
+                "restricted"
               ],
               "title": "Risk",
               "type": "string"
             },
             "SensitiveCalls": {
               "additionalProperties": false,
-              "description": "Calls confirmed by the person first when one of these values appears in an argument: a server's tools may\ndrive harmless and dangerous things alike.",
+              "description": "Calls told by what they act on, one of these values appearing in an argument: a server's tools may drive\nharmless and dangerous things alike. Under `sensitive`, they are confirmed by the person first unless asked on a\nsatellite; under `never_from_satellites`, they are also refused on a satellite.",
               "properties": {
                 "tool": {
                   "anyOf": [
@@ -11296,8 +11347,33 @@
                 "suggest_keys": null,
                 "suggest_values": null,
                 "variants": null,
-                "title": "Appels à confirmer",
-                "help": "Selon ce sur quoi ils agissent, ex. serrures, alarme, garage."
+                "title": "Appels sensibles",
+                "help": "Selon ce sur quoi ils agissent, ex. serrures, alarme, garage. Demandés sur un satellite, faits tout de suite."
+              }
+            },
+            "never_from_satellites": {
+              "items": {
+                "$ref": "#/$defs/SensitiveCalls"
+              },
+              "title": "Never From Satellites",
+              "type": "array",
+              "x-nestor": {
+                "field": "never_from_satellites",
+                "title_id": "config-tools-mcp-never_from_satellites",
+                "help_id": "config-tools-mcp-never_from_satellites-help",
+                "fallback_title_id": "config-field-never_from_satellites",
+                "secret": false,
+                "secret_values": false,
+                "advanced": false,
+                "group": "tools-mcp",
+                "reference": null,
+                "model_type": null,
+                "brands": null,
+                "suggest_keys": null,
+                "suggest_values": null,
+                "variants": null,
+                "title": "Jamais depuis un satellite",
+                "help": "Appels refusés sur un satellite, à demander depuis son propre compte. Aucun par défaut."
               }
             },
             "retry_after_s": {
@@ -12679,7 +12755,7 @@
           "$defs": {
             "AssistSettings": {
               "additionalProperties": false,
-              "description": "How Home Assistant's own agent is asked first. Where is the agent's: wherever the turn's surface shows an action\ndone without a word, whether the request was said or typed.",
+              "description": "How Home Assistant's own agent is asked first: `timeout_s` for recognising and acting together. Where is the\nagent's: wherever the turn's surface shows an action done without a word, whether the request was said or typed.",
               "properties": {
                 "timeout_s": {
                   "default": 3.0,
@@ -12702,7 +12778,7 @@
                     "suggest_values": null,
                     "variants": null,
                     "title": "Délai (s)",
-                    "help": "Au-delà, le modèle répond."
+                    "help": "Pour reconnaître puis faire la commande. Au-delà, le modèle répond."
                   }
                 }
               },
@@ -12943,8 +13019,33 @@
                     "suggest_keys": null,
                     "suggest_values": null,
                     "variants": null,
-                    "title": "Appels à confirmer",
-                    "help": "Selon ce sur quoi ils agissent, ex. serrures, alarme, garage."
+                    "title": "Appels sensibles",
+                    "help": "Selon ce sur quoi ils agissent, ex. serrures, alarme, garage. Demandés sur un satellite, faits tout de suite."
+                  }
+                },
+                "never_from_satellites": {
+                  "items": {
+                    "$ref": "#/$defs/SensitiveCalls"
+                  },
+                  "title": "Never From Satellites",
+                  "type": "array",
+                  "x-nestor": {
+                    "field": "never_from_satellites",
+                    "title_id": "config-tools-mcp-never_from_satellites",
+                    "help_id": "config-tools-mcp-never_from_satellites-help",
+                    "fallback_title_id": "config-field-never_from_satellites",
+                    "secret": false,
+                    "secret_values": false,
+                    "advanced": false,
+                    "group": "tools-mcp",
+                    "reference": null,
+                    "model_type": null,
+                    "brands": null,
+                    "suggest_keys": null,
+                    "suggest_values": null,
+                    "variants": null,
+                    "title": "Jamais depuis un satellite",
+                    "help": "Appels refusés sur un satellite, à demander depuis son propre compte. Aucun par défaut."
                   }
                 },
                 "retry_after_s": {
@@ -13019,14 +13120,15 @@
               "enum": [
                 "read",
                 "write",
-                "sensitive"
+                "sensitive",
+                "restricted"
               ],
               "title": "Risk",
               "type": "string"
             },
             "SensitiveCalls": {
               "additionalProperties": false,
-              "description": "Calls confirmed by the person first when one of these values appears in an argument: a server's tools may\ndrive harmless and dangerous things alike.",
+              "description": "Calls told by what they act on, one of these values appearing in an argument: a server's tools may drive\nharmless and dangerous things alike. Under `sensitive`, they are confirmed by the person first unless asked on a\nsatellite; under `never_from_satellites`, they are also refused on a satellite.",
               "properties": {
                 "tool": {
                   "anyOf": [
@@ -13095,7 +13197,7 @@
             },
             "SensitiveTargets": {
               "additionalProperties": false,
-              "description": "What an action of Home Assistant acts on that makes it need the person's go-ahead, whatever the tool: one of\nthese values in the call's `domain`, `device_class` or `name`, ignoring case. Lights, heating and media are not.",
+              "description": "What makes an action sensitive by default: locks, the alarm, garages, gates and doors. Lights, heating and media\nare not.",
               "properties": {
                 "domains": {
                   "default": [
@@ -13109,13 +13211,13 @@
                   "type": "array",
                   "x-nestor": {
                     "field": "domains",
-                    "title_id": "config-home-home-assistant-sensitivetargets-domains",
-                    "help_id": "config-home-home-assistant-sensitivetargets-domains-help",
+                    "title_id": "config-home-home-assistant-targets-domains",
+                    "help_id": "config-home-home-assistant-targets-domains-help",
                     "fallback_title_id": "config-field-domains",
                     "secret": false,
                     "secret_values": false,
                     "advanced": false,
-                    "group": "home-home-assistant-sensitivetargets",
+                    "group": "home-home-assistant-targets",
                     "reference": null,
                     "model_type": null,
                     "brands": null,
@@ -13139,13 +13241,13 @@
                   "type": "array",
                   "x-nestor": {
                     "field": "device_classes",
-                    "title_id": "config-home-home-assistant-sensitivetargets-device_classes",
-                    "help_id": "config-home-home-assistant-sensitivetargets-device_classes-help",
+                    "title_id": "config-home-home-assistant-targets-device_classes",
+                    "help_id": "config-home-home-assistant-targets-device_classes-help",
                     "fallback_title_id": "config-field-device_classes",
                     "secret": false,
                     "secret_values": false,
                     "advanced": false,
-                    "group": "home-home-assistant-sensitivetargets",
+                    "group": "home-home-assistant-targets",
                     "reference": null,
                     "model_type": null,
                     "brands": null,
@@ -13171,13 +13273,13 @@
                   "type": "array",
                   "x-nestor": {
                     "field": "names",
-                    "title_id": "config-home-home-assistant-sensitivetargets-names",
-                    "help_id": "config-home-home-assistant-sensitivetargets-names-help",
+                    "title_id": "config-home-home-assistant-targets-names",
+                    "help_id": "config-home-home-assistant-targets-names-help",
                     "fallback_title_id": "config-field-names",
                     "secret": false,
                     "secret_values": false,
                     "advanced": false,
-                    "group": "home-home-assistant-sensitivetargets",
+                    "group": "home-home-assistant-targets",
                     "reference": null,
                     "model_type": null,
                     "brands": null,
@@ -13190,6 +13292,92 @@
                 }
               },
               "title": "SensitiveTargets",
+              "type": "object"
+            },
+            "Targets": {
+              "additionalProperties": false,
+              "description": "What an action of Home Assistant acts on, whatever the tool: one of these values in the call's `domain`,\n`device_class` or `name`, ignoring case. None by default.",
+              "properties": {
+                "domains": {
+                  "default": [],
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Domains",
+                  "type": "array",
+                  "x-nestor": {
+                    "field": "domains",
+                    "title_id": "config-home-home-assistant-targets-domains",
+                    "help_id": "config-home-home-assistant-targets-domains-help",
+                    "fallback_title_id": "config-field-domains",
+                    "secret": false,
+                    "secret_values": false,
+                    "advanced": false,
+                    "group": "home-home-assistant-targets",
+                    "reference": null,
+                    "model_type": null,
+                    "brands": null,
+                    "suggest_keys": null,
+                    "suggest_values": null,
+                    "variants": null,
+                    "title": "Domaines",
+                    "help": "Le domaine Home Assistant de ce que l'appel vise."
+                  }
+                },
+                "device_classes": {
+                  "default": [],
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Device Classes",
+                  "type": "array",
+                  "x-nestor": {
+                    "field": "device_classes",
+                    "title_id": "config-home-home-assistant-targets-device_classes",
+                    "help_id": "config-home-home-assistant-targets-device_classes-help",
+                    "fallback_title_id": "config-field-device_classes",
+                    "secret": false,
+                    "secret_values": false,
+                    "advanced": false,
+                    "group": "home-home-assistant-targets",
+                    "reference": null,
+                    "model_type": null,
+                    "brands": null,
+                    "suggest_keys": null,
+                    "suggest_values": null,
+                    "variants": null,
+                    "title": "Classes d'appareil",
+                    "help": "La classe d'appareil de ce que l'appel vise."
+                  }
+                },
+                "names": {
+                  "default": [],
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Names",
+                  "type": "array",
+                  "x-nestor": {
+                    "field": "names",
+                    "title_id": "config-home-home-assistant-targets-names",
+                    "help_id": "config-home-home-assistant-targets-names-help",
+                    "fallback_title_id": "config-field-names",
+                    "secret": false,
+                    "secret_values": false,
+                    "advanced": false,
+                    "group": "home-home-assistant-targets",
+                    "reference": null,
+                    "model_type": null,
+                    "brands": null,
+                    "suggest_keys": null,
+                    "suggest_values": null,
+                    "variants": null,
+                    "title": "Mots dans le nom",
+                    "help": "Dans le nom de ce que l'appel vise, sans tenir compte de la casse : ajoutez les mots de votre langue."
+                  }
+                }
+              },
+              "title": "Targets",
               "type": "object"
             }
           },
@@ -13381,8 +13569,34 @@
                 "suggest_keys": null,
                 "suggest_values": null,
                 "variants": null,
-                "title": "Actions à confirmer",
-                "help": "La personne confirme d'abord une action sur ce qui correspond. Lumières, chauffage et médias jamais."
+                "title": "Actions sensibles",
+                "help": "Demandée sur un satellite, une action sur ce qui correspond est faite tout de suite ; ailleurs, la personne la confirme d'abord. Lumières, chauffage et médias jamais."
+              }
+            },
+            "never_from_satellites": {
+              "$ref": "#/$defs/Targets",
+              "default": {
+                "domains": [],
+                "device_classes": [],
+                "names": []
+              },
+              "x-nestor": {
+                "field": "never_from_satellites",
+                "title_id": "config-home-home-assistant-never_from_satellites",
+                "help_id": "config-home-home-assistant-never_from_satellites-help",
+                "fallback_title_id": "config-field-never_from_satellites",
+                "secret": false,
+                "secret_values": false,
+                "advanced": false,
+                "group": "home-home-assistant",
+                "reference": null,
+                "model_type": null,
+                "brands": null,
+                "suggest_keys": null,
+                "suggest_values": null,
+                "variants": null,
+                "title": "Actions jamais faites depuis un satellite",
+                "help": "Une action sur ce qui correspond se demande depuis son propre compte seulement, et s'y confirme. Aucune par défaut."
               }
             },
             "sync_timeout_s": {

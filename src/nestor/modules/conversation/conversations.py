@@ -10,9 +10,10 @@ talk; a conversation is one exchange there, never merged across channels, and it
 replays to the model, as Assist's chat log does. What must outlive it belongs in memories.
 
 The open conversation of each session is kept in memory as turns are written (who spoke or was told in it, the
-medium people last spoke in, when its last turn ended) and forgotten once it is over: that is what a turn looks at to
-know where it belongs and what Nestor is doing elsewhere, never the whole journal. It is rebuilt from the journal on
-first use, so a restart keeps it while it lasts: the journal stays the source.
+medium people last spoke in, the language it is spoken in, when its last turn ended) and forgotten once it is over:
+that is what a turn looks at to know where it belongs, in which language, and what Nestor is doing elsewhere, never the
+whole journal. It is rebuilt from the journal on first use, so a restart keeps it while it lasts: the journal stays the
+source.
 
 This module is the only one that writes a conversation and reads it back, always in the journal: a `Turn` writes
 what happens in one turn (what opened it, the answers, a cut, a fallback), `history` reads a conversation as the
@@ -27,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from nestor.core import Event, PersonId, SessionId, new_id, utc_now
+from nestor.core.i18n import Locale
 from nestor.modules.channels import LONGEST_SILENCE_S, Address, AttachmentKind, Exchange, Medium
 from nestor.modules.cognition.model import Message, reads_whole
 from nestor.modules.cognition.tools import ToolCompleted
@@ -59,6 +61,8 @@ SOURCE = "agent"
 TOLD = 3  # the last answers of a thread read back before its next notification is answered
 SAID_LOOKBACK = 20  # the latest turns of a session looked through for what one person said last
 ELSEWHERE = 5  # the other open conversations a turn is told of
+OPENINGS = 6  # the latest turns of a conversation whose opening words are kept: what a turn looks things up with
+SWITCH_WORDS = 3  # a spoken turn in another of the household's languages this long or longer changes the conversation's
 IMAGES = 4  # the last images of a conversation a model that sees them looks at again, every turn
 DOCUMENT_BYTES = 10_000_000  # a document larger than this is read as text, never sent whole
 DOCUMENTS = 2  # the last documents of a conversation a model that reads them whole reads again, every turn
@@ -82,8 +86,9 @@ class Turn:
         speaker: Speaker,
         attachments: tuple[Attached, ...] = (),
         mentions: tuple[Mentioned, ...] = (),
+        language: Locale | None = None,
     ) -> UserTurn:
-        """A person opened the turn."""
+        """A person opened the turn, said in `language` as its transcription heard it."""
         return await self._publish(
             UserTurn(
                 source=SOURCE,
@@ -95,6 +100,7 @@ class Turn:
                 exchange=self.exchange,
                 attachments=attachments,
                 mentions=mentions,
+                language=language,
             )
         )
 
@@ -148,11 +154,17 @@ class Turn:
             )
         )
 
-    async def withheld(self, reason: str) -> AnswerWithheld:
-        """The assistant kept silent: what opened the turn was not said to it."""
+    async def withheld(self, reason: str = "", *, checked: bool = False) -> AnswerWithheld:
+        """The assistant kept silent: what opened the turn was not said to it (`checked`: so the addressed check
+        found)."""
         return await self._publish(
             AnswerWithheld(
-                source=SOURCE, session=self.address.session, address=self.address, reason=reason, exchange=self.exchange
+                source=SOURCE,
+                session=self.address.session,
+                address=self.address,
+                reason=reason,
+                checked=checked,
+                exchange=self.exchange,
             )
         )
 
@@ -215,6 +227,10 @@ class _Open:
     last: datetime  # when its latest turn began, or ended once it did
     people: dict[PersonId | None, None] = field(default_factory=dict)  # who spoke or was told in it, once each
     medium: Medium | None = None  # of its latest turn a person opened
+    language: Locale | None = None  # the one it is spoken in, once a spoken turn changed it from the household's
+    answered: tuple[str, str] | None = None  # what Nestor said last in it, as heard, with its answer's id
+    # the words that opened its latest turns (`OPENINGS`), by turn, oldest first: a person's, a notification's
+    opened: dict[str, str] = field(default_factory=dict)
 
 
 class Conversations:
@@ -223,11 +239,13 @@ class Conversations:
         journal: Journal,
         *,
         ends_after_s: Callable[[Address, Medium], float],
+        languages: tuple[Locale, ...] = (Locale("en"),),
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         """`ends_after_s` gives the silence after which a turn at this address, through this medium,
-        opens a new conversation."""
+        opens a new conversation; `languages`, what the household speaks, its own first."""
         self.journal = journal
+        self._languages = languages
         self._ends_after_s = ends_after_s
         self._clock = clock
         self._open: dict[Address, _Open] = {}  # each session's latest conversation, until it is over
@@ -258,10 +276,10 @@ class Conversations:
             if not queue.users:
                 del self._queues[session]
 
-    async def turn(self, address: Address, medium: Medium) -> Turn:
+    async def turn(self, address: Address, medium: Medium, *, turn_id: str | None = None) -> Turn:
         """A new turn in this session: in its open conversation, or in a new one when the last turn is
         too old. Nothing awaits between the decision and its record, so two turns starting together
-        land in the same conversation."""
+        land in the same conversation. `turn_id`: the id it was given before it opened (a provisional reply's)."""
         await self._load()
         now = self._clock()
         current = self._live(address, medium, now)
@@ -269,7 +287,7 @@ class Conversations:
             current = self._open[address] = _Open(new_id(), now)
         else:
             current.last = now
-        return Turn(self, address, Exchange(conversation_id=current.id, turn_id=new_id()))
+        return Turn(self, address, Exchange(conversation_id=current.id, turn_id=turn_id or new_id()))
 
     async def history(
         self,
@@ -282,12 +300,14 @@ class Conversations:
         sees: bool = False,
         reads: frozenset[str] = frozenset(),
         document_pages: int | None = None,
+        then: Sequence[Attached] = (),
     ) -> tuple[Message, ...]:
         """A conversation's last turns as the model reads them, whatever process held them (restarts included);
         nothing without one. Earlier conversations of the session are not replayed, as in Assist.
 
         `look` gives the files a model looks at itself (`to_show`): the others are mentioned only, a document read as
-        text then."""
+        text then. `then`: the files of a message that comes after these turns, not written yet; the latest, they are
+        looked at first, and those of these turns make room for them."""
         if conversation is None:
             return ()
         events = await self.journal.history(
@@ -295,7 +315,8 @@ class Conversations:
         )
         events = addressed(in_conversation(reversed(events), conversation))
         sent = [a for e in events for a in _files(e)]
-        wanted = to_show(sent, sees, reads, document_pages)
+        later = {a.blob.digest for a in then}
+        wanted = [a for a in to_show([*sent, *then], sees, reads, document_pages) if a.blob.digest not in later]
         shown = await look(wanted) if look is not None and wanted else {}
         return to_messages(events, names=names, shown=shown, sees=sees)
 
@@ -311,16 +332,25 @@ class Conversations:
                 return said
         return None
 
-    async def opened(self, address: Address, conversation: str | None, *, limit: int) -> list[str]:
-        """The words that opened the latest turns of `conversation`, at most `limit`, oldest first: a person's, the
-        text of a notification of Nestor's. What a turn looks things up with, so that a follow-up keeps its subject."""
-        if conversation is None:
+    async def last_answered(self, address: Address, conversation: str | None) -> str | None:
+        """What Nestor said last in `conversation`, while it is the session's open one: what words heard there may
+        answer."""
+        await self._load()
+        current = self._open.get(address)
+        answered = current.answered if current is not None and current.id == conversation else None
+        return answered[1] if answered and answered[1] else None
+
+    async def opened(
+        self, address: Address, conversation: str | None, *, limit: int, besides: str | None = None
+    ) -> list[str]:
+        """The words that opened the latest turns of `conversation`, while it is the session's open one, at most
+        `limit`, oldest first, without turn `besides`: a person's, the text of a notification of Nestor's, not a turn
+        kept silent on. What a turn looks things up with, so that a follow-up keeps its subject."""
+        await self._load()
+        current = self._open.get(address)
+        if current is None or current.id != conversation:
             return []
-        latest = await self.journal.history(
-            UserTurn, NotificationTurn, AnswerWithheld, session=address.session, newest_first=True, limit=2 * limit
-        )
-        opening = (e for e in addressed(reversed(latest)) if isinstance(e, UserTurn | NotificationTurn))
-        return [e.text for e in opening if e.exchange.conversation_id == conversation and e.text.strip()][-limit:]
+        return [text for turn, text in current.opened.items() if turn != besides][-limit:]
 
     async def ongoing(self, *, besides: Address, limit: int = ELSEWHERE) -> list[Ongoing]:
         """The conversations still open in the other sessions, the most recent first, at most `limit`: what Nestor is
@@ -355,7 +385,13 @@ class Conversations:
     def wrote(self, event: Event) -> None:
         """A turn wrote `event`: its conversation went on now, if it is still the session's (only `turn` opens one: a
         late answer of an earlier turn never brings its conversation back)."""
-        if not isinstance(event, UserTurn | NotificationTurn | AssistantTurn) or event.exchange is None:
+        if isinstance(event, AnswerCut):
+            self._cut(event)
+            return
+        if (
+            not isinstance(event, UserTurn | NotificationTurn | AssistantTurn | AnswerWithheld)
+            or event.exchange is None
+        ):
             return
         current = self._open.get(event.address)
         if current is not None and current.id == event.exchange.conversation_id:
@@ -372,6 +408,21 @@ class Conversations:
         await self._load()
         current = self._live(address, medium, self._clock())
         return current.id if current else None
+
+    async def language(
+        self, address: Address, medium: Medium, *, said: tuple[str, Locale | None] | None = None
+    ) -> Locale:
+        """The language of the session's open conversation for a turn through `medium`: the household's, until a
+        person speaks another of its languages there for a whole turn (`SWITCH_WORDS` words or more). A few words
+        heard as another language, or one the household does not speak, change nothing; what is typed neither (the
+        model follows the text). `said`: the words of a turn not written yet and the language they were heard in,
+        counted as if written."""
+        text, heard = said or ("", None)
+        if heard is not None and self._switches(text, heard):
+            return heard
+        await self._load()
+        current = self._live(address, medium, self._clock())
+        return current.language if current is not None and current.language else self._languages[0]
 
     def _live(self, address: Address, medium: Medium, now: datetime) -> _Open | None:
         current = self._open.get(address)
@@ -396,24 +447,59 @@ class Conversations:
                 return
             now = self._clock()
             since = now - timedelta(seconds=LONGEST_SILENCE_S)
-            for event in await self.journal.history(UserTurn, NotificationTurn, AssistantTurn, since=since):
-                self._take(event, event.at)
+            for event in await self.journal.history(
+                UserTurn, NotificationTurn, AssistantTurn, AnswerWithheld, AnswerCut, since=since
+            ):
+                if isinstance(event, AnswerCut):
+                    self._cut(event)
+                else:
+                    self._take(event, event.at)
             self._forget_over(now)
             self._loaded = True
 
-    def _take(self, event: UserTurn | NotificationTurn | AssistantTurn, at: datetime) -> None:
+    def _take(self, event: UserTurn | NotificationTurn | AssistantTurn | AnswerWithheld, at: datetime) -> None:
         """The conversation of `event` went on `at`: the session's latest one from now on; who spoke or was told in
-        it, and how people speak there."""
+        it, what opened its latest turns, and how people speak there. A turn kept silent on opened nothing."""
         if event.exchange is None:  # an answer outside any turn
             return
         current = self._open.get(event.address)
+        if isinstance(event, AnswerWithheld):
+            if current is not None and current.id == event.exchange.conversation_id:
+                current.opened.pop(event.exchange.turn_id, None)
+            return
         if current is None or current.id != event.exchange.conversation_id:
             current = self._open[event.address] = _Open(event.exchange.conversation_id, at)
         current.last = at
         if isinstance(event, UserTurn | NotificationTurn):
             current.people[event.person] = None
+            _opening(current.opened, event.exchange.turn_id, event.text)
         if isinstance(event, UserTurn):
             current.medium = event.medium
+            if self._switches(event.text, event.language):
+                current.language = event.language
+        if isinstance(event, AssistantTurn):
+            current.answered = (event.id, event.text)
+
+    def _cut(self, cut: AnswerCut) -> None:
+        """Only `cut.heard` reached the people of the conversation whose last answer it cuts, if it still is."""
+        for current in self._open.values():
+            if current.answered and current.answered[0] == cut.answer:
+                current.answered = (cut.answer, cut.heard)
+
+    def _switches(self, text: str, language: Locale | None) -> bool:
+        """Whether a turn saying `text`, heard in `language`, changes the language its conversation is spoken in: a
+        whole turn its transcription heard in one of the household's languages (what is typed says none)."""
+        return language in self._languages and len(text.split()) >= SWITCH_WORDS
+
+
+def _opening(opened: dict[str, str], turn: str, text: str) -> None:
+    """`text` opened `turn`, after what it said in it already (words said in two goes): the latest of `opened`, which
+    keeps `OPENINGS`."""
+    if not text.strip():
+        return
+    opened[turn] = " ".join(part for part in (opened.pop(turn, ""), text.strip()) if part)
+    for oldest in list(opened)[:-OPENINGS]:
+        del opened[oldest]
 
 
 def _files(event: Event) -> Sequence[Attached]:

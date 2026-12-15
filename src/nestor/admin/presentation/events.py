@@ -354,7 +354,7 @@ class EventDescriber:
             ),
             AnswerWithheld: lambda e: self._line(
                 e,
-                Message.of("journal-answer-withheld", assistant=self.assistant),
+                Message.of("journal-answer-withheld", assistant=self.assistant, checked=_yes(e.checked)),
                 detail=e.reason,
                 channels=[e.address],
             ),

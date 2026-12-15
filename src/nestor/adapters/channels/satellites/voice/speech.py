@@ -6,6 +6,7 @@ from pipecat.services.stt_service import STTService
 from pipecat.services.tts_service import TTSService
 
 from nestor.adapters.models.pipecat import PipecatSpeech, PipecatTranscription
+from nestor.core.i18n import Locale
 
 
 class Speech(ABC):
@@ -16,6 +17,10 @@ class Speech(ABC):
 
     @abstractmethod
     def tts(self) -> TTSService: ...
+
+    @abstractmethod
+    def recognised(self, code: str | None) -> Locale | None:
+        """The household language a transcription says it heard (`TranscriptionFrame.language`), `None` for none."""
 
 
 class ModelSpeech(Speech):
@@ -29,3 +34,6 @@ class ModelSpeech(Speech):
 
     def tts(self) -> TTSService:
         return self.speech.tts()
+
+    def recognised(self, code: str | None) -> Locale | None:
+        return self.transcription.recognised(code)

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from nestor.core import duration
-from nestor.core.i18n import Locale, language_of
+from nestor.core.i18n import Locale
 from nestor.modules.channels import Medium, Surface
 from nestor.modules.conversation.types import SILENT, Elsewhere, Situation
 from nestor.modules.household import Person
@@ -66,10 +66,14 @@ class Persona:
 
     name: str
     character: str
-    locale: Locale = ENGLISH  # BCP 47: the household's language, as the home system's own assistant is asked in
-    language: str = "English"  # the household's, as the instructions name it: answered in by default
+    languages: tuple[Locale, ...] = (ENGLISH,)  # BCP 47, what the household speaks, the most spoken first
     timezone: str = "UTC"
     version: str | None = None
+
+    @property
+    def locale(self) -> Locale:
+        """The household's language: the first it speaks."""
+        return self.languages[0]
 
     def instructions(
         self,
@@ -89,8 +93,8 @@ class Persona:
                 f"Your name is {self.name}: you are the assistant of this household.",
                 f"You run on Nestor {self.version}." if self.version else "",
                 self.character.strip(),
-                f"Answer in the language the person speaks or writes to you, {self.language} unless they use another "
-                "one; what you say before using a tool too.",
+                f"The household speaks {', '.join(self.languages)}. Answer in the language the person speaks or writes "
+                f"to you, {self.locale} unless they use another one; what you say before using a tool too.",
                 SPOKEN if surface.medium is Medium.SPOKEN else WRITTEN,
                 surface.style.strip(),
                 HONESTY,
@@ -102,16 +106,12 @@ class Persona:
                 f"Now: {local:%A %d %B %Y, %H:%M} ({self.timezone}).",
                 _where(surface),
                 _speaking(situation),
+                _spoken_in(situation),
                 situation.home or "",
                 _elsewhere(situation.elsewhere, now),
                 *turn,
             ),
         )
-
-    @property
-    def primary_language(self) -> str:
-        """The household's language without its region (`fr` for `fr-FR`)."""
-        return language_of(self.locale)
 
 
 def _where(surface: Surface) -> str:
@@ -145,6 +145,17 @@ def _speaking(situation: Situation) -> str:
     if situation.surface.shared:
         return "Who is speaking: someone at home; you do not know who."
     return "Who is speaking: you do not know who."
+
+
+def _spoken_in(situation: Situation) -> str:
+    """The language a spoken conversation is in: speech recognition may hear a few words as another one."""
+    language = situation.language
+    if language is None:
+        return ""
+    return (
+        f"This conversation is spoken in {language}: answer in {language}, even when a few words were heard as "
+        "another language."
+    )
 
 
 def _elsewhere(others: tuple[Elsewhere, ...], now: datetime) -> str:

@@ -8,8 +8,8 @@ who they are in one conversation, each kept with their own voice. A name said in
 takes the voice of the next turn that has one. A turn without a voice (typed, too short, or the model failed) cannot
 be told apart: the last name said holds for it, as it does for every turn without a voice model. An enrolled voice
 that is recognised always wins. Only a recognised voice is learned a little more with each clear turn, and a
-correction takes back what the voice that said it was taken for. None of this authorises anything: sensitive
-actions are confirmed in writing.
+correction takes back what the voice that said it was taken for. None of this authorises anything: what may be done
+on a satellite is the same whoever speaks (`Toolbox`).
 
 The voices behind the names said live in memory only (nothing about a voice reaches the journal), for the
 conversation in progress on each device: after a restart, a name said before it holds for nobody until it is said
@@ -37,9 +37,9 @@ HOW_TO_TELL = (
     "Anyone at home may talk to a satellite. The instructions say who is speaking when it is known. When it is not "
     'and your answer depends on who it is (their agenda, "remind me", "as usual", something about them), first ask '
     "who it is in a few words, then call speaker_is with the answer. Never ask for what anyone at home may do: "
-    "lights, heating, a timer, a shared list, a question. Knowing who speaks personalises your answer; it never "
-    "authorises a sensitive action. To be recognised by their voice, a person records it from their own account in the "
-    "admin: never on a satellite, and you cannot start it."
+    "lights, heating, a timer, a shared list, a question. Knowing who speaks personalises your answer; what may be "
+    "done here does not depend on it. To be recognised by their voice, a person records it from their own account in "
+    "the admin: never on a satellite, and you cannot start it."
 )
 
 

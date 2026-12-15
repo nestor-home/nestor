@@ -298,7 +298,7 @@ class LookingUp(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return PersonId(sender.id)
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         class Answer(Reply):
             async def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
                 yield "Je regarde."

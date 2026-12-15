@@ -26,6 +26,7 @@ from nestor.adapters.channels.satellites.voice.speech import Speech
 from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.adapters.models.pipecat.eager import EagerSentenceFlush
 from nestor.core import Capability, PersonId, utc_now
+from nestor.core.i18n import Locale, among
 from nestor.modules.channels import Address, Assistant, InboundMessage, MessageEnd, Reply, Sender, Signal
 from nestor.modules.identity import Heard
 from nestor.modules.journal import Journal
@@ -144,17 +145,28 @@ class FakeSpeech(Speech):
     def tts(self) -> TTSService:
         return self._tts if isinstance(self._tts, TTSService) else self._tts()
 
+    def recognised(self, code: str | None) -> Locale | None:
+        return among(code, (Locale("fr-FR"),))
+
 
 class TimedReply(Reply):
-    """Streams `text` word by word after `ttft_s`, like a model; remembers what it was told was heard."""
+    """Streams `text` word by word after `ttft_s`, like a model; remembers what it was told was heard. `provisional`:
+    the model starts at once, its words held back until it is confirmed, never said if it is dropped."""
 
-    def __init__(self, text: str, *, ttft_s: float, token_interval_s: float, fail: bool) -> None:
+    def __init__(self, text: str, *, ttft_s: float, token_interval_s: float, fail: bool, provisional: bool) -> None:
         self.text = text
         self._ttft_s, self._token_interval_s, self._fail = ttft_s, token_interval_s, fail
+        self._released = asyncio.Event()  # confirmed, or dropped
+        if not provisional:
+            self._released.set()
+        self.confirmed = not provisional
         self.heard: str | None = None
 
     async def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
         await asyncio.sleep(self._ttft_s)
+        await self._released.wait()
+        if self.dropped:
+            return
         if self._fail:
             raise RuntimeError("the agent crashed")
         for i, word in enumerate(self.text.split(" ")):
@@ -165,7 +177,15 @@ class TimedReply(Reply):
         yield MessageEnd()
 
     async def interrupt(self, heard: str) -> None:
+        if not self.confirmed:
+            await self.drop()
         self.heard = heard
+
+    async def _on_confirm(self) -> None:
+        self._released.set()
+
+    async def _on_drop(self) -> None:
+        self._released.set()
 
 
 class FakeAssistant(Assistant):
@@ -202,12 +222,14 @@ class FakeAssistant(Assistant):
         self.heard.append(audio)
         return self._voice
 
-    def respond(self, message: InboundMessage) -> TimedReply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> TimedReply:
         self.messages.append(message)
         if self._clock:
             self.arrivals.append(self._clock.now())
         text = self._answers.pop(0) if self._answers else "D'accord."
-        reply = TimedReply(text, ttft_s=self._ttft_s, token_interval_s=self._token_interval_s, fail=self._fail)
+        reply = TimedReply(
+            text, ttft_s=self._ttft_s, token_interval_s=self._token_interval_s, fail=self._fail, provisional=provisional
+        )
         self.replies.append(reply)
         return reply
 

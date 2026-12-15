@@ -7,10 +7,17 @@ user cuts in, it tells the reply what was actually heard, as reported by `Played
 speaker; cut before anything of it was heard, the reply waits for what the user says next, which goes on with it in
 the same turn (a sentence said in two goes). Turns only reach the assistant while the device is awake (`WakeGate`),
 and announcements wait until it sleeps and nobody speaks near it.
+
+A turn is answered from its first pause (a speculative `LLMContextFrame`, `turns.py`): the reply is provisional
+(`Assistant.respond(provisional=True)`), nothing of it reaches the synthesis until the turn ends with it still standing
+(the aggregator's `LLMContextUserTurnFrame`, ordered with the turn's frames), which confirms it. The stop strategy
+withdraws it otherwise (`UserTurnResponseCancelFrame`), and the turn's own `LLMContextFrame` follows.
 """
 
 import asyncio
+import contextlib
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 
@@ -20,18 +27,24 @@ from pipecat.frames.frames import (
     Frame,
     InterruptionFrame,
     LLMContextFrame,
+    LLMContextUserTurnFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
+    TranscriptionFrame,
     TTSTextFrame,
+    UserStartedSpeakingFrame,
+    UserStoppedSpeakingFrame,
+    UserTurnResponseCancelFrame,
 )
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor, FrameProcessorSetup
 
-from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame
+from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame, words_in
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.core import ProviderError
+from nestor.core.i18n import Locale
 from nestor.modules.channels import Address, Assistant, InboundMessage, Medium, Reply, Signal
 
 logger = logging.getLogger(__name__)
@@ -75,24 +88,66 @@ class PlayedText(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-@dataclass(slots=True)
+class HeardLanguage(FrameProcessor):
+    """Placed after the transcription: of the household's languages, the one a turn was heard in, as its transcriptions
+    say (`recognised`): the one most of its words were heard in.
+
+    A turn's words are counted from the first transcription after the last turn ended (`UserStoppedSpeakingFrame`,
+    which the user aggregator sends back upstream), and stay until the next one: the turn is answered after it ended.
+    Not from when a turn starts: while the device speaks, a turn starts on a transcription that already went by."""
+
+    def __init__(self, recognised: Callable[[str | None], Locale | None]) -> None:
+        super().__init__()
+        self._recognised = recognised
+        self._words: Counter[Locale] = Counter()
+        self._ended = False  # the turn counted ended: the next transcription starts another
+
+    def heard(self) -> Locale | None:
+        """The language of the turn, so far or that just ended; `None` while no transcription said one."""
+        return self._words.most_common(1)[0][0] if self._words else None
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        await super().process_frame(frame, direction)
+        if isinstance(frame, UserStoppedSpeakingFrame):
+            self._ended = True
+        elif isinstance(frame, TranscriptionFrame):
+            if self._ended:
+                self._words, self._ended = Counter(), False
+            if language := self._recognised(frame.language):
+                self._words[language] += words_in(frame.text)
+        await self.push_frame(frame, direction)
+
+
+@dataclass(frozen=True, slots=True)
 class _Answer:
-    """The reply being spoken: `start` identifies it on its way to the speaker."""
+    """A reply on its way to the speaker, which `start` identifies, read by `stream` from the start: a provisional one
+    gives nothing before it is confirmed."""
 
     reply: Reply
     start: LLMFullResponseStartFrame
     stream: asyncio.Task[None]
 
 
+@dataclass(slots=True)
+class _Speculation:
+    """A turn heard to a pause, which may not be over, and the reply started on it: none when the turn goes on with
+    an earlier reply, which its end continues."""
+
+    answer: _Answer | None = None
+
+
 class AssistantBridge(FrameProcessor):
     """Turns each user turn into a message for the assistant and streams its reply to the synthesis.
 
     - Whoever speaks to the awake device is answered: a satellite is a place. Each turn names the device that heard it
-      (`device`), its surface. `listener`, when voices are recognised, says who it was.
+      (`device`), its surface, and the language it was heard in (`language`). `listener`, when voices are recognised,
+      says who it was.
     - One reply at a time: a new turn or the user cutting in drops the current one, and a reply cut
       before its end is interrupted with the text played so far; one cut before a word of it was heard is `held`
       until the next turn, which continues it (`Reply.continued`).
     - What a turn will look things up with starts while its voice is recognised (`Assistant.anticipate`).
+    - A turn is answered from its first pause, provisionally: the reply goes out once the turn ends on the same words,
+      and is dropped when the person speaks again or says more.
     - `announce` speaks an unprompted message once the device has been asleep, with nobody speaking near it
       and nothing playing, for `quiet_s`.
     - The reply's signals (`Signal`) are shown by `signal`, on the device: heard, done, failed. A quick action done
@@ -109,6 +164,7 @@ class AssistantBridge(FrameProcessor):
         device: str,
         played: PlayedText,
         gate: WakeGate,
+        language: HeardLanguage,
         listener: VoiceListener | None = None,
         quiet_s: float = 0.5,
         shown: Callable[[str], None] | None = None,
@@ -121,9 +177,11 @@ class AssistantBridge(FrameProcessor):
         self._shown = shown
         self._played = played
         self._gate = gate
+        self._language = language
         self._quiet_s = quiet_s
         self._answer: _Answer | None = None
         self._held: _Answer | None = None  # cut before a word of it was heard: the next turn may go on with it
+        self._speculation: _Speculation | None = None  # the turn heard to a pause, answered ahead
         self._bot_speaking = False
         self._speaking = asyncio.Lock()  # a response's frames are never interleaved with another's
         self._announcements: asyncio.Queue[tuple[str, bool, asyncio.Future[None]]] = asyncio.Queue()
@@ -138,10 +196,16 @@ class AssistantBridge(FrameProcessor):
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
         if isinstance(frame, LLMContextFrame):
-            if not frame.speculation:
-                await self._on_turn(frame.context)
+            text = _last_user_text(frame.context)
+            frame.context.set_messages([])  # the conversation lives in the assistant, not in the pipeline
+            await (self._speculate(text) if frame.speculation else self._on_turn(text))
             return
-        if isinstance(frame, InterruptionFrame):
+        if isinstance(frame, LLMContextUserTurnFrame) and not frame.speculation:
+            await self._turn_ended(frame.text.strip())
+        elif isinstance(frame, UserTurnResponseCancelFrame | UserStartedSpeakingFrame):
+            await self._forget()  # withdrawn, or a new turn: what was heard before ended without it
+        elif isinstance(frame, InterruptionFrame):
+            await self._forget()
             answer = await self._drop()  # before the interruption goes on, so no text follows it
             await self.push_frame(frame, direction)
             if answer is not None and not self._bot_speaking and self._unheard(answer):
@@ -150,9 +214,10 @@ class AssistantBridge(FrameProcessor):
             else:
                 await self._tell_heard(answer)
             return
-        if isinstance(frame, BotStartedSpeakingFrame | BotStoppedSpeakingFrame):
+        elif isinstance(frame, BotStartedSpeakingFrame | BotStoppedSpeakingFrame):
             self._bot_speaking = isinstance(frame, BotStartedSpeakingFrame)
         elif isinstance(frame, WakeFrame) and not frame.awake:
+            await self._forget()
             await self._tell_heard(self._release())  # asleep: no turn goes on with it
         await self.push_frame(frame, direction)
 
@@ -164,12 +229,13 @@ class AssistantBridge(FrameProcessor):
         await self.cancel_task(self._announcer)
         while not self._announcements.empty():
             _abandon(self._announcements.get_nowait()[2])
+        await self._forget()
         await self._cut()
         await super().cleanup()
 
-    async def _on_turn(self, context: LLMContext) -> None:
-        text = _last_user_text(context)
-        context.set_messages([])  # the conversation lives in the assistant, not in the pipeline
+    async def _on_turn(self, text: str) -> None:
+        """Answer a turn that ended: going on with the reply nothing of which was heard, if any."""
+        await self._forget()
         previous = await self._drop()
         if previous is None or not self._unheard(previous):
             await self._tell_heard(previous)
@@ -181,6 +247,66 @@ class AssistantBridge(FrameProcessor):
             return
         start = LLMFullResponseStartFrame()
         await self._gate.answering(start.id)
+        message = await self._message(text)
+        reply = await previous.reply.continued(message) if previous is not None else None
+        if reply is None:
+            await self._tell_heard(previous)
+            reply = self._assistant.respond(message)
+        self._answer = self._answering(reply, start)
+
+    async def _speculate(self, text: str) -> None:
+        """Answer a turn heard to a pause, provisionally, unless it goes on with an earlier reply."""
+        await self._forget()
+        self._speculation = speculation = _Speculation()
+        if not self._gate.awake:  # its end tells (`_on_turn`)
+            return
+        if self._held is not None or (self._answer is not None and self._unheard(self._answer)):
+            return  # it goes on with that reply, which only the turn's end may stop
+        message = await self._message(text)
+        if self._speculation is not speculation:  # withdrawn meanwhile
+            return
+        reply = self._assistant.respond(message, provisional=True)
+        speculation.answer = self._answering(reply, LLMFullResponseStartFrame())
+
+    async def _turn_ended(self, text: str) -> None:
+        """The turn ended on `text` with a speculation still standing, which confirms it: no context frame follows.
+        Without one (never started, or withdrawn), the turn's own context frame follows."""
+        speculation, self._speculation = self._speculation, None
+        if speculation is None:
+            return
+        answer = speculation.answer
+        if answer is None:  # never started: as any turn
+            await self._on_turn(text)
+            return
+        await self._tell_heard(await self._drop())  # the last reply, played: nothing goes on with it
+        await self._tell_heard(self._release())
+        if not self._gate.awake:
+            await self._drop_provisional(answer)
+            return
+        await self._gate.answering(answer.start.id)
+        self._answer = answer
+        await answer.reply.confirm()
+        logger.info("voice: the turn in %s was answered ahead, from its first pause", self._address)
+
+    async def _forget(self) -> None:
+        """The turn heard to a pause went on: the reply started on it is dropped."""
+        speculation, self._speculation = self._speculation, None
+        if speculation is not None:
+            await self._drop_provisional(speculation.answer)
+
+    async def _drop_provisional(self, answer: _Answer | None) -> None:
+        """Stop reading it first, so that nothing of it goes out once it ends, then drop it."""
+        if answer is None:
+            return
+        await self.cancel_task(answer.stream)
+        try:
+            await answer.reply.drop()
+        except Exception:
+            logger.exception("voice: the assistant failed to drop a reply in %s", self._address)
+
+    async def _message(self, text: str) -> InboundMessage:
+        """The message of a turn heard on this device, in the language it was heard in; what it will look things up
+        with starts meanwhile, and who spoke is waited for a little, when voices are recognised."""
         message = InboundMessage(
             address=self._address,
             sender=None,
@@ -188,33 +314,46 @@ class AssistantBridge(FrameProcessor):
             medium=Medium.SPOKEN,
             aside=self._gate.answered,
             device=self._device,
+            language=self._language.heard(),
         )
-        self._assistant.anticipate(message)  # meanwhile: who spoke, what was said before
+        self._assistant.anticipate(message)
         wait_s = self._assistant.voice_wait_s
         if self._listener is not None and wait_s:
             message = replace(message, heard=await self._listener.heard(wait_s))
-        reply = await previous.reply.continued(message) if previous is not None else None
-        if reply is None:
-            await self._tell_heard(previous)
-            reply = self._assistant.respond(message)
-        self._answer = _Answer(reply, start, self.create_task(self._stream(reply, start)))
+        return message
+
+    def _answering(self, reply: Reply, start: LLMFullResponseStartFrame) -> _Answer:
+        return _Answer(reply, start, self.create_task(self._stream(reply, start)))
 
     async def _stream(self, reply: Reply, start: LLMFullResponseStartFrame) -> None:
-        async with self._speaking:
-            await self.push_frame(start)
-            said: list[str] = []
+        """Speak `reply` as one response, from its first words or signal to its end: a provisional reply gives none
+        before it is confirmed, so nothing of it goes out before. One that gives nothing at all is still one response,
+        empty: the device hears that it ended."""
+        said: list[str] = []
+        started = False
+        async with contextlib.AsyncExitStack() as speaking:
+
+            async def begin() -> None:
+                nonlocal started
+                if not started:
+                    started = True
+                    await speaking.enter_async_context(self._speaking)
+                    await self.push_frame(start)
+
             try:
                 async for chunk in reply.speech():
+                    await begin()
                     if isinstance(chunk, Signal):
                         self._signalled(chunk, start)
-                        continue
-                    said.append(chunk)
-                    await self.push_frame(LLMTextFrame(chunk))
+                    else:
+                        said.append(chunk)
+                        await self.push_frame(LLMTextFrame(chunk))
             except Exception:
                 logger.exception("voice: the assistant failed to answer in %s", self._address)
                 self._signalled(Signal.FAILED, start)
+            await begin()
             await self.push_frame(LLMFullResponseEndFrame())
-            self._show("".join(said))
+        self._show("".join(said))
 
     def _signalled(self, signal: Signal, start: LLMFullResponseStartFrame) -> None:
         if signal is Signal.DONE:

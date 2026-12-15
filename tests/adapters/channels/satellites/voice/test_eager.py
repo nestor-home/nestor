@@ -6,7 +6,7 @@ from pipecat.pipeline.pipeline import Pipeline
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.tests.utils import SleepFrame, run_test
 
-from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, PlayedText
+from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, HeardLanguage, PlayedText
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.adapters.models.pipecat.eager import ResponseWatcher, SentenceFlushFrame
 from nestor.core import PersonId
@@ -34,7 +34,7 @@ class _Assistant(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return PersonId("mathis")
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         return _ThinkingAloud()
 
 
@@ -46,14 +46,23 @@ async def test_the_first_sentence_is_not_held_back_while_the_assistant_calls_a_t
     await link.wake.wake(Wake.MANUAL)
     gate = WakeGate(link.wake, listen_s=60, idle_s=60, question_s=60)
     played = PlayedText(gate.played)
-    bridge = AssistantBridge(_Assistant(), address=Address("voice", "salon"), device="reachy", played=played, gate=gate)
+    bridge = AssistantBridge(
+        _Assistant(),
+        address=Address("voice", "salon"),
+        device="reachy",
+        played=played,
+        gate=gate,
+        language=HeardLanguage(lambda code: None),
+    )
     turn = LLMContextFrame(context=LLMContext([{"role": "user", "content": "Quel temps fait-il ?"}]))
     clock.start()
     await run_test(Pipeline([bridge, ResponseWatcher(), tts, played]), frames_to_send=[turn, SleepFrame(1.5)])
 
-    (first_at, first), (_, second) = tts.spoken
+    (first_at, first), (second_at, second) = tts.spoken
     assert (first, second) == ("Je regarde ça.", "Il fait beau.")
-    assert first_at < 0.5, f"the first sentence waited {first_at:.2f} s for the tool call"
+    # the tool call takes 1 s: held back for it, the first would come with the second (from the turn, not the start
+    # of the pipeline, whose setup a loaded machine slows down)
+    assert second_at - first_at > 0.5, f"the first sentence came {second_at - first_at:.2f} s before the second"
 
 
 async def test_a_flush_with_nothing_pending_says_nothing_more() -> None:

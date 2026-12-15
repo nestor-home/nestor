@@ -8,6 +8,7 @@ one is a few lines. Importing this package imports no Pipecat: building a servic
 from abc import abstractmethod
 from typing import TYPE_CHECKING
 
+from nestor.core.i18n import Locale, among, language_of
 from nestor.modules.channels import SpeechModel, TranscriptionModel
 
 if TYPE_CHECKING:
@@ -18,7 +19,17 @@ SAMPLE_RATE = 16000  # the audio a transcription service hears
 
 
 class PipecatTranscription(TranscriptionModel):
-    """A transcription model the voice pipeline runs."""
+    """A transcription model the voice pipeline runs, listening for its `languages`."""
+
+    @property
+    def sole_language(self) -> str | None:
+        """The household's language when it speaks only one (`fr`): what a recording is said to be in."""
+        return language_of(self.languages[0]) if len(self.languages) == 1 else None
+
+    def recognised(self, code: str | None) -> Locale | None:
+        """The household language a transcription of its service says it heard (`TranscriptionFrame.language`, `fr`
+        or `fr-FR`), `None` when it says none of them."""
+        return among(code, self.languages)
 
     @abstractmethod
     def stt(self) -> "STTService":

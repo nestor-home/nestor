@@ -5,16 +5,17 @@ handling commands locally".
 
 Recognise first, act second, over Home Assistant's WebSocket API, both in the household's language (Home Assistant's
 own may be another: a sentence is matched only against the intents of the language it is asked in, so a request in
-another language goes on to the model):
+another language goes on to the model), apart so that a request may be recognised before it is complete and acted on
+once it is:
 
 1. `conversation/agent/homeassistant/debug` matches the words without doing anything (what Assist's debug view in the
    developer tools shows): the intent, where it comes from and the entities it would act on.
 2. Nothing matched: the model answers. A question (an intent that reads: `HassGetState`, `HassGetWeather`,
    `HassTimerStatus`…) is left to the model, nothing run. A match whose effect cannot be checked first (a sentence
    trigger of an automation, an intent of the installation's own, `intent_script`, which may run anything) or that
-   would act on an entity the household's `sensitive` rules cover (or one Nestor does not know) is left to the model
-   too, whose tool calls ask the person's go-ahead as for any action. Anyone in the room may otherwise act on the
-   home, as through the model.
+   would act on an entity the household's `sensitive` or `never_from_satellites` rules cover (or one Nestor does not
+   know) is left to the model too, whose tool calls follow the toolbox's rules as for any action. Anyone in the room
+   may otherwise act on the home, as through the model.
 3. `conversation/process` with `agent_id` `conversation.home_assistant`, its built-in agent: `action_done` (with the
    targets that `failed`), or `error` with a code (`failed_to_handle`: it understood and failed). A `query_answer`
    from an intent the name did not tell is left to the model as a question: answering did nothing.
@@ -34,7 +35,7 @@ from nestor.adapters.home.home_assistant.client import (
     SessionLost,
     websocket_url,
 )
-from nestor.modules.conversation import Handled, LocalAnswer, LocalCommands, Passed
+from nestor.modules.conversation import Handled, LocalAnswer, LocalCommands, Passed, Recognised
 
 logger = logging.getLogger(__name__)
 
@@ -47,53 +48,70 @@ OWN_INTENTS = "Hass"  # Home Assistant's own intents (`HassTurnOn`, `HassStartTi
 # `HassShoppingListLastItems`): an answer, which takes words
 QUESTIONS = re.compile(r"Get|Status$|LastItems$")
 
-type Guarded = Callable[[str], bool]  # entity id → acting on it needs the person's go-ahead, or it is unknown
+type Guarded = Callable[[str], bool]  # entity id → acting on it is sensitive or restricted, or it is unknown
 
 
 class AssistSettings(BaseModel):
-    """How Home Assistant's own agent is asked first. Where is the agent's: wherever the turn's surface shows an action
-    done without a word, whether the request was said or typed."""
+    """How Home Assistant's own agent is asked first: `timeout_s` for recognising and acting together. Where is the
+    agent's: wherever the turn's surface shows an action done without a word, whether the request was said or typed."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     timeout_s: PositiveFloat = Field(default=3.0, json_schema_extra={"advanced": True})
 
 
 class HomeAssistantCommands(LocalCommands):
-    """`guarded`: whether an entity needs the person's go-ahead before anything acts on it (the household's sensitive
-    targets), true for one it does not know."""
+    """`guarded`: whether acting on an entity is sensitive or restricted (the household's `sensitive` and
+    `never_from_satellites` targets), so left to the model; true for one it does not know."""
 
     def __init__(self, url: str, token: str, settings: AssistSettings, guarded: Guarded) -> None:
         self._url, self._token, self._settings, self._guarded = websocket_url(url), token, settings, guarded
         self._session: HomeAssistantSession | None = None
         self._lock = asyncio.Lock()
 
-    async def handle(self, text: str, language: str) -> LocalAnswer | Passed:
-        done: str | None = None  # what it was asked to act on: past that, what it did is unknown, not nothing
+    async def recognise(self, text: str, language: str) -> Recognised | Passed:
+        clock = asyncio.get_running_loop().time
+        deadline = clock() + self._settings.timeout_s  # for acting too
         async with self._lock:  # one request at a time on the session, which a failure closes
             try:
-                async with asyncio.timeout(self._settings.timeout_s):
-                    session = await self._open()
-                    found = await session.ask(MATCH, sentences=[text], language=language)
-                    if found is None:  # a version or a token that cannot match without acting
-                        return Passed.UNREACHABLE
-                    matched = _match(found)
-                    if matched is None:
-                        return Passed.NOT_UNDERSTOOD
-                    if QUESTIONS.search(intent := str(matched["intent"].get("name", ""))):
-                        return Passed.QUESTION
-                    targets = _targets(matched)
-                    if targets is None or any(self._guarded(entity) for entity in targets):
-                        return Passed.GUARDED
-                    done = f"{intent} {', '.join(targets)}".strip()
-                    answer = await session.command(PROCESS, text=text, language=language, agent_id=AGENT)
+                async with asyncio.timeout_at(deadline):
+                    found = await (await self._open()).ask(MATCH, sentences=[text], language=language)
             except (TimeoutError, SessionLost, AuthenticationRejected) as error:
-                await self._drop()  # an answer coming late is never read as another's
-                logger.warning("Home Assistant's agent did not answer: %s", error or "too slow")
-                return Passed.UNREACHABLE if done is None else LocalAnswer(Handled.FAILED, done=done)
-        return _read(answer, done=done)
+                await self._unreachable(error)
+                return Passed.UNREACHABLE
+        if found is None:  # a version or a token that cannot match without acting
+            return Passed.UNREACHABLE
+        matched = _match(found)
+        if matched is None:
+            return Passed.NOT_UNDERSTOOD
+        if QUESTIONS.search(intent := str(matched["intent"].get("name", ""))):
+            return Passed.QUESTION
+        targets = _targets(matched)
+        if targets is None or any(self._guarded(entity) for entity in targets):
+            return Passed.GUARDED
+        done = f"{intent} {', '.join(targets)}".strip()
+        return Recognised(text, language, done, within_s=max(deadline - clock(), 0.0))
+
+    async def act(self, recognised: Recognised) -> LocalAnswer | Passed:
+        asked = False  # past that, what it did is unknown, not nothing
+        async with self._lock:
+            try:
+                async with asyncio.timeout(recognised.within_s):
+                    session = await self._open()
+                    asked = True
+                    answer = await session.command(
+                        PROCESS, text=recognised.text, language=recognised.language, agent_id=AGENT
+                    )
+            except (TimeoutError, SessionLost, AuthenticationRejected) as error:
+                await self._unreachable(error)
+                return LocalAnswer(Handled.FAILED, done=recognised.done) if asked else Passed.UNREACHABLE
+        return _read(answer, done=recognised.done)
 
     async def aclose(self) -> None:
         await self._drop()
+
+    async def _unreachable(self, error: Exception) -> None:
+        await self._drop()  # an answer coming late is never read as another's
+        logger.warning("Home Assistant's agent did not answer: %s", error or "too slow")
 
     async def _open(self) -> HomeAssistantSession:
         if self._session is None:

@@ -8,7 +8,10 @@ Configuration (`home`, kind `home-assistant`):
     people: {alice: person.alice}         # household person id → person entity
     rooms: {alice: sensor.alice_phone_area}  # optional room trackers (Bermuda, ESPresense…)
     occupancy_sensors: [binary_sensor.kitchen_motion]  # optional: overrides discovery
-    sensitive: {domains: [lock], device_classes: [garage, door], names: [porte]}  # confirmed by the person first
+    sensitive: {domains: [lock], device_classes: [garage, door], names: [porte]}  # asked on a satellite: done at
+                                          # once; on one's account, or for an alert: confirmed by the person first
+    never_from_satellites: {domains: [alarm_control_panel]}  # optional, none by default: sensitive, and refused on a
+                                          # satellite (asked for from one's account only)
     mcp: {url: https://mcp.example/mcp, token: ${HOME_MCP_TOKEN}}  # optional: another server, as under `tools:`;
                                                                    # `false`: presence only, no actions
     assist: {timeout_s: 3}  # requests go to Assist first where the turn's surface shows an action done without a
@@ -33,10 +36,10 @@ from nestor.adapters.home.home_assistant.home import HomeAssistant
 from nestor.adapters.home.home_assistant.installation import PresenceMapping
 from nestor.adapters.home.home_assistant.presence import HomeAssistantPresence
 from nestor.adapters.tools.mcp.provider import McpToolProvider
-from nestor.adapters.tools.mcp.settings import McpSettings, SensitiveCalls
+from nestor.adapters.tools.mcp.settings import McpSettings
 from nestor.adapters.tools.mcp.settings import provider as mcp_provider
 from nestor.core import ContractError, PersonId
-from nestor.modules.cognition.tools import SensitiveWhen
+from nestor.modules.cognition.tools import Risk, SensitiveWhen
 from nestor.modules.system.selfmap import Card, Need
 from nestor.runtime import AdapterSettings, Family, Plugin, RequiredSecret, Services
 from nestor.runtime.editing import Suggest
@@ -44,25 +47,31 @@ from nestor.runtime.editing import Suggest
 __all__ = ["HomeAssistant", "HomeAssistantPresence", "HomeAssistantSettings", "PresenceMapping", "plugin"]
 
 
-class SensitiveTargets(BaseModel):
-    """What an action of Home Assistant acts on that makes it need the person's go-ahead, whatever the tool: one of
-    these values in the call's `domain`, `device_class` or `name`, ignoring case. Lights, heating and media are not."""
+class Targets(BaseModel):
+    """What an action of Home Assistant acts on, whatever the tool: one of these values in the call's `domain`,
+    `device_class` or `name`, ignoring case. None by default."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, json_schema_extra={"messages": "home-home-assistant-targets"}
+    )
+    domains: tuple[str, ...] = ()
+    device_classes: tuple[str, ...] = ()
+    names: tuple[str, ...] = ()
+
+    def rule(self, risk: Risk) -> SensitiveWhen | None:
+        """The calls they name, whatever the tool, as a rule giving them `risk`; none when nothing is named."""
+        named = {"domain": self.domains, "device_class": self.device_classes, "name": self.names}
+        arguments = {key: values for key, values in named.items() if values}
+        return SensitiveWhen(None, arguments, risk) if arguments else None
+
+
+class SensitiveTargets(Targets):
+    """What makes an action sensitive by default: locks, the alarm, garages, gates and doors. Lights, heating and media
+    are not."""
+
     domains: tuple[str, ...] = ("lock", "alarm_control_panel")
     device_classes: tuple[str, ...] = ("garage", "gate", "door")
     names: tuple[str, ...] = ("lock", "alarm", "garage", "gate", "door")
-
-    def calls(self) -> SensitiveCalls:
-        return SensitiveCalls(arguments={key: list(values) for key, values in self._targets().items() if values})
-
-    def covers(self, domain: str, device_class: str | None, name: str) -> bool:
-        """Whether acting on this entity needs the go-ahead, by the same rule as its calls."""
-        rule = SensitiveWhen(None, self._targets())
-        return rule.matches({"domain": domain, "device_class": device_class, "name": name})
-
-    def _targets(self) -> dict[str, tuple[str, ...]]:
-        return {"domain": self.domains, "device_class": self.device_classes, "name": self.names}
 
 
 class HomeAssistantSettings(AdapterSettings):
@@ -75,7 +84,8 @@ class HomeAssistantSettings(AdapterSettings):
         default_factory=dict, json_schema_extra={"suggest_keys": Suggest.PEOPLE}
     )
     occupancy_sensors: list[str] | None = None  # `None`: every occupancy, presence or motion sensor with an area
-    sensitive: SensitiveTargets = SensitiveTargets()
+    sensitive: SensitiveTargets = SensitiveTargets()  # done at once on a satellite, confirmed first elsewhere
+    never_from_satellites: Targets = Targets()  # sensitive, and refused on a satellite
     sync_timeout_s: PositiveFloat = Field(default=30.0, json_schema_extra={"advanced": True})
     reconnect_min_s: PositiveFloat = Field(default=1.0, json_schema_extra={"advanced": True})
     reconnect_max_s: PositiveFloat = Field(default=60.0, json_schema_extra={"advanced": True})
@@ -115,6 +125,17 @@ class HomeAssistantSettings(AdapterSettings):
             )
         return self
 
+    def rules(self) -> list[SensitiveWhen]:
+        """The household's targets as rules over the home's calls, whichever server acts for it."""
+        rules = (self.sensitive.rule(Risk.SENSITIVE), self.never_from_satellites.rule(Risk.RESTRICTED))
+        return [rule for rule in rules if rule is not None]
+
+    def covers(self, domain: str, device_class: str | None, name: str) -> bool:
+        """Whether acting on this entity is sensitive, or restricted, by the same rules as its calls: never on Assist's
+        quick path."""
+        entity = {"domain": domain, "device_class": device_class, "name": name}
+        return any(rule.matches(entity) for rule in self.rules())
+
     @property
     def local(self) -> AssistSettings | None:
         """What goes to Home Assistant's own agent first: nothing unless the home's actions are its own."""
@@ -136,7 +157,7 @@ def build(settings: HomeAssistantSettings, name: str, services: Services) -> Hom
         sync_timeout_s=settings.sync_timeout_s,
         reconnect_min_s=settings.reconnect_min_s,
         reconnect_max_s=settings.reconnect_max_s,
-        covers=settings.sensitive.covers if settings.mcp is not False else _nothing,  # no actions: nothing to confirm
+        covers=settings.covers if settings.mcp is not False else _nothing,  # no actions: nothing to guard
     )
     presence.name = f"{name}-presence"
     local = settings.local
@@ -149,8 +170,8 @@ def _nothing(domain: str, device_class: str | None, name: str) -> bool:
 
 
 def _actions(settings: HomeAssistantSettings, name: str) -> McpToolProvider | None:
-    """The server of the home's actions, Home Assistant's own by default, the household's sensitive targets applying to
-    whichever it is."""
+    """The server of the home's actions, Home Assistant's own by default, the household's sensitive and restricted
+    targets applying to whichever it is."""
     if settings.mcp is False:
         return None
     server = settings.mcp or McpSettings(
@@ -159,7 +180,7 @@ def _actions(settings: HomeAssistantSettings, name: str) -> McpToolProvider | No
         timeout_s=settings.tool_timeout_s,
         negotiation="legacy",  # Home Assistant's server answers the classic handshake only
     )
-    return mcp_provider(server.model_copy(update={"sensitive": [*server.sensitive, settings.sensitive.calls()]}), name)
+    return mcp_provider(server, name, rules=settings.rules())
 
 
 plugin = Plugin(

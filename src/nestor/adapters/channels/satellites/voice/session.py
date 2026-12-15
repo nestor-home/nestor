@@ -1,7 +1,7 @@
 """One satellite's voice: its own realtime pipeline from the microphone to the speaker.
 
-transport in → wake gate (asleep: nothing further) → (voice listener) → STT → user turns (VAD, Smart Turn,
-backchannels) → assistant bridge
+transport in → wake gate (asleep: nothing further) → (voice listener) → STT → heard language → user turns (VAD,
+Smart Turn, backchannels, answers started at a pause) → assistant bridge
 → response watcher → TTS (eager flush) → transport out → played text
 """
 
@@ -16,7 +16,7 @@ from pipecat.transports.base_transport import BaseTransport
 from pipecat.workers.runner import WorkerRunner
 
 from nestor.adapters.channels.satellites.settings import IDLE_S, LISTEN_S, QUESTION_S, TurnSettings
-from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, PlayedText
+from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, HeardLanguage, PlayedText
 from nestor.adapters.channels.satellites.voice.embodiment import Embodiment
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
 from nestor.adapters.channels.satellites.voice.resilience import SpeechFailures
@@ -69,12 +69,14 @@ class VoiceSession:
         )
         played = PlayedText(gate.played)
         listener = VoiceListener(assistant, address) if assistant.voice_wait_s else None
+        language = HeardLanguage(speech.recognised)
         self._bridge = AssistantBridge(
             assistant,
             address=address,
             device=device,
             played=played,
             gate=gate,
+            language=language,
             listener=listener,
             quiet_s=settings.quiet_s,
             shown=shown,
@@ -86,6 +88,7 @@ class VoiceSession:
                 gate,
                 *([listener] if listener else []),
                 speech.stt(),
+                language,
                 user_turns(settings.turns),
                 self._bridge,
                 ResponseWatcher(),
@@ -127,4 +130,5 @@ class VoiceSession:
     async def _log_latency(self, _observer: UserBotLatencyObserver, breakdown: LatencyBreakdown) -> None:
         if breakdown.measured_from is not MeasuredFrom.USER_SILENCE:
             return  # an announcement, timed from when the device connected: no one waited for it
-        logger.info("voice: turn latency in %s\n%s", self.address, "\n".join(breakdown.turn_contribution_lines()))
+        lines = "\n".join(breakdown.turn_contribution_lines())
+        logger.info("voice: turn latency in %s\n%s", self.address, lines)

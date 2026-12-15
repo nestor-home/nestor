@@ -14,7 +14,10 @@ journal-user-said = { $known ->
 journal-notification-turn = For { $assistant }: { journal-subject }
 journal-assistant-answered = { $assistant } answered
 journal-assistant-interrupted = { $assistant } answered (interrupted)
-journal-answer-withheld = { $assistant } kept silent: it was not spoken to
+journal-answer-withheld = { $checked ->
+    [yes] { $assistant } kept silent: its listening filter heard nobody speak to it
+   *[no] { $assistant } kept silent: it was not spoken to
+}
 journal-handled-at-home = { $outcome ->
     [acted] Done by the home system, without a word
    *[failed] The home system could not do it
