@@ -148,11 +148,17 @@ class Turn:
             )
         )
 
-    async def withheld(self, reason: str) -> AnswerWithheld:
-        """The assistant kept silent: what opened the turn was not said to it."""
+    async def withheld(self, reason: str = "", *, checked: bool = False) -> AnswerWithheld:
+        """The assistant kept silent: what opened the turn was not said to it (`checked`: so the addressed check
+        found)."""
         return await self._publish(
             AnswerWithheld(
-                source=SOURCE, session=self.address.session, address=self.address, reason=reason, exchange=self.exchange
+                source=SOURCE,
+                session=self.address.session,
+                address=self.address,
+                reason=reason,
+                checked=checked,
+                exchange=self.exchange,
             )
         )
 
@@ -310,6 +316,13 @@ class Conversations:
             if said.person == person:
                 return said
         return None
+
+    async def last_answered(self, address: Address, conversation: str | None) -> str | None:
+        """What Nestor said last in `conversation`, if anything: what words heard there may answer."""
+        if conversation is None:
+            return None
+        latest = await self.journal.history(AssistantTurn, session=address.session, newest_first=True, limit=1)
+        return next((a.text for a in latest if a.exchange and a.exchange.conversation_id == conversation), None)
 
     async def opened(self, address: Address, conversation: str | None, *, limit: int) -> list[str]:
         """The words that opened the latest turns of `conversation`, at most `limit`, oldest first: a person's, the

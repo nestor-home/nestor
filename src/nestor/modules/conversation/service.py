@@ -9,7 +9,7 @@ import asyncio
 import contextlib
 import json
 import logging
-from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
@@ -43,6 +43,7 @@ from nestor.modules.cognition.model import (
     ToolCallRequested,
 )
 from nestor.modules.cognition.tools import Toolbox, ToolContext
+from nestor.modules.conversation.addressed import AddressedCheck
 from nestor.modules.conversation.attachments import Attachments
 from nestor.modules.conversation.conversations import IMAGES, SHOWN_BYTES, Conversations, Turn, to_show
 from nestor.modules.conversation.events import AssistantTurn, UserTurn
@@ -127,6 +128,7 @@ class AgentSettings:
     # how long a turn waits for a tool before it goes on in the background: a voice cannot stay silent long
     spoken_tool_wait_s: float = 3.0
     written_tool_wait_s: float = 20.0
+    addressed_wait_s: float = 1.0  # past this, words heard aside count as said to the assistant (`agent.addressed`)
 
     def tool_wait_s(self, medium: Medium) -> float:
         return self.spoken_tool_wait_s if medium is Medium.SPOKEN else self.written_tool_wait_s
@@ -175,6 +177,7 @@ class Agent(Assistant):
         attachments: Attachments,
         settings: AgentSettings | None = None,
         commands: LocalCommands | None = None,
+        addressed: LanguageModel | None = None,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         """`surfaces` tells where the assistant speaks at an address, through a medium, on the device a turn came from
@@ -182,7 +185,8 @@ class Agent(Assistant):
         who of the household is home. `speakers` tells who speaks on shared devices (with recognised voices when it has
         them); its tools and guidance belong in `toolbox` and `context`. `mentions` finds what a message names with
         `@`. `attachments` keeps the files sent with messages and records answers to voice messages. `commands`, the
-        home system's own assistant, handles first the requests it serves."""
+        home system's own assistant, handles first the requests it serves. `addressed` decides whether what is heard
+        aside was said to the assistant, while the answer is written, which waits for it (`AddressedCheck`)."""
         self.models, self.persona, self.journal, self.clock = models, persona, journal, clock
         self.surfaces, self.presence = surfaces or surfaces_of(), presence
         self.conversations = Conversations(
@@ -196,6 +200,11 @@ class Agent(Assistant):
         self.attachments = attachments
         self.settings = settings or AgentSettings()
         self.commands = commands
+        self.addressed = (
+            AddressedCheck(addressed, assistant=persona.name, wait_s=self.settings.addressed_wait_s)
+            if addressed is not None
+            else None
+        )
         self.replies = LiveReplies()  # what it is answering right now
         self._anticipating: set[asyncio.Task[None]] = set()
 
@@ -351,6 +360,7 @@ class _Hold(StrEnum):
 
     CONFIRMATION = "confirmation"  # the message it answers may not be complete (a provisional reply)
     HOME = "home"  # the home system's own assistant may do what it asks, without a word
+    ADDRESSED = "addressed"  # what was heard aside may not have been said to the assistant (`AddressedCheck`)
 
 
 class AgentReply(Reply):
@@ -422,16 +432,19 @@ class AgentReply(Reply):
         self._words = ""  # the person's words in its turn, once read
         self._provisional = provisional
         self._confirmed = asyncio.Event()  # the message is known complete: set at once unless provisional
+        # what is heard aside may not be said to it: the answer may be `SILENT`, so its first words wait (here) until
+        # they show it is not; what follows `SILENT` is the reason
+        self._may_keep_silent = isinstance(opening, InboundMessage) and opening.aside
         self._holds = {_Hold.CONFIRMATION} if provisional else set()
+        if self._may_keep_silent and agent.addressed is not None:
+            self._holds.add(_Hold.ADDRESSED)
         self._flowing = asyncio.Event()  # nothing holds it back any more
         self._pending: list[str] = []  # what it wrote while held back
         self._dropped = False
         if not provisional:
             self._confirmed.set()
+        if not self._holds:
             self._flowing.set()
-        # what is heard aside may not be said to it: the answer may be `SILENT`, so its first words wait (here) until
-        # they show it is not; what follows `SILENT` is the reason
-        self._may_keep_silent = isinstance(opening, InboundMessage) and opening.aside
         # only a message said to it shows it was heard: a draft is read once written, and what is heard aside may
         # not be answered at all
         self._heard = isinstance(opening, InboundMessage) and not self._may_keep_silent
@@ -612,15 +625,35 @@ class AgentReply(Reply):
         self._mentions = agent.mentions.named(words, self._person)
         self._words = " ".join(part for part in (self._before, words) if part)
         self._said = (words, kept)
-        if self._confirmed.is_set():
+        if self._confirmed.is_set():  # said for sure: written first, then answered from the journal
             self._write()
-        if self._flowing.is_set():  # said for sure: written first, then answered from the journal
             turn = await self._written()
             if not await self._done_at_home():
-                await self._answer(turn.exchange.conversation_id)
+                await self._if_addressed(self._answer(turn.exchange.conversation_id), conversation)
         else:
-            await self._ahead(conversation, (words, kept))
+            await self._if_addressed(self._ahead(conversation, (words, kept)), conversation)
         await self._end_message()
+
+    async def _if_addressed(self, answering: Coroutine[None, None, None], conversation: str | None) -> None:
+        """Answer, unless what was heard aside was not said to the assistant (`AddressedCheck`): the check runs while
+        the answer is written, which waits for it. Not said to it, nothing comes out; the turn is kept, withheld."""
+        check = self._agent.addressed
+        if _Hold.ADDRESSED not in self._holds or check is None:
+            await answering
+            return
+        async with asyncio.TaskGroup() as group:
+            answer = group.create_task(answering)
+            last = await self._agent.conversations.last_answered(self._address, conversation)
+            with attributed(purpose=CallPurpose.ADDRESSED):
+                addressed = await check.addressed(self._words, last)
+            if addressed:
+                self._release(_Hold.ADDRESSED)
+            else:
+                answer.cancel()
+                self._message.clear()
+                self._pending.clear()
+        if not addressed:
+            await (await self._written()).withheld(checked=True)
 
     def _write(self) -> None:
         """Start writing the person's message, once it is known complete and read: it opens the turn."""

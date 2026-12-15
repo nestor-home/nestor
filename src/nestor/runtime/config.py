@@ -306,7 +306,8 @@ class AgentConfig(Section):
     """Which model of `models` answers in each medium. One left out takes the other's; with a single
     model, neither needs saying. `transcription` hears the voice messages people send and `speech` records the
     answers to them, `images` draws the pictures asked for; each defaults to the only model of its type, and without
-    one, voice messages go unheard, answers stay written and no picture is drawn."""
+    one, voice messages go unheard, answers stay written and no picture is drawn. `addressed` decides whether what a
+    satellite hears aside was said to the assistant, before it answers; without it, the assistant decides alone."""
 
     spoken: str | None = Field(default=None, json_schema_extra=LANGUAGE_MODEL)  # the voice: first words fast
     written: str | None = Field(default=None, json_schema_extra=LANGUAGE_MODEL)  # writing allows a few seconds
@@ -314,6 +315,9 @@ class AgentConfig(Section):
     transcription: str | None = Field(default=None, json_schema_extra=TRANSCRIPTION_MODEL)
     speech: str | None = Field(default=None, json_schema_extra=SPEECH_MODEL)
     images: str | None = Field(default=None, json_schema_extra=IMAGE_MODEL)
+    # whether what a satellite hears aside was said to the assistant, before it answers: none by default
+    addressed: str | None = Field(default=None, json_schema_extra=LANGUAGE_MODEL)
+    addressed_wait_s: float = Field(default=_AGENT.addressed_wait_s, gt=0, le=10)  # past this, it was
     # how long a turn waits for a tool before it goes on in the background and its result comes back by itself
     spoken_tool_wait_s: float = Field(default=_AGENT.spoken_tool_wait_s, gt=0, le=60)
     written_tool_wait_s: float = Field(default=_AGENT.written_tool_wait_s, gt=0, le=600)
@@ -450,6 +454,7 @@ class NestorConfig(Section):
                 "transcription": value.transcription,
                 "speech": value.speech,
                 "images": value.images,
+                "addressed": value.addressed,
             },
         )
         return value

@@ -2287,7 +2287,7 @@ export interface components {
          * @description Why Nestor called: what the call serves, whichever model type answers it.
          * @enum {string}
          */
-        CallPurpose: "turn" | "notification" | "title" | "alert" | "consolidation" | "indexing" | "enrollment" | "task" | "search" | "unattributed";
+        CallPurpose: "turn" | "notification" | "title" | "alert" | "consolidation" | "indexing" | "enrollment" | "task" | "search" | "addressed" | "unattributed";
         /** CallsOut */
         CallsOut: {
             /** Calls */
@@ -15695,7 +15695,7 @@ type ReadonlyArray<T> = [
 export const activityValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Activity"]> = ["listening", "speaking", "thinking", "working", "sleeping", "idle"];
 export const attachmentKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AttachmentKind"]> = ["image", "voice", "audio", "file"];
 export const authKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AuthKind"]> = ["oauth2", "secret", "none", "discovered"];
-export const callPurposeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CallPurpose"]> = ["turn", "notification", "title", "alert", "consolidation", "indexing", "enrollment", "task", "search", "unattributed"];
+export const callPurposeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CallPurpose"]> = ["turn", "notification", "title", "alert", "consolidation", "indexing", "enrollment", "task", "search", "addressed", "unattributed"];
 export const changeKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChangeKind"]> = ["breaking", "feature", "fix", "other"];
 export const chatRoleValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatRole"]> = ["person", "assistant", "note", "failed", "tool"];
 export const chatStreamOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatStreamOut"]["type"]> = ["text", "end", "failed", "done"];

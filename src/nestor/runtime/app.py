@@ -406,8 +406,11 @@ class Nestor:
                 documents=(FileReader(), results),
             ),
             commands=self.home.commands if self.home else None,
+            addressed=model("agent.addressed", config.agent.addressed) if config.agent.addressed else None,
             settings=AgentSettings(
-                spoken_tool_wait_s=config.agent.spoken_tool_wait_s, written_tool_wait_s=config.agent.written_tool_wait_s
+                spoken_tool_wait_s=config.agent.spoken_tool_wait_s,
+                written_tool_wait_s=config.agent.written_tool_wait_s,
+                addressed_wait_s=config.agent.addressed_wait_s,
             ),
         )
         initiative = config.initiative

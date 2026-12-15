@@ -63,10 +63,12 @@ class AssistantTurn(Event, event_type="conversation.turn.assistant"):
 
 class AnswerWithheld(Event, event_type="conversation.turn.withheld"):
     """The assistant kept silent: what it heard in the room was not said to it (people talking to each other).
-    `reason` says why, in its words."""
+    `reason` says why, in its words; `checked`: the addressed check (`agent.addressed`) decided, before the assistant
+    said anything."""
 
     address: Address
     reason: str = ""
+    checked: bool = False
     exchange: Exchange
 
 

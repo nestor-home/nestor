@@ -1218,3 +1218,70 @@ async def test_what_the_home_leaves_while_provisional_is_the_model_s_once_confir
 
     assert heard(parts) == (answer, [Signal.HEARD])
     assert [type(e) for e in await journal.history(*CONVERSATION)] == [UserTurn, home_says, AssistantTurn]
+
+
+TALK = "Tu as vu le match hier ?"
+
+
+@pytest.mark.parametrize(
+    ("check", "answered"),
+    [
+        (ScriptedModel("no"), False),
+        (ScriptedModel("Non."), False),
+        (ScriptedModel("**No**"), False),
+        (ScriptedModel("yes"), True),
+        (ScriptedModel("maybe"), True),  # neither: missing a request costs more
+        (ScriptedModel(fail=ProviderError("openrouter", "503", transient=True)), True),
+        (ScriptedModel("no", word_delay_s=1), True),  # too late
+    ],
+    ids=["no", "non", "no in bold", "yes", "neither", "failing", "late"],
+)
+async def test_the_listening_filter_holds_what_is_heard_aside_until_it_says_it_was_said_to_the_assistant(
+    make_agent: MakeAgent, journal: Journal, check: ScriptedModel, answered: bool
+) -> None:
+    """A clear no in time keeps the assistant silent, its turn journaled as heard and withheld; anything else lets
+    the answer out."""
+    model = ScriptedModel("Oui, quel match !", word_delay_s=0.01)
+    agent = make_agent(model=model, addressed=check, settings=AgentSettings(addressed_wait_s=0.2))
+    said = await asyncio.wait_for(agent.respond(message(TALK, VOICE, aside=True)).collect(), 2)
+
+    assert said == (("Oui, quel match !",) if answered else ())
+    [heard] = await journal.history(UserTurn)
+    assert heard.text == TALK
+    withheld = await journal.history(AnswerWithheld)
+    assert [w.checked for w in withheld] == ([] if answered else [True])
+    assert bool(await journal.history(AssistantTurn)) is answered
+
+
+async def test_the_listening_filter_reads_the_assistant_s_last_line_and_only_hears_what_is_heard_aside(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    check = ScriptedModel("yes")
+    async with Meter(journal, PriceBook({})) as meter:
+        counted = metered(check, Consumer(key="filter", kind=ModelType.LANGUAGE, provider="scripted"), meter)
+        assert isinstance(counted, LanguageModel)
+        agent = make_agent("Il est midi.", "De rien.", addressed=counted)
+        await agent.respond(message("Quelle heure est-il ?", VOICE)).collect()
+        await agent.respond(message("Merci", VOICE, aside=True)).collect()
+
+    [asked] = check.requests
+    assert 'last line: "Il est midi."' in asked.messages[-1].content
+    assert 'heard: "Merci"' in asked.messages[-1].content
+    [cost] = [c for c in await journal.history(UsageRecorded) if c.consumer == "filter"]
+    assert cost.purpose is CallPurpose.ADDRESSED
+
+
+async def test_a_provisional_answer_to_talk_not_said_to_the_assistant_lets_nothing_out_once_confirmed(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    agent = make_agent(model=ScriptedModel("Oui, quel match !"), addressed=ScriptedModel("no"))
+    reply = agent.respond(message(TALK, VOICE, aside=True), provisional=True)
+    answering, parts = reading(reply)
+    await asyncio.sleep(0.05)
+    assert await journal.history(*CONVERSATION) == []
+    await reply.confirm()
+    await asyncio.wait_for(answering, 1)
+
+    assert parts == []
+    [withheld] = await journal.history(AnswerWithheld)
+    assert withheld.checked

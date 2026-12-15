@@ -10,6 +10,7 @@ import pytest
 from nestor.core import PersonId, utc_now
 from nestor.core.i18n import Locale
 from nestor.modules.channels import Address, InboundMessage, Medium, Sender, Surface, Surfaces
+from nestor.modules.cognition.model import LanguageModel
 from nestor.modules.cognition.tools import Results, Tool, Toolbox, ToolProvider
 from nestor.modules.conversation import (
     Agent,
@@ -106,6 +107,7 @@ def make_agent(journal: Journal) -> MakeAgent:
         results: Results | None = None,
         blobs: BlobStore | None = None,
         commands: LocalCommands | None = None,
+        addressed: LanguageModel | None = None,
     ) -> Agent:
         return Agent(
             models=models or ModelChoice.single(model or ScriptedModel(*replies)),
@@ -126,6 +128,7 @@ def make_agent(journal: Journal) -> MakeAgent:
             context=context,
             settings=settings,
             commands=commands,
+            addressed=addressed,
             clock=clock,
             speakers=speakers,
             mentions=mentions,
