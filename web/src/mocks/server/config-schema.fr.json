@@ -494,7 +494,7 @@
             "suggest_values": null,
             "variants": null,
             "title": "Filtre d'écoute",
-            "help": "Pour ce qu'un satellite entend pendant qu'il écoute encore : décide si c'était dit à l'assistant, avant qu'il réponde. Un petit modèle rapide. Aucun par défaut : l'assistant décide seul."
+            "help": "Pour ce qu'un satellite entend pendant qu'il écoute encore : décide si c'était dit à l'assistant, avant qu'il réponde. S'il dit oui, une action sensible demandée ainsi est faite tout de suite, comme après le mot de réveil. Un petit modèle rapide. Aucun par défaut : l'assistant décide seul."
           }
         },
         "addressed_wait_s": {
@@ -519,7 +519,7 @@
             "suggest_values": null,
             "variants": null,
             "title": "Attente du filtre d'écoute (s)",
-            "help": "Au-delà, ou si le modèle échoue, ce qui a été entendu compte comme dit à l'assistant."
+            "help": "Au-delà, ou si le modèle échoue, l'assistant répond, mais une action sensible se confirme par écrit."
           }
         },
         "spoken_tool_wait_s": {

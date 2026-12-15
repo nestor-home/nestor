@@ -494,7 +494,7 @@
             "suggest_values": null,
             "variants": null,
             "title": "Listening filter",
-            "help": "For what a satellite hears while it keeps listening: decides whether it was said to the assistant, before it answers. A small, fast model. None by default: the assistant decides alone."
+            "help": "For what a satellite hears while it keeps listening: decides whether it was said to the assistant, before it answers. If it says yes, a sensitive action asked that way is done at once, as after the wake word. A small, fast model. None by default: the assistant decides alone."
           }
         },
         "addressed_wait_s": {
@@ -519,7 +519,7 @@
             "suggest_values": null,
             "variants": null,
             "title": "Listening filter wait (s)",
-            "help": "Past this, or if the model fails, what was heard counts as said to the assistant."
+            "help": "Past this, or if the model fails, the assistant answers, but a sensitive action is confirmed in writing."
           }
         },
         "spoken_tool_wait_s": {

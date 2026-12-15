@@ -44,7 +44,7 @@ from nestor.modules.cognition.model import (
     ToolCallRequested,
 )
 from nestor.modules.cognition.tools import Toolbox, ToolContext
-from nestor.modules.conversation.addressed import AddressedCheck
+from nestor.modules.conversation.addressed import Addressed, AddressedCheck
 from nestor.modules.conversation.attachments import Attachments
 from nestor.modules.conversation.conversations import IMAGES, SHOWN_BYTES, Conversations, Turn, to_show
 from nestor.modules.conversation.events import AssistantTurn, UserTurn
@@ -458,6 +458,7 @@ class AgentReply(Reply):
         # what is heard aside may not be said to it: the answer may be `SILENT`, so its first words wait (here) until
         # they show it is not; what follows `SILENT` is the reason
         self._may_keep_silent = isinstance(opening, InboundMessage) and opening.aside
+        self._said_to_it = False  # what was heard aside, found said to the assistant (`Addressed.YES`)
         self._holds = {_Hold.ADDRESSED} if self._may_keep_silent and agent.addressed is not None else set[_Hold]()
         self._pending: list[str] = []  # what it wrote while held back
         self._change = asyncio.Event()  # set, then replaced, whenever its confirmation or what holds it back changes
@@ -603,7 +604,7 @@ class AgentReply(Reply):
             thread=opening.thread if isinstance(opening, Notification) else None,
             asked=not isinstance(opening, Notification),  # a person's message, not what Nestor brought by itself
             shared=self._surface.shared,
-            aside=self._may_keep_silent,
+            aside=self._may_keep_silent and not self._said_to_it,
             sees=self._agent.models.of(self._medium).vision,
         )
 
@@ -647,7 +648,8 @@ class AgentReply(Reply):
 
     async def _if_addressed(self, answering: Coroutine[None, None, None], conversation: str | None) -> None:
         """Answer, unless what was heard aside was not said to the assistant (`AddressedCheck`): the check runs while
-        the answer is written, which waits for it. Not said to it, nothing comes out; the turn is kept, withheld."""
+        the answer is written, which waits for it. Not said to it, nothing comes out; the turn is kept, withheld.
+        Said to it for sure, the satellite vouches for what it asks, as for a wake word."""
         check = self._agent.addressed if _Hold.ADDRESSED in self._holds else None
         if check is None:
             await answering
@@ -656,12 +658,13 @@ class AgentReply(Reply):
             answer = group.create_task(answering)
             last = await self._agent.conversations.last_answered(self._address, conversation)
             with attributed(purpose=CallPurpose.ADDRESSED):
-                addressed = await check.addressed(self._words, last)
-            if addressed:
-                self._release(_Hold.ADDRESSED)
-            else:
+                found = await check.addressed(self._words, last)
+            self._said_to_it = found is Addressed.YES  # as with a wake word: what it asks is done there at once
+            if found is Addressed.NO:
                 self._discard(answer)
-        if not addressed:
+            else:
+                self._release(_Hold.ADDRESSED)
+        if found is Addressed.NO:
             await (await self._written()).withheld(checked=True)
 
     def _discard(self, answering: asyncio.Task[None]) -> None:
