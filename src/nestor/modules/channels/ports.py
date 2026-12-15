@@ -23,6 +23,7 @@ from nestor.modules.channels.types import (
     Sender,
     Signal,
     Surface,
+    Working,
 )
 from nestor.modules.identity import Heard
 
@@ -62,7 +63,8 @@ class Reply(ABC):
 
     Between the words come the signals of the turn (`Signal`), for the surface to show without a word: heard (at once,
     and again when the first words are slow), done (a quick action, and nothing is said of it), failed (no answer
-    could be written). A surface that shows none ignores them.
+    could be written). A surface that shows none ignores them. So too each tool the assistant begins to use
+    (`Working`), for a surface that shows what it is at.
 
     A written channel sends each of `answers()` as soon as it is complete. A voice channel speaks
     `speech()` as it comes and, if the user cuts in, calls `interrupt` with what was actually heard
@@ -73,8 +75,9 @@ class Reply(ABC):
     """
 
     @abstractmethod
-    def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
-        """Text chunks, each message followed by a `MessageEnd`, and the turn's signals where they happen."""
+    def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal | Working]:
+        """Text chunks, each message followed by a `MessageEnd`, the turn's signals and the tools it begins to use
+        where they happen."""
 
     @abstractmethod
     async def interrupt(self, heard: str) -> None:
@@ -123,6 +126,8 @@ class Reply(ABC):
         """Each complete message with its attachments, as soon as it ends, and the signals where they happen."""
         chunks: list[str] = []
         async for part in self:
+            if isinstance(part, Working):
+                continue
             if isinstance(part, Signal):
                 yield part
             elif isinstance(part, MessageEnd):
@@ -144,6 +149,8 @@ class Reply(ABC):
         """The messages as one continuous text, a space between two of them, and the signals where they happen."""
         ended, last = False, ""
         async for part in self:
+            if isinstance(part, Working):
+                continue
             if isinstance(part, Signal):
                 yield part
                 continue

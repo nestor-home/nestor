@@ -27,7 +27,6 @@ class LogQuery:
 
     types: frozenset[str] | None = None
     session: SessionId | None = None
-    sessions: frozenset[SessionId] | None = None  # entries of any of these sessions (a person's thread)
     since: datetime | None = None
     until: datetime | None = None
     after: int = 0  # position cursor: entries strictly after it

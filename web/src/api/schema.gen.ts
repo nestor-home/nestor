@@ -433,8 +433,8 @@ export interface paths {
         };
         /**
          * Get Chat
-         * @description The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first,
-         *     with the tools called on the way; how far it was read and what Nestor wrote since.
+         * @description The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first;
+         *     how far it was read and what Nestor wrote since.
          */
         get: operations["getChat"];
         put?: never;
@@ -2410,14 +2410,12 @@ export interface components {
             mentions: components["schemas"]["MentionOut"][];
             /** Interrupted */
             interrupted: boolean;
-            tool: components["schemas"]["ChatToolOut"] | null;
-            sent_on: components["schemas"]["SentOnOut"] | null;
         };
         /**
          * ChatRole
          * @enum {string}
          */
-        ChatRole: "person" | "assistant" | "note" | "failed" | "tool";
+        ChatRole: "person" | "assistant" | "failed";
         /** ChatSeenIn */
         ChatSeenIn: {
             /** Position */
@@ -2426,25 +2424,28 @@ export interface components {
         /**
          * ChatStreamOut
          * @description One line of an answer's stream: `text` words of the message being written, `end` that message complete
-         *     (`last`: no other follows), `failed` the answer broke off, `done` the stream is over.
+         *     (`last`: no other follows), `working` a tool Nestor began to use (`tool`, and `site`: the public host of the web
+         *     page it reads), `failed` the answer broke off, `done` the stream is over.
          */
         ChatStreamOut: {
             /**
              * Type
              * @enum {string}
              */
-            type: "text" | "end" | "failed" | "done";
+            type: "text" | "end" | "working" | "failed" | "done";
             /** Text */
             text?: string | null;
             /** Last */
             last?: boolean | null;
+            /** Tool */
+            tool?: string | null;
+            /** Site */
+            site?: string | null;
         };
         /** ChatThreadOut */
         ChatThreadOut: {
             /** Session */
             session: string;
-            /** Sessions */
-            sessions: string[];
             /** Messages */
             messages: components["schemas"]["ChatMessageOut"][];
             /** Before */
@@ -2455,22 +2456,6 @@ export interface components {
             seen: number;
             /** Unread */
             unread: number;
-        };
-        /** ChatToolOut */
-        ChatToolOut: {
-            /** Call */
-            call: string;
-            /** Name */
-            name: string;
-            state: components["schemas"]["ToolState"];
-            /** Arguments */
-            arguments: {
-                [key: string]: unknown;
-            };
-            /** Output */
-            output: string | null;
-            /** Duration S */
-            duration_s: number | null;
         };
         /** ChatUnreadOut */
         ChatUnreadOut: {
@@ -4077,16 +4062,6 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /**
-         * SentOnOut
-         * @description Another channel the person reads Nestor on, where a message of Nestor's went (it rang there, not here).
-         */
-        SentOnOut: {
-            /** Name */
-            name: string;
-            /** Kind */
-            kind: string | null;
-        };
         /** SeriesOut */
         SeriesOut: {
             span: components["schemas"]["SpanOut"];
@@ -4359,11 +4334,6 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
-        /**
-         * ToolState
-         * @enum {string}
-         */
-        ToolState: "running" | "done" | "failed" | "background";
         /** TotalsOut */
         TotalsOut: {
             /** Cost Nusd */
@@ -15810,8 +15780,8 @@ export const attachmentKindValues: ReadonlyArray<FlattenedDeepRequired<component
 export const authKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AuthKind"]> = ["oauth2", "secret", "none", "discovered"];
 export const callPurposeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CallPurpose"]> = ["turn", "notification", "alert", "consolidation", "compaction", "indexing", "enrollment", "task", "search", "addressed", "unattributed"];
 export const changeKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChangeKind"]> = ["breaking", "feature", "fix", "other"];
-export const chatRoleValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatRole"]> = ["person", "assistant", "note", "failed", "tool"];
-export const chatStreamOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatStreamOut"]["type"]> = ["text", "end", "failed", "done"];
+export const chatRoleValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatRole"]> = ["person", "assistant", "failed"];
+export const chatStreamOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatStreamOut"]["type"]> = ["text", "end", "working", "failed", "done"];
 export const costBasisValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CostBasis"]> = ["reported", "priced", "free", "nothing", "unknown"];
 export const dayValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Day"]> = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 export const dimensionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Dimension"]> = ["consumer", "kind", "provider", "served", "purpose", "person", "channel", "medium", "basis", "outcome", "origin", "conversation"];
@@ -15850,7 +15820,6 @@ export const statusValues: ReadonlyArray<FlattenedDeepRequired<components>["sche
 export const suggestValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Suggest"]> = ["people", "residents"];
 export const taskStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["TaskState"]> = ["working", "waiting", "ready", "archived"];
 export const toneValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Tone"]> = ["normal", "decision", "warning"];
-export const toolStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ToolState"]> = ["running", "done", "failed", "background"];
 export const triggerValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Trigger"]> = ["at", "times", "events"];
 export const turnStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["TurnStatus"]> = ["running", "completed", "asked", "failed", "stopped"];
 export const unitValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Unit"]> = ["input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens", "images", "audio_seconds", "characters", "requests"];

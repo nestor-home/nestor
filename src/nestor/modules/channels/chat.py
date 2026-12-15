@@ -1,8 +1,9 @@
 """The web: Nestor's own written channel, served by a page (the admin's). Each person signed in has one thread with
 Nestor, for good (`<channel>:<person>`), as on a messaging app; the core still bounds its conversations by silence.
 
-The page hands each message over (`say`) and streams the answer as it is written; one the assistant could not write
-ends as failed (`Signal.FAILED`), which the page shows. That the message was heard needs no signal: the page shows it
+The page hands each message over (`say`) and streams the answer as it is written, with each tool the assistant begins
+to use on the way (`Working`); one the assistant could not write ends as failed (`Signal.FAILED`), which the page
+shows. That the message was heard needs no signal: the page shows it
 waits from the moment it sends. The answer goes on when the page is left, and a page that comes back follows it again
 (`following`). The thread is read from the journal: what Nestor sends there unprompted (a reminder, a task's result) is
 logged, which is how `send` delivers it. Someone without `reach` is written to there (`Reach`).
@@ -15,7 +16,7 @@ from dataclasses import dataclass
 
 from nestor.core import ContractError, PersonId, ProviderError
 from nestor.modules.channels.ports import Assistant, Channel, MessageEnd, Reply
-from nestor.modules.channels.types import Address, Attachment, AttachmentKind, InboundMessage, Medium, Signal
+from nestor.modules.channels.types import Address, Attachment, AttachmentKind, InboundMessage, Medium, Signal, Working
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ class Failed:
     """The answer broke off: the assistant could not write it, or finish it."""
 
 
-type Part = Written | Ended | Failed
+type Part = Written | Ended | Failed | Working  # `Working`: a tool the assistant began to use, between two messages
 
 
 class LiveAnswer:
@@ -98,6 +99,8 @@ class LiveAnswer:
                     self._add(Failed())
                 elif isinstance(part, MessageEnd):
                     self._add(Ended(part.last))
+                elif isinstance(part, Working):
+                    self._add(part)
                 elif isinstance(part, str):
                     self._add(Written(part))
         except asyncio.CancelledError:

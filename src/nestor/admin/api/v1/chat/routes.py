@@ -1,6 +1,6 @@
 """The thread a person has with Nestor on the web (`agent.chat`): one for good, as on a messaging app. They write in it
-from the admin and read each answer as it is written; what Nestor brings them by itself arrives there too, or shows
-there from the other channel it went to. Needs a `web` channel in the configuration and an account linked to a person
+from the admin and read each answer as it is written; what Nestor brings them by itself on the web arrives there too.
+Needs a `web` channel in the configuration and an account linked to a person
 of the household. The thread is read from the journal; its files at `/journal/{position}/attachments/{index}`."""
 
 from collections.abc import AsyncIterator
@@ -58,7 +58,7 @@ def chatting(request: Request, caller: Chatter) -> Chatting:
     if caller.person is None or caller.account_id is None:
         raise ApiError(403, "chat_needs_person")
     person = nestor.household.person(caller.person)
-    return Chatting(caller, web, Thread.of(web.thread(person.id), person, nestor.reach), person, caller.account_id)
+    return Chatting(caller, web, Thread(web.thread(person.id)), person, caller.account_id)
 
 
 Chat = Annotated[Chatting, Depends(chatting)]
@@ -71,15 +71,14 @@ async def get_chat(
     before: Annotated[int | None, Query(ge=1)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> ChatThreadOut:
-    """The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first,
-    with the tools called on the way; how far it was read and what Nestor wrote since."""
+    """The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first;
+    how far it was read and what Nestor wrote since."""
     nestor, thread = state(request).nestor, chat.thread
     entries, earlier = await thread.page(nestor.journal.log, before=before, limit=limit)
     seen = await nestor.read_marks.seen(chat.account)
     return ChatThreadOut(
         session=thread.address.session,
-        sessions=thread.sessions,
-        messages=thread.messages(entries, chat.caller.phrasebook, nestor.config.persona.name, nestor.channel_kinds),
+        messages=thread.messages(entries, chat.caller.phrasebook, nestor.config.persona.name),
         before=earlier,
         answering=chat.web.following(thread.address) is not None,
         seen=seen,

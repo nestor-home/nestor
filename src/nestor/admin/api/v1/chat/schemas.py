@@ -1,14 +1,14 @@
-"""The thread a person has with Nestor on the web, as the admin reads it: its messages and the tools called on the way;
-what is sent, the answer as it is written, and how far it was read."""
+"""The thread a person has with Nestor on the web, as the admin reads it: its messages; what is sent, the answer as it
+is written (with the tools Nestor uses on the way), and how far it was read."""
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import Base64Bytes, BaseModel, Field, field_validator, model_validator
 
 from nestor.admin.api.v1.journal.schemas import AttachmentOut
-from nestor.modules.channels import AttachmentKind, Ended, Failed, Part, Written
+from nestor.modules.channels import AttachmentKind, Ended, Failed, Part, Working, Written
 from nestor.modules.conversation import Attached, Mentioned, MentionKind
 
 FILE_LIMIT = 20_000_000  # what a message may carry, per file (20 MB), as a messaging app takes it
@@ -31,17 +31,8 @@ class MentionOut(BaseModel):
 
 class ChatRole(StrEnum):
     PERSON = "person"  # what the person wrote or said
-    ASSISTANT = "assistant"
-    NOTE = "note"  # what Nestor brought by itself (a reminder, a task's result), before what it wrote of it
+    ASSISTANT = "assistant"  # what Nestor wrote, an answer or a message of its own
     FAILED = "failed"  # the assistant could not answer
-    TOOL = "tool"
-
-
-class ToolState(StrEnum):
-    RUNNING = "running"
-    DONE = "done"
-    FAILED = "failed"
-    BACKGROUND = "background"  # goes on after the turn; its result comes back in the thread
 
 
 class ChatFileOut(AttachmentOut):
@@ -55,22 +46,6 @@ class ChatFileOut(AttachmentOut):
         return cls(position=position, **AttachmentOut.of(index, attached).model_dump())
 
 
-class ChatToolOut(BaseModel):
-    call: str
-    name: str
-    state: ToolState
-    arguments: dict[str, Any]
-    output: str | None  # what the model received, once it answered
-    duration_s: float | None
-
-
-class SentOnOut(BaseModel):
-    """Another channel the person reads Nestor on, where a message of Nestor's went (it rang there, not here)."""
-
-    name: str  # the channel's name in the configuration
-    kind: str | None  # its adapter (`telegram`), for its logo; `None` for a channel no longer configured
-
-
 class ChatMessageOut(BaseModel):
     position: int  # in the journal: what `before` and `POST /chat/seen` take
     id: str
@@ -81,13 +56,10 @@ class ChatMessageOut(BaseModel):
     files: list[ChatFileOut]
     mentions: list[MentionOut]  # what a person's message names with `@`, as it was when written
     interrupted: bool  # stopped before its end
-    tool: ChatToolOut | None  # a `tool` message only
-    sent_on: SentOnOut | None  # what Nestor brought by itself on another channel; `None` on the web
 
 
 class ChatThreadOut(BaseModel):
     session: str  # the thread's session in the journal: its live entries name it
-    sessions: list[str]  # every session the thread shows, its own first: the other places it reads Nestor's messages
     messages: list[ChatMessageOut]  # a page, oldest first; a turn is never split between two pages
     before: int | None  # pass it as `before` for the page before this one; `None` at the thread's start
     answering: bool  # an answer is being written: `GET /chat/answer` follows it
@@ -131,11 +103,14 @@ class ChatMessageIn(BaseModel):
 
 class ChatStreamOut(BaseModel):
     """One line of an answer's stream: `text` words of the message being written, `end` that message complete
-    (`last`: no other follows), `failed` the answer broke off, `done` the stream is over."""
+    (`last`: no other follows), `working` a tool Nestor began to use (`tool`, and `site`: the public host of the web
+    page it reads), `failed` the answer broke off, `done` the stream is over."""
 
-    type: Literal["text", "end", "failed", "done"]
+    type: Literal["text", "end", "working", "failed", "done"]
     text: str | None = None
     last: bool | None = None
+    tool: str | None = None
+    site: str | None = None
 
     @classmethod
     def of(cls, part: Part) -> "ChatStreamOut":
@@ -144,5 +119,7 @@ class ChatStreamOut(BaseModel):
                 return cls(type="text", text=text)
             case Ended(last):
                 return cls(type="end", last=last)
+            case Working(tool, site):
+                return cls(type="working", tool=tool, site=site)
             case Failed():
                 return cls(type="failed")

@@ -1,6 +1,6 @@
 """A person's thread with Nestor on the web: one per person, read backwards by pages, the answer read as it is
-written, with the tools called on the way and the files sent; what Nestor wrote to them elsewhere, marked with where it
-rang; and how far they read it."""
+written, with the tools Nestor begins to use on the way, and the files sent; what Nestor wrote to them on the web, and
+not elsewhere; and how far they read it."""
 
 import asyncio
 import base64
@@ -41,32 +41,35 @@ async def say(api: Api, text: str = "", **body: Any) -> list[dict[str, Any]]:
     return lines(response.text)
 
 
-async def test_an_answer_streams_then_stays_in_the_chat_with_the_tools_it_called(tmp_path: Path) -> None:
-    replies = (ToolCall("c1", "lights", {"room": "salon"}), "C'est allumé.")
+async def test_an_answer_streams_what_nestor_is_at_then_stays_in_the_chat_without_its_tools(tmp_path: Path) -> None:
+    replies = (
+        ToolCall("c1", "lights", {"room": "salon"}),
+        ToolCall("c2", "read_page", {"url": "https://www.example.org/menu?week=2"}),
+        ToolCall("c3", "read_page", {"url": "http://192.168.1.10/admin"}),
+        ToolCall("c4", "read_page", {"url": "https://nas.home/files"}),
+        "C'est allumé.",
+    )
     async with Harness(tmp_path, chat=True, replies=replies) as admin:
         api = await admin.api()
         stream = await say(api, "Allume le salon")
         thread = (await api.get("/api/v1/chat")).json()
 
     assert [p["type"] for p in stream][-1] == "done"
+    assert [p for p in stream if p["type"] == "working"] == [
+        {"type": "working", "tool": "lights"},
+        {"type": "working", "tool": "read_page", "site": "example.org"},
+        {"type": "working", "tool": "read_page"},
+        {"type": "working", "tool": "read_page"},
+    ], "a public site by its name, never an address or a name of the home's network"
+    assert [p["type"] for p in stream].index("working") < [p["type"] for p in stream].index("text")
     assert [p for p in stream if p["type"] == "end"] == [{"type": "end", "last": True}]
     assert written(stream) == "C'est allumé."
-    roles = [(m["role"], m["text"]) for m in thread["messages"]]
-    assert roles == [
+    assert [(m["role"], m["text"]) for m in thread["messages"]] == [
         ("person", "Allume le salon"),
-        ("tool", ""),
         ("assistant", "C'est allumé."),
-    ]
-    tool = thread["messages"][1]["tool"]
-    assert (tool["name"], tool["state"], tool["arguments"], tool["output"]) == (
-        "lights",
-        "done",
-        {"room": "salon"},
-        "unlocked",
-    )
+    ], "the tools it used are not part of the thread"
     assert len({m["turn"] for m in thread["messages"]}) == 1, "one turn: the message and all it caused"
     assert (thread["session"], thread["answering"], thread["before"]) == ("web:mathis", False, None)
-    assert all(m["sent_on"] is None for m in thread["messages"])
 
 
 async def test_an_answer_no_model_could_write_fails_on_the_page_and_stays_failed_in_the_chat(tmp_path: Path) -> None:
@@ -91,7 +94,7 @@ async def test_the_thread_is_read_backwards_by_pages_never_splitting_a_turn(tmp_
         pages, before = [], None
         while True:
             page = (await api.get("/api/v1/chat", limit=3, **({"before": before} if before else {}))).json()
-            pages.append([m["text"] for m in page["messages"] if m["role"] != "tool"])
+            pages.append([m["text"] for m in page["messages"]])
             if (before := page["before"]) is None:
                 break
 
@@ -233,30 +236,31 @@ async def test_nobody_else_reads_a_chat_through_the_journal_or_its_files(tmp_pat
     assert anonymous.status_code == 401
 
 
-async def test_what_nestor_brought_them_on_another_channel_shows_where_it_rang_and_is_not_unread(
+async def test_what_nestor_brings_them_by_itself_reads_as_its_messages_and_what_rang_elsewhere_stays_there(
     tmp_path: Path,
 ) -> None:
-    """A task's result went to Mathis on another channel he reads: his thread shows it, marked with that channel,
-    without asking him to read it twice. What Nestor brought to someone else there stays out."""
-    elsewhere = Address("memory", "user")  # one of his accounts, on a channel the configuration no longer has
+    """A task's result came to Mathis on the web: it reads as any of Nestor's messages, unread. The one that went to
+    another channel he reads rang there, and stays there."""
+    elsewhere = Address("memory", "user")  # one of his accounts, on another channel
     async with Harness(tmp_path, chat=True, replies=("Bonjour.",)) as admin:
         api = await admin.api()
         await say(api, "Bonjour")
-        for person, turn, text in ((PersonId("mathis"), "n1", "Ton analyse est finie."), (None, "n2", "Pour tous.")):
+        web = Address("web", "mathis")
+        for address, turn, text in ((web, "n1", "Ton analyse est finie."), (elsewhere, "n2", "Sur l'autre canal.")):
             for event in (
                 NotificationTurn(
                     source="courier",
-                    session=elsewhere.session,
-                    address=elsewhere,
+                    session=address.session,
+                    address=address,
                     text="Report: tout est vert",
                     about=About(Source.TASK, "t1", "completed"),
                     exchange=Exchange(conversation_id="c9", turn_id=turn),
-                    person=person,
+                    person=PersonId("mathis"),
                 ),
                 AssistantTurn(
                     source="courier",
-                    session=elsewhere.session,
-                    address=elsewhere,
+                    session=address.session,
+                    address=address,
                     text=text,
                     exchange=Exchange(conversation_id="c9", turn_id=turn),
                 ),
@@ -264,11 +268,8 @@ async def test_what_nestor_brought_them_on_another_channel_shows_where_it_rang_a
                 await admin.nestor.journal.publish(event)
         thread = (await api.get("/api/v1/chat")).json()
 
-    telegram = {"name": "memory", "kind": None}
-    shown = [(m["role"], m["text"], m["sent_on"]) for m in thread["messages"]][2:]
-    assert [(role, on) for role, _, on in shown] == [("note", telegram), ("assistant", telegram)]
-    assert shown[1][1] == "Ton analyse est finie."
-    assert "memory:user" in thread["sessions"] and thread["unread"] == 1, "only the web's answer is unread"
+    assert [(m["role"], m["text"]) for m in thread["messages"]][2:] == [("assistant", "Ton analyse est finie.")]
+    assert thread["unread"] == 2, "the answer and the message it brought by itself"
 
 
 async def test_how_far_a_thread_was_read_never_moves_back_and_unread_counts_what_came_after(tmp_path: Path) -> None:

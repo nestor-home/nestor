@@ -2609,7 +2609,7 @@
           "chat"
         ],
         "summary": "Get Chat",
-        "description": "The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first,\nwith the tools called on the way; how far it was read and what Nestor wrote since.",
+        "description": "The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first;\nhow far it was read and what Nestor wrote since.",
         "operationId": "getChat",
         "parameters": [
           {
@@ -16094,26 +16094,6 @@
           "interrupted": {
             "type": "boolean",
             "title": "Interrupted"
-          },
-          "tool": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ChatToolOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "sent_on": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SentOnOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "type": "object",
@@ -16126,9 +16106,7 @@
           "text",
           "files",
           "mentions",
-          "interrupted",
-          "tool",
-          "sent_on"
+          "interrupted"
         ],
         "title": "ChatMessageOut"
       },
@@ -16137,9 +16115,7 @@
         "enum": [
           "person",
           "assistant",
-          "note",
-          "failed",
-          "tool"
+          "failed"
         ],
         "title": "ChatRole"
       },
@@ -16164,6 +16140,7 @@
             "enum": [
               "text",
               "end",
+              "working",
               "failed",
               "done"
             ],
@@ -16190,6 +16167,28 @@
               }
             ],
             "title": "Last"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site"
           }
         },
         "type": "object",
@@ -16197,20 +16196,13 @@
           "type"
         ],
         "title": "ChatStreamOut",
-        "description": "One line of an answer's stream: `text` words of the message being written, `end` that message complete\n(`last`: no other follows), `failed` the answer broke off, `done` the stream is over."
+        "description": "One line of an answer's stream: `text` words of the message being written, `end` that message complete\n(`last`: no other follows), `working` a tool Nestor began to use (`tool`, and `site`: the public host of the web\npage it reads), `failed` the answer broke off, `done` the stream is over."
       },
       "ChatThreadOut": {
         "properties": {
           "session": {
             "type": "string",
             "title": "Session"
-          },
-          "sessions": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Sessions"
           },
           "messages": {
             "items": {
@@ -16246,7 +16238,6 @@
         "type": "object",
         "required": [
           "session",
-          "sessions",
           "messages",
           "before",
           "answering",
@@ -16254,58 +16245,6 @@
           "unread"
         ],
         "title": "ChatThreadOut"
-      },
-      "ChatToolOut": {
-        "properties": {
-          "call": {
-            "type": "string",
-            "title": "Call"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "state": {
-            "$ref": "#/components/schemas/ToolState"
-          },
-          "arguments": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Arguments"
-          },
-          "output": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output"
-          },
-          "duration_s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration S"
-          }
-        },
-        "type": "object",
-        "required": [
-          "call",
-          "name",
-          "state",
-          "arguments",
-          "output",
-          "duration_s"
-        ],
-        "title": "ChatToolOut"
       },
       "ChatUnreadOut": {
         "properties": {
@@ -21090,32 +21029,6 @@
         "type": "object",
         "title": "SecretsIn"
       },
-      "SentOnOut": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Kind"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "kind"
-        ],
-        "title": "SentOnOut",
-        "description": "Another channel the person reads Nestor on, where a message of Nestor's went (it rang there, not here)."
-      },
       "SeriesOut": {
         "properties": {
           "span": {
@@ -21852,16 +21765,6 @@
           "enabled"
         ],
         "title": "ToolOut"
-      },
-      "ToolState": {
-        "type": "string",
-        "enum": [
-          "running",
-          "done",
-          "failed",
-          "background"
-        ],
-        "title": "ToolState"
       },
       "TotalsOut": {
         "properties": {

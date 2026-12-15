@@ -313,7 +313,7 @@ class SatellitesChannel(Channel, SatelliteHost):
                     link.show(message, final=part.last)
                 elif message:
                     said.append(message)
-            else:
+            elif isinstance(part, str):
                 written.append(part)
         if not shows and (spoken := " ".join(said)):
             assert self._voice is not None

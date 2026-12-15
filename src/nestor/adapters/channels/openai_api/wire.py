@@ -12,7 +12,7 @@ from typing import Any
 from fastapi.responses import JSONResponse
 
 from nestor.core import new_id
-from nestor.modules.channels import IMAGE_TYPES, Answer, Attachment, AttachmentKind, MessageEnd, Reply, Signal
+from nestor.modules.channels import IMAGE_TYPES, Answer, Attachment, AttachmentKind, MessageEnd, Reply, Signal, Working
 
 MODEL = "nestor"  # the one model it serves
 
@@ -82,7 +82,7 @@ async def stream(reply: Reply) -> AsyncIterator[str]:
             yield f"data: {json.dumps({'error': FAILED})}\n\n"
             yield "data: [DONE]\n\n"
             return
-        if isinstance(part, Signal):
+        if isinstance(part, Signal | Working):
             continue
         if isinstance(part, MessageEnd):
             if written and not part.last:

@@ -209,8 +209,6 @@ class Nestor:
         )
         if len({c.channel_id for c in self.channels}) != len(self.channels):
             raise ContractError("two channels have the same name: give each a distinct `name`")
-        # the kind of each channel by its name: `Bot Mathis` is a `telegram`
-        self.channel_kinds = {p.name: p.id for p in self.plugged if p.family is Family.CHANNEL}
         # where each person is written to: their `reach`, else their thread on the web once they have an account
         self.reach = Reach(web=self.chat, signed_up=lambda person: self.accounts.of_person(person) is not None)
         self.read_marks = SQLiteReadMarks(self.database)  # how far each account read its thread
@@ -347,7 +345,8 @@ class Nestor:
             timezone=config.persona.timezone,
         )
         self.message_book = MessageBook(self.journal)
-        message_tools = MessageTools(self.message_book, self.household, channels=self.channel_kinds, reach=self.reach)
+        kinds = {p.name: p.id for p in self.plugged if p.family is Family.CHANNEL}  # `Bot Mathis` is a `telegram`
+        message_tools = MessageTools(self.message_book, self.household, channels=kinds, reach=self.reach)
         self.connector_tools = connector_tools = [ConnectorTools(self.connections)] if self.connections else []
         self.confirmations = Confirmations(self.journal, self.household, self.message_book)
         # what it is made of, read online where its documentation is

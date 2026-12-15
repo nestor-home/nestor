@@ -25,9 +25,11 @@ from nestor.modules.channels.types import (
     Sender,
     Signal,
     Surface,
+    Working,
     base_type,
     identified,
     plain_name,
+    public_site,
     unique_name,
 )
 
@@ -58,10 +60,12 @@ __all__ = [
     "Surface",
     "Surfaces",
     "TranscriptionModel",
+    "Working",
     "Written",
     "base_type",
     "identified",
     "plain_name",
+    "public_site",
     "surfaces",
     "unique_name",
 ]

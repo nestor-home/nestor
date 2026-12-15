@@ -30,6 +30,8 @@ from nestor.modules.channels import (
     Signal,
     Surface,
     Surfaces,
+    Working,
+    public_site,
 )
 from nestor.modules.channels import surfaces as surfaces_of
 from nestor.modules.cognition.model import (
@@ -440,7 +442,7 @@ class AgentReply(Reply):
         self._final = ""  # what the model wrote in its last round, once it asked for no more tools
         self._mentions: tuple[Mentioned, ...] = ()  # what the person's message names, once it is read
         self._voiced = False  # the answer goes back as voice messages (`_by_voice`), once the turn starts
-        self._chunks: asyncio.Queue[str | MessageEnd | Signal | None] = asyncio.Queue()
+        self._chunks: asyncio.Queue[str | MessageEnd | Signal | Working | None] = asyncio.Queue()
         self._message: list[str] = []  # the message being written
         self._ended: list[tuple[str, AssistantTurn | None]] = []  # the messages written, logged if recorded
         self._made: list[FileRef] = []  # files the tools made, to go with the last message
@@ -472,7 +474,7 @@ class AgentReply(Reply):
         self._waiting: str | None = "" if self._may_keep_silent else None
         self._silence: str | None = None
 
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
+    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal | Working]:
         if self._worker is not None:
             raise ContractError("a reply can only be read once")
         self._worker = asyncio.create_task(self._produce(), name=f"reply {self._address}")
@@ -852,6 +854,8 @@ class AgentReply(Reply):
             agent.replies.set(self, ReplyPhase.THINKING)
             self._acted = True
             context = self._context()
+            for call in calls:
+                self._working(call)
             done = await asyncio.gather(*(agent.toolbox.call(call, context, wait_s=wait_s) for call in calls))
             self._made += [file for called in done for file in called.files]
             shown = await self._look(seen_attached([f for called in done for f in called.seen]), model, messages)
@@ -950,6 +954,11 @@ class AgentReply(Reply):
         complete: heard is shown then (`_begun`), what fails or is done only happens after (`_until_released`)."""
         if self._heard:
             self._chunks.put_nowait(signal)
+
+    def _working(self, call: ToolCall) -> None:
+        """Show the surface which tool it begins to use, as its signals: only for a message said to it."""
+        if self._heard:
+            self._chunks.put_nowait(Working(call.name, public_site(call.arguments.get("url"))))
 
     def _say(self, text: str) -> None:
         self._message.append(text)
