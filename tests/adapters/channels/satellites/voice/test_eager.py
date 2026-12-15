@@ -58,9 +58,11 @@ async def test_the_first_sentence_is_not_held_back_while_the_assistant_calls_a_t
     clock.start()
     await run_test(Pipeline([bridge, ResponseWatcher(), tts, played]), frames_to_send=[turn, SleepFrame(1.5)])
 
-    (first_at, first), (_, second) = tts.spoken
+    (first_at, first), (second_at, second) = tts.spoken
     assert (first, second) == ("Je regarde ça.", "Il fait beau.")
-    assert first_at < 0.5, f"the first sentence waited {first_at:.2f} s for the tool call"
+    # the tool call takes 1 s: held back for it, the first would come with the second (from the turn, not the start
+    # of the pipeline, whose setup a loaded machine slows down)
+    assert second_at - first_at > 0.5, f"the first sentence came {second_at - first_at:.2f} s before the second"
 
 
 async def test_a_flush_with_nothing_pending_says_nothing_more() -> None:
