@@ -55,7 +55,7 @@ class OpenAICompatibleTranscription(PipecatTranscription):
             "POST",
             "/audio/transcriptions",
             data={"model": self._model, "response_format": "json"}
-            | ({"language": language_of(self.languages[0])} if len(self.languages) == 1 else {}),
+            | ({"language": self.sole_language} if self.sole_language else {}),
             files={"file": (file_name(media_type), audio, media_type)},
         )
         try:

@@ -7,6 +7,7 @@ first and the others it may hear (`secondary_languages`, which `scribe_v2_realti
 the one it was heard in; in a recording, the household's when it speaks only one, else the one Scribe finds.
 """
 
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 import httpx
@@ -52,7 +53,7 @@ class ElevenLabsTranscription(PipecatTranscription):
             # one language spoken is said; among several, Scribe finds the one spoken (the file endpoint takes others
             # only with scribe_v3, `secondary_language_codes`)
             data={"model_id": self._file_model, "tag_audio_events": "false"}
-            | ({"language_code": language_of(self.languages[0])} if len(self.languages) == 1 else {}),
+            | ({"language_code": self.sole_language} if self.sole_language else {}),
             files={"file": ("recording", audio, media_type)},
         )
         try:
@@ -81,18 +82,20 @@ class ElevenLabsTranscription(PipecatTranscription):
 
     def recognised(self, code: str | None) -> Locale | None:
         """Scribe names a language in ISO 639-1 (`fr`) or 639-3 (`fra`)."""
-        found = super().recognised(code)
-        if found is not None or not code:
-            return found
-        return next((language for language in self.languages if _scribe_code(language) == code), None)
+        return super().recognised(code) or self._by_scribe_code.get(code or "")
 
+    @cached_property
+    def _by_scribe_code(self) -> dict[str, Locale]:
+        """The household's languages by how Scribe names them in ISO 639-3 (`fra`), as Pipecat maps them."""
+        from pipecat.services.elevenlabs.stt import language_to_elevenlabs_language
+        from pipecat.transcriptions.language import Language
 
-def _scribe_code(language: Locale) -> str | None:
-    """How Scribe names `language` in ISO 639-3 (`fra`), as Pipecat maps them; `None` for one Pipecat does not know."""
-    from pipecat.services.elevenlabs.stt import language_to_elevenlabs_language
-    from pipecat.transcriptions.language import Language
-
-    try:
-        return language_to_elevenlabs_language(Language(language_of(language)))
-    except ValueError:
-        return None
+        named: dict[str, Locale] = {}
+        for language in self.languages:
+            try:
+                code = language_to_elevenlabs_language(Language(language_of(language)))
+            except ValueError:  # a language Pipecat does not know
+                continue
+            if code:
+                named.setdefault(code, language)
+        return named

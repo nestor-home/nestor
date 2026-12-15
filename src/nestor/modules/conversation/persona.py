@@ -89,7 +89,7 @@ class Persona:
                 f"You run on Nestor {self.version}." if self.version else "",
                 self.character.strip(),
                 f"The household speaks {', '.join(self.languages)}. Answer in the language the person speaks or writes "
-                f"to you, {self.locale} unless they use another one; what you say before using a tool too.",
+                f"to you, {self.languages[0]} unless they use another one; what you say before using a tool too.",
                 SPOKEN if surface.medium is Medium.SPOKEN else WRITTEN,
                 surface.style.strip(),
                 HONESTY,
@@ -107,11 +107,6 @@ class Persona:
                 *turn,
             ),
         )
-
-    @property
-    def locale(self) -> Locale:
-        """The household's language: the first it speaks."""
-        return self.languages[0]
 
 
 def _where(surface: Surface) -> str:

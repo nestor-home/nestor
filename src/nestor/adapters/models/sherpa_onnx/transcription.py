@@ -20,7 +20,6 @@ from nestor.adapters.models.sherpa_onnx.audio import decoded
 from nestor.adapters.models.sherpa_onnx.catalogue import TRANSCRIPTION_FOLDER, TRANSCRIPTION_RELEASE, TRANSCRIPTIONS
 from nestor.adapters.models.sherpa_onnx.releases import fetch_archive
 from nestor.core import ContractError, ProviderError, Unit, Usage, report
-from nestor.core.i18n import Locale
 
 if TYPE_CHECKING:
     import numpy
@@ -40,7 +39,6 @@ class SherpaOnnxTranscription(PipecatTranscription):
         *,
         model: str,
         data_dir: Path,
-        languages: tuple[Locale, ...],
         threads: int = 2,
         release: str = TRANSCRIPTION_RELEASE,
         provider: str = "sherpa-onnx",
@@ -49,7 +47,6 @@ class SherpaOnnxTranscription(PipecatTranscription):
             raise ContractError(f"{provider}: {model!r} is not in the catalogue ({', '.join(TRANSCRIPTIONS)})")
         self._model, self._catalogued = model, TRANSCRIPTIONS[model]
         self._threads, self._release, self._provider = threads, release, provider
-        self.languages = languages
         self._folder = data_dir / TRANSCRIPTION_FOLDER
         self._recognizer: sherpa_onnx.OfflineRecognizer | None = None
         self.brand = self._catalogued.brand

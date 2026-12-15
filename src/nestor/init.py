@@ -19,7 +19,6 @@ from nestor.modules.household import Person
 from nestor.runtime.app import database_path, open_accounts
 from nestor.runtime.config import ADMIN_PORT, ENV_FILE
 
-# The languages Nestor ships catalogues for, as the model's instructions name them.
 LANGUAGES = ("en", "fr")  # those the admin is written in
 OPENROUTER = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"

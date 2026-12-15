@@ -146,7 +146,7 @@ class FakeSpeech(Speech):
         return self._tts if isinstance(self._tts, TTSService) else self._tts()
 
     def recognised(self, code: str | None) -> Locale | None:
-        return among(code, (Locale("fr-FR"),)) if code else None
+        return among(code, (Locale("fr-FR"),))
 
 
 class TimedReply(Reply):

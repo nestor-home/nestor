@@ -30,7 +30,7 @@ from pipecat.frames.frames import (
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor, FrameProcessorSetup
 
-from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame
+from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame, words_in
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.core import ProviderError
@@ -95,7 +95,7 @@ class HeardLanguage(FrameProcessor):
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
         if isinstance(frame, TranscriptionFrame) and (language := self._recognised(frame.language)):
-            self._words[language] += len(frame.text.split())
+            self._words[language] += words_in(frame.text)
         await self.push_frame(frame, direction)
 
 
@@ -134,7 +134,7 @@ class AssistantBridge(FrameProcessor):
         device: str,
         played: PlayedText,
         gate: WakeGate,
-        language: HeardLanguage,
+        language: HeardLanguage | None = None,
         listener: VoiceListener | None = None,
         quiet_s: float = 0.5,
         shown: Callable[[str], None] | None = None,
@@ -196,7 +196,7 @@ class AssistantBridge(FrameProcessor):
 
     async def _on_turn(self, context: LLMContext) -> None:
         text = _last_user_text(context)
-        language = self._language.take()
+        language = self._language.take() if self._language else None
         context.set_messages([])  # the conversation lives in the assistant, not in the pipeline
         previous = await self._drop()
         if previous is None or not self._unheard(previous):

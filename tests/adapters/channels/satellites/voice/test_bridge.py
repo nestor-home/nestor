@@ -58,16 +58,8 @@ async def woken(
         await wake.wake(Wake.MANUAL)
     gate = WakeGate(wake, listen_s=60, idle_s=60, question_s=60)
     played = PlayedText(gate.played)
-    language = HeardLanguage(lambda code: among(code, HOUSEHOLD) if code else None)
     return AssistantBridge(
-        assistant,
-        address=ROOM,
-        device=DEVICE,
-        played=played,
-        gate=gate,
-        language=language,
-        quiet_s=quiet_s,
-        signal=signal,
+        assistant, address=ROOM, device=DEVICE, played=played, gate=gate, quiet_s=quiet_s, signal=signal
     ), wake
 
 
@@ -78,7 +70,7 @@ async def test_a_turn_says_the_household_language_most_of_its_words_were_heard_i
     await wake.wake(Wake.MANUAL)
     gate = WakeGate(wake, listen_s=60, idle_s=60, question_s=60)
     played = PlayedText(gate.played)
-    language = HeardLanguage(lambda code: among(code, HOUSEHOLD) if code else None)
+    language = HeardLanguage(lambda code: among(code, HOUSEHOLD))
     bridge = AssistantBridge(assistant, address=ROOM, device=DEVICE, played=played, gate=gate, language=language)
     heard = [
         TranscriptionFrame("Hey Richie", "user", "2026-12-15T12:00:00", language=Language.EN),
