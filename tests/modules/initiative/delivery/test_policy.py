@@ -42,7 +42,14 @@ def plan(
     **kwargs: Any,
 ) -> Plan:
     return POLICY.plan(
-        MATHIS, channels=CHANNELS, presence=presence, origin=origin, now=now, unprompted=unprompted, **kwargs
+        MATHIS,
+        reach=TELEGRAM,
+        channels=CHANNELS,
+        presence=presence,
+        origin=origin,
+        now=now,
+        unprompted=unprompted,
+        **kwargs,
     )
 
 
@@ -93,7 +100,13 @@ def test_away_means_a_message() -> None:
 def test_unknown_whereabouts_and_no_main_satellite_mean_a_message() -> None:
     policy = DeliveryPolicy()
     result = policy.plan(
-        MATHIS, channels=CHANNELS, presence=at(Granularity.HOME, home=None), origin=None, now=NOON, unprompted=True
+        MATHIS,
+        reach=TELEGRAM,
+        channels=CHANNELS,
+        presence=at(Granularity.HOME, home=None),
+        origin=None,
+        now=NOON,
+        unprompted=True,
     )
     assert (result.spoken, result.written) == (None, TELEGRAM)
 
@@ -141,7 +154,9 @@ def test_an_answer_for_someone_with_nowhere_to_write_finds_them_as_what_is_unpro
     salon, bureau = Address("voice", "salon"), Address("voice-bureau", "bureau")
 
     def answer(presence: Presence | None, *, now: datetime = NOON, **kwargs: Any) -> Plan:
-        return POLICY.plan(grandma, channels=CHANNELS, presence=presence, now=now, unprompted=False, **kwargs)
+        return POLICY.plan(
+            grandma, reach=None, channels=CHANNELS, presence=presence, now=now, unprompted=False, **kwargs
+        )
 
     def where(room: str | None) -> Presence:
         return Presence(granularity=Granularity.PERSON_ROOM, people={grandma.id: Whereabouts(home=True, room=room)})
@@ -168,7 +183,7 @@ def test_without_presence_it_is_written_once_the_conversation_is_over() -> None:
     later = plan(None, origin=Address("voice", "salon"))
     assert (later.spoken, later.written) == (None, TELEGRAM)
     stranger = POLICY.plan(
-        None, channels=CHANNELS, presence=None, origin=Address("web", "x"), now=NOON, unprompted=True
+        None, reach=None, channels=CHANNELS, presence=None, origin=Address("web", "x"), now=NOON, unprompted=True
     )
     assert (stranger.spoken, stranger.written) == (None, Address("web", "x"))
 
@@ -176,7 +191,13 @@ def test_without_presence_it_is_written_once_the_conversation_is_over() -> None:
 def test_without_presence_someone_with_nowhere_to_write_is_told_aloud() -> None:
     grandma = Person(id=PersonId("mamie"), name="Mamie")
     found = POLICY.plan(
-        grandma, channels=CHANNELS, presence=None, origin=Address("voice", "salon"), now=NOON, unprompted=True
+        grandma,
+        reach=None,
+        channels=CHANNELS,
+        presence=None,
+        origin=Address("voice", "salon"),
+        now=NOON,
+        unprompted=True,
     )
     assert (found.spoken, found.written, found.listen) == (Address("voice", "salon"), None, False)
 
@@ -206,7 +227,9 @@ def test_one_voice_channel_may_serve_several_rooms() -> None:
             return frozenset({"cuisine", "bureau"})
 
     presence = at(Granularity.PERSON_ROOM, home=True, room="cuisine")
-    result = POLICY.plan(MATHIS, channels=[Gateway("voice")], presence=presence, origin=None, now=NOON, unprompted=True)
+    result = POLICY.plan(
+        MATHIS, reach=TELEGRAM, channels=[Gateway("voice")], presence=presence, origin=None, now=NOON, unprompted=True
+    )
     assert result.spoken == Address("voice", "cuisine")
 
 
@@ -220,6 +243,7 @@ def test_a_main_satellite_nobody_is_connected_to_means_a_message() -> None:
 
     result = POLICY.plan(
         MATHIS,
+        reach=TELEGRAM,
         channels=[Offline("voice")],
         presence=at(Granularity.HOME, home=True),
         origin=None,

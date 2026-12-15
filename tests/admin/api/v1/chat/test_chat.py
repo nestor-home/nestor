@@ -1,5 +1,6 @@
-"""The admin's chat: a person writes to the assistant from the admin and reads the answer as it is written, in chats of
-their own, with the tools called on the way and the files they sent."""
+"""A person's thread with Nestor on the web: one per person, read backwards by pages, the answer read as it is
+written, with the tools called on the way and the files sent; what Nestor wrote to them elsewhere, marked with where it
+rang; and how far they read it."""
 
 import asyncio
 import base64
@@ -12,9 +13,12 @@ import pytest
 from pydantic import ValidationError
 
 from nestor.admin.api.v1.chat.schemas import FILE_LIMIT, ChatFileIn
+from nestor.core import PersonId
 from nestor.modules.accounts import Role
+from nestor.modules.channels import Address, Exchange
 from nestor.modules.cognition.model import ToolCall, ToolSpec
 from nestor.modules.cognition.tools import Made, Risk, Tool, ToolContext
+from nestor.modules.conversation import About, AssistantTurn, NotificationTurn, Source
 from nestor.testing.channels import DEVIS, SONG
 
 from ....harness import Api, Harness
@@ -30,8 +34,8 @@ def written(stream: list[dict[str, Any]]) -> str:
     return "".join(part.get("text", "") for part in stream if part["type"] == "text")
 
 
-async def say(api: Api, chat: str, text: str = "", **body: Any) -> list[dict[str, Any]]:
-    response = await api.post(f"/api/v1/chats/{chat}/messages", {"text": text, **body})
+async def say(api: Api, text: str = "", **body: Any) -> list[dict[str, Any]]:
+    response = await api.post("/api/v1/chat/messages", {"text": text, **body})
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("application/x-ndjson")
     return lines(response.text)
@@ -41,9 +45,8 @@ async def test_an_answer_streams_then_stays_in_the_chat_with_the_tools_it_called
     replies = (ToolCall("c1", "lights", {"room": "salon"}), "C'est allumé.")
     async with Harness(tmp_path, chat=True, replies=replies) as admin:
         api = await admin.api()
-        stream = await say(api, "c1", "Allume le salon")
-        thread = (await api.get("/api/v1/chats/c1")).json()
-        listed = (await api.get("/api/v1/chats")).json()["chats"]
+        stream = await say(api, "Allume le salon")
+        thread = (await api.get("/api/v1/chat")).json()
 
     assert [p["type"] for p in stream][-1] == "done"
     assert [p for p in stream if p["type"] == "end"] == [{"type": "end", "last": True}]
@@ -62,14 +65,15 @@ async def test_an_answer_streams_then_stays_in_the_chat_with_the_tools_it_called
         "unlocked",
     )
     assert len({m["turn"] for m in thread["messages"]}) == 1, "one turn: the message and all it caused"
-    assert [(c["id"], c["title"], c["answering"]) for c in listed] == [("c1", "Allume le salon", False)]
+    assert (thread["session"], thread["answering"], thread["before"]) == ("web:mathis", False, None)
+    assert all(m["sent_on"] is None for m in thread["messages"])
 
 
 async def test_an_answer_no_model_could_write_fails_on_the_page_and_stays_failed_in_the_chat(tmp_path: Path) -> None:
     async with Harness(tmp_path, chat=True, down=True) as admin:
         api = await admin.api()
-        stream = await say(api, "c1", "Allume le salon")
-        thread = (await api.get("/api/v1/chats/c1")).json()
+        stream = await say(api, "Allume le salon")
+        thread = (await api.get("/api/v1/chat")).json()
 
     assert [p["type"] for p in stream] == ["failed", "done"]
     assert [(m["role"], m["text"]) for m in thread["messages"]] == [
@@ -78,37 +82,41 @@ async def test_an_answer_no_model_could_write_fails_on_the_page_and_stays_failed
     ]
 
 
-async def test_each_chat_is_its_own_conversation_and_the_latest_comes_first(tmp_path: Path) -> None:
-    async with Harness(tmp_path, chat=True, replies=("Un.", "Deux.", "Trois.")) as admin:
+async def test_the_thread_is_read_backwards_by_pages_never_splitting_a_turn(tmp_path: Path) -> None:
+    replies = [x for n in range(4) for x in (ToolCall(f"c{n}", "lights", {"room": "salon"}), f"Fait {n}.")]
+    async with Harness(tmp_path, chat=True, replies=tuple(replies)) as admin:
         api = await admin.api()
-        await say(api, "a", "Premier")
-        await say(api, "b", "Second")
-        await say(api, "a", "Encore")
-        listed = (await api.get("/api/v1/chats")).json()["chats"]
-        a, b = [(await api.get(f"/api/v1/chats/{c}")).json()["messages"] for c in ("a", "b")]
+        for n in range(4):
+            await say(api, f"Demande {n}")
+        pages, before = [], None
+        while True:
+            page = (await api.get("/api/v1/chat", limit=3, **({"before": before} if before else {}))).json()
+            pages.append([m["text"] for m in page["messages"] if m["role"] != "tool"])
+            if (before := page["before"]) is None:
+                break
 
-    assert [(c["id"], c["title"]) for c in listed] == [("a", "Premier"), ("b", "Second")]
-    assert [m["text"] for m in a] == ["Premier", "Un.", "Encore", "Trois."]
-    assert [m["text"] for m in b] == ["Second", "Deux."]
+    assert pages[0][-1] == "Fait 3." and [t for p in reversed(pages) for t in p] == [
+        t for n in range(4) for t in (f"Demande {n}", f"Fait {n}.")
+    ], "every message once, the newest page first"
+    assert all(p[0].startswith("Demande") for p in pages), "each page opens with a turn"
 
 
-async def test_a_person_reads_and_writes_only_their_own_chats(tmp_path: Path) -> None:
+async def test_a_person_reads_and_writes_only_their_own_thread(tmp_path: Path) -> None:
     async with Harness(tmp_path, chat=True, replies=("Pour Mathis.",)) as admin:
         await admin.account("mathilde", Role.MEMBER, "mathilde")
         await admin.account("robot", Role.ADMIN)
-        await say(await admin.api(), "c1", "Secret")
+        await say(await admin.api(), "Secret")
         mathilde = await admin.api("mathilde")
-        hers = (await mathilde.get("/api/v1/chats/c1")).json()
-        listed = (await mathilde.get("/api/v1/chats")).json()
-        nobody = await (await admin.api("robot")).get("/api/v1/chats")
+        hers = (await mathilde.get("/api/v1/chat")).json()
+        nobody = await (await admin.api("robot")).get("/api/v1/chat")
 
-    assert hers["messages"] == [] and listed["chats"] == [], "the same chat id is another chat for her"
+    assert (hers["session"], hers["messages"], hers["unread"]) == ("web:mathilde", [], 0)
     assert (nobody.status_code, nobody.json()["error"]["code"]) == (403, "chat_needs_person")
 
 
 async def test_without_a_web_channel_the_chat_is_off(tmp_path: Path) -> None:
     async with Harness(tmp_path) as admin:
-        response = await (await admin.api()).get("/api/v1/chats")
+        response = await (await admin.api()).get("/api/v1/chat")
     assert (response.status_code, response.json()["error"]["code"]) == (404, "chat_off")
 
 
@@ -116,15 +124,15 @@ async def test_stopping_keeps_what_was_written_and_frees_the_chat(tmp_path: Path
     long = " ".join(f"mot{i}" for i in range(200))
     async with Harness(tmp_path, chat=True, replies=(long, "Libre."), word_delay_s=0.01) as admin:
         api = await admin.api()
-        answering = asyncio.create_task(say(api, "c1", "Raconte"))
-        while not (await api.get("/api/v1/chats")).json()["chats"]:
+        answering = asyncio.create_task(say(api, "Raconte"))
+        while not (await api.get("/api/v1/chat")).json()["answering"]:
             await asyncio.sleep(0.02)
         await asyncio.sleep(0.1)
-        busy = await api.post("/api/v1/chats/c1/messages", {"text": "Et alors ?"})
-        assert (await api.post("/api/v1/chats/c1/stop")).status_code == 204
+        busy = await api.post("/api/v1/chat/messages", {"text": "Et alors ?"})
+        assert (await api.post("/api/v1/chat/stop")).status_code == 204
         stream = await answering
-        stopped = (await api.get("/api/v1/chats/c1")).json()["messages"][-1]
-        again = await say(api, "c1", "Et alors ?")
+        stopped = (await api.get("/api/v1/chat")).json()["messages"][-1]
+        again = await say(api, "Et alors ?")
 
     assert (busy.status_code, busy.json()["error"]["code"]) == (409, "chat_busy")
     assert stream[-1] == {"type": "done"}
@@ -136,12 +144,12 @@ async def test_stopping_keeps_what_was_written_and_frees_the_chat(tmp_path: Path
 async def test_a_page_that_comes_back_follows_the_answer_from_its_start(tmp_path: Path) -> None:
     async with Harness(tmp_path, chat=True, replies=("Un deux trois quatre",), word_delay_s=0.02) as admin:
         api = await admin.api()
-        first = asyncio.create_task(say(api, "c1", "Compte"))
-        while not (await api.get("/api/v1/chats/c1")).json()["answering"]:
+        first = asyncio.create_task(say(api, "Compte"))
+        while not (await api.get("/api/v1/chat")).json()["answering"]:
             await asyncio.sleep(0.01)
-        followed = await api.get("/api/v1/chats/c1/answer")
+        followed = await api.get("/api/v1/chat/answer")
         await first
-        after = await api.get("/api/v1/chats/c1/answer")
+        after = await api.get("/api/v1/chat/answer")
 
     assert written(lines(followed.text)) == "Un deux trois quatre"
     assert after.status_code == 204, "nothing is being written any more"
@@ -151,15 +159,13 @@ async def test_a_photo_is_kept_with_the_message_and_served_from_the_journal(tmp_
     photo = {"kind": "image", "media_type": "image/png", "name": "salon.png", "data": base64.b64encode(PNG).decode()}
     async with Harness(tmp_path, chat=True, replies=("Joli salon.",)) as admin:
         api = await admin.api()
-        await say(api, "c1", files=[photo])
-        (sent, _) = (await api.get("/api/v1/chats/c1")).json()["messages"]
+        await say(api, files=[photo])
+        (sent, _) = (await api.get("/api/v1/chat")).json()["messages"]
         (file,) = sent["files"]
         served = await api.get(f"/api/v1/journal/{file['position']}/attachments/{file['index']}")
-        title = (await api.get("/api/v1/chats")).json()["chats"][0]
 
     assert (sent["text"], file["kind"], file["name"], file["size"]) == ("", "image", "salon.png", len(PNG))
     assert served.content == PNG
-    assert (title["title"], title["files"]) == ("", ["image"]), "a chat opened with a photo is named by it"
 
 
 async def test_a_document_and_an_audio_file_made_for_an_answer_are_served_with_it(tmp_path: Path) -> None:
@@ -172,8 +178,8 @@ async def test_a_document_and_an_audio_file_made_for_an_answer_are_served_with_i
             Tool(spec=ToolSpec("correct_quote", "Corrects the quote."), run=correct, risk=Risk.READ),
         )
         api = await admin.api()
-        await say(api, "c1", "Corrige le devis")
-        answer = (await api.get("/api/v1/chats/c1")).json()["messages"][-1]
+        await say(api, "Corrige le devis")
+        answer = (await api.get("/api/v1/chat")).json()["messages"][-1]
         served = [await api.get(f"/api/v1/journal/{f['position']}/attachments/{f['index']}") for f in answer["files"]]
 
     assert answer["text"] == "Voici le devis corrigé."
@@ -187,22 +193,22 @@ async def test_a_document_and_an_audio_file_made_for_an_answer_are_served_with_i
 async def test_a_message_says_something_in_a_file_the_server_can_read(tmp_path: Path) -> None:
     async with Harness(tmp_path, chat=True) as admin:
         api = await admin.api()
-        empty = await api.post("/api/v1/chats/c1/messages", {"text": "  "})
+        empty = await api.post("/api/v1/chat/messages", {"text": "  "})
         garbled = await api.post(
-            "/api/v1/chats/c1/messages",
+            "/api/v1/chat/messages",
             {"files": [{"kind": "file", "media_type": "text/plain", "data": "not base64!"}]},
         )
-        bad_id = await api.get("/api/v1/chats/a%2Fb")
-    assert empty.status_code == garbled.status_code == 422
-    assert bad_id.status_code in (404, 422)
+        backwards = await api.get("/api/v1/chat", before=0)
+        too_far = await api.post("/api/v1/chat/seen", {"position": -1})
+    assert empty.status_code == garbled.status_code == backwards.status_code == too_far.status_code == 422
 
 
 async def test_a_message_names_people_rooms_executors_and_its_writers_accounts(tmp_path: Path) -> None:
     async with Harness(tmp_path, chat=True, replies=("C'est parti.",)) as admin:
         api = await admin.api()
-        offered = {(m["kind"], m["handle"]) for m in (await api.get("/api/v1/chats/mentions")).json()}
-        await say(api, "c1", f"Avec @{next(iter(admin.nestor.tasks.executors))}, éteins le @Salon")
-        (sent, _) = (await api.get("/api/v1/chats/c1")).json()["messages"]
+        offered = {(m["kind"], m["handle"]) for m in (await api.get("/api/v1/chat/mentions")).json()}
+        await say(api, f"Avec @{next(iter(admin.nestor.tasks.executors))}, éteins le @Salon")
+        (sent, _) = (await api.get("/api/v1/chat")).json()["messages"]
 
     assert {("person", "mathis"), ("person", "mathilde"), ("room", "salon"), ("room", "cuisine")} <= offered
     assert ("executor", next(iter(admin.nestor.tasks.executors))) in offered
@@ -214,29 +220,74 @@ async def test_nobody_else_reads_a_chat_through_the_journal_or_its_files(tmp_pat
     async with Harness(tmp_path, chat=True, replies=("Vu.",)) as admin:
         await admin.account("mathilde", Role.MEMBER, "mathilde")
         mathis = await admin.api()
-        await say(mathis, "c1", "Mon secret", files=[photo])
-        (sent, _) = (await mathis.get("/api/v1/chats/c1")).json()["messages"]
-        session = (await mathis.get("/api/v1/chats/c1")).json()["session"]
+        await say(mathis, "Mon secret", files=[photo])
+        thread = (await mathis.get("/api/v1/chat")).json()
+        (sent, _), session = thread["messages"], thread["session"]
         mathilde = await admin.api("mathilde")
         journal = (await mathilde.get("/api/v1/journal", session=session)).json()["items"]
         file = await mathilde.get(f"/api/v1/journal/{sent['position']}/attachments/0")
-        stop = await mathilde.post("/api/v1/chats/c1/stop")
-        anonymous = await (await admin.api(None)).get("/api/v1/chats")
+        stop = await mathilde.post("/api/v1/chat/stop")
+        anonymous = await (await admin.api(None)).get("/api/v1/chat")
     assert journal == [] and file.status_code == 404
-    assert stop.status_code == 204, "her own chat c1, which answers nothing"
+    assert stop.status_code == 204, "her own thread, which answers nothing"
     assert anonymous.status_code == 401
 
 
-async def test_a_chat_is_listed_by_the_title_of_its_first_conversation(tmp_path: Path) -> None:
-    async with Harness(tmp_path, chat=True, replies=("C'est fait.",), titles=("Lumière du salon",)) as admin:
+async def test_what_nestor_brought_them_on_another_channel_shows_where_it_rang_and_is_not_unread(
+    tmp_path: Path,
+) -> None:
+    """A task's result went to Mathis on another channel he reads: his thread shows it, marked with that channel,
+    without asking him to read it twice. What Nestor brought to someone else there stays out."""
+    elsewhere = Address("memory", "user")  # one of his accounts, on a channel the configuration no longer has
+    async with Harness(tmp_path, chat=True, replies=("Bonjour.",)) as admin:
         api = await admin.api()
-        await say(api, "c1", "Peux-tu allumer la lumière du salon, s'il te plaît ?")
-        for _ in range(100):
-            (listed,) = (await api.get("/api/v1/chats")).json()["chats"]
-            if listed["title"] != "Peux-tu allumer la lumière du salon, s'il te plaît ?":
-                break
-            await asyncio.sleep(0.01)
-    assert listed["title"] == "Lumière du salon"
+        await say(api, "Bonjour")
+        for person, turn, text in ((PersonId("mathis"), "n1", "Ton analyse est finie."), (None, "n2", "Pour tous.")):
+            for event in (
+                NotificationTurn(
+                    source="courier",
+                    session=elsewhere.session,
+                    address=elsewhere,
+                    text="Report: tout est vert",
+                    about=About(Source.TASK, "t1", "completed"),
+                    exchange=Exchange(conversation_id="c9", turn_id=turn),
+                    person=person,
+                ),
+                AssistantTurn(
+                    source="courier",
+                    session=elsewhere.session,
+                    address=elsewhere,
+                    text=text,
+                    exchange=Exchange(conversation_id="c9", turn_id=turn),
+                ),
+            ):
+                await admin.nestor.journal.publish(event)
+        thread = (await api.get("/api/v1/chat")).json()
+
+    telegram = {"name": "memory", "kind": None}
+    shown = [(m["role"], m["text"], m["sent_on"]) for m in thread["messages"]][2:]
+    assert [(role, on) for role, _, on in shown] == [("note", telegram), ("assistant", telegram)]
+    assert shown[1][1] == "Ton analyse est finie."
+    assert "memory:user" in thread["sessions"] and thread["unread"] == 1, "only the web's answer is unread"
+
+
+async def test_how_far_a_thread_was_read_never_moves_back_and_unread_counts_what_came_after(tmp_path: Path) -> None:
+    async with Harness(tmp_path, chat=True, replies=("Un.", "Deux.")) as admin:
+        api = await admin.api()
+        await say(api, "Premier")
+        first = (await api.get("/api/v1/chat")).json()
+        await say(api, "Second")
+        before = (await api.get("/api/v1/chat/unread")).json()
+        last = (await api.get("/api/v1/chat")).json()["messages"][-1]["position"]
+        read = (await api.post("/api/v1/chat/seen", {"position": last})).json()
+        back = (await api.post("/api/v1/chat/seen", {"position": 1})).json()
+        await admin.account("mathilde", Role.MEMBER, "mathilde")
+        hers = (await (await admin.api("mathilde")).get("/api/v1/chat/unread")).json()
+
+    assert (first["seen"], first["unread"]) == (0, 1)
+    assert before == {"seen": 0, "unread": 2}
+    assert read == back == {"seen": last, "unread": 0}, "an older position never moves it back"
+    assert hers == {"seen": 0, "unread": 0}, "each reads their own"
 
 
 def test_a_file_is_measured_as_sent_not_as_its_base64() -> None:

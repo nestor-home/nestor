@@ -1,7 +1,7 @@
 """`nestor init`: a first configuration, its secrets and its owner account, never overwriting what exists.
 
-The admin's chat and satellites are always there, in writing; the satellites' voice needs the `voice` extra. A
-messaging channel (Telegram) is written only when the person asks for it.
+Each person's thread on the web and the satellites are always there, in writing; the satellites' voice needs the
+`voice` extra. A messaging channel (Telegram) is written only when the person asks for it.
 """
 
 import asyncio
@@ -78,7 +78,7 @@ TEXT_ONLY = """  - kind: satellites               # devices people type on: `nes
     # voice: {{transcription: ears, speech: voice}}
 """
 
-WEB = """  - kind: web                      # the admin's chat: write to the assistant from the admin
+WEB = """  - kind: web                      # your thread with the assistant in the admin; it writes there without reach
 """
 
 TELEGRAM = """  - kind: telegram

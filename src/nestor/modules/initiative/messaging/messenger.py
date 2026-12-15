@@ -51,7 +51,7 @@ class Messenger(Component):
             # the conversation it was asked in is a way back only to whoever asked: never someone else's
             origin=message.origin if sender is not None and sender.id == person.id else None,
             written=message.in_writing,
-            to=person.address_on(message.channel) if message.channel else None,
+            to=self.courier.reach.on(person, message.channel) if message.channel else None,
         )
         if sent is not None:
             await self.book.delivered(message.message_id, sent.address)

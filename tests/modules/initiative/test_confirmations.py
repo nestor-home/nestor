@@ -12,11 +12,11 @@ from typing import Any
 import pytest
 
 from nestor.core import PersonId
-from nestor.modules.channels import Address, Exchange, InboundMessage, Medium, Sender
+from nestor.modules.channels import Address, ChatChannel, Exchange, InboundMessage, Medium, Sender
 from nestor.modules.cognition.model import ModelRequest, ToolCall, ToolSpec
 from nestor.modules.cognition.tools import Risk, SensitiveWhen, Tool, Toolbox, ToolContext
 from nestor.modules.conversation import SILENT, Agent, Attachments, ModelChoice, Persona, Source
-from nestor.modules.household import Account, Household, Person
+from nestor.modules.household import Account, Household, Person, Reach
 from nestor.modules.identity import Identified, Speaker
 from nestor.modules.initiative import (
     Courier,
@@ -36,7 +36,7 @@ CHAT = Address("telegram", "42")
 WEB = Address("web", "mathis")  # another written conversation of his
 SALON = Address("voice", "salon")  # the satellite's: shared
 MATHIS = Person(id=PersonId("mathis"), name="Mathis", accounts=(Account.parse("telegram:42"),), reach=CHAT)
-MAMIE = Person(id=PersonId("mamie"), name="Mamie")  # no written channel
+MAMIE = Person(id=PersonId("mamie"), name="Mamie")  # no written channel, unless she signs up to the admin
 
 
 class Satellite(InMemoryChannel):
@@ -59,6 +59,7 @@ class Home:
         self.household = Household([MATHIS, MAMIE])
         self.opened: list[Mapping[str, object]] = []
         self.clock = Clock()
+        self.signed_up: set[PersonId] = set()  # who has an account to read the web
 
         async def garage(arguments: Mapping[str, object], context: ToolContext) -> str:
             self.opened.append({**arguments, "by": context.person, "at": str(context.address)})
@@ -109,7 +110,8 @@ class Home:
             context=[self.confirmations],
         )
         self.voice, self.telegram, self.web = Satellite("voice"), InMemoryChannel("telegram"), InMemoryChannel("web")
-        self.courier = Courier(self.journal, self.agent, [self.voice, self.telegram, self.web])
+        reach = Reach(web=ChatChannel("web"), signed_up=self.signed_up.__contains__)
+        self.courier = Courier(self.journal, self.agent, [self.voice, self.telegram, self.web], reach=reach)
 
         async def confirmed(call: ToolCall, context: ToolContext) -> str:
             return (await self.toolbox.call(call, context, confirmed=True)).output
@@ -313,11 +315,17 @@ async def test_what_a_satellite_only_overheard_is_never_done_at_once() -> None:
 
 
 async def test_an_alert_for_nobody_known_or_without_a_written_channel_cannot_open_the_garage() -> None:
-    home = Home()
+    """Once Mamie has an account, her thread on the web is where she is asked."""
+    home = Home("Mamie, tu confirmes l'ouverture du garage ?")
     async with home:
         nobody = await home.call("turn_on", GARAGE, Speaker.unknown(), at=WEB, live=False)
         mamie = await home.call("turn_on", GARAGE, Speaker(MAMIE.id, Identified.SAID), at=WEB, live=False)
+        home.signed_up.add(MAMIE.id)
+        signed_up = await home.call("turn_on", GARAGE, Speaker(MAMIE.id, Identified.SAID), at=WEB, live=False)
+        [asked] = await home.journal.history(ConfirmationRequested)
     assert "nobody known has no written channel" in nobody["error"] and "Mamie has no written channel" in mamie["error"]
+    assert signed_up["status"] == "waiting for a confirmation in writing"
+    assert asked.session == Address("web", MAMIE.id).session
     assert home.opened == []
 
 

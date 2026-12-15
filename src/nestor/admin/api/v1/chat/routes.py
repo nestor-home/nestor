@@ -1,35 +1,33 @@
-"""The admin's chat (`agent.chat`): a person writes to the assistant from the admin, in as many chats as they like,
-and reads each answer as it is written. Needs a `web` channel in the configuration and an account linked to a person
-of the household. Each chat is read from the journal; its files at `/journal/{position}/attachments/{index}`."""
+"""The thread a person has with Nestor on the web (`agent.chat`): one for good, as on a messaging app. They write in it
+from the admin and read each answer as it is written; what Nestor brings them by itself arrives there too, or shows
+there from the other channel it went to. Needs a `web` channel in the configuration and an account linked to a person
+of the household. The thread is read from the journal; its files at `/journal/{position}/attachments/{index}`."""
 
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Path, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
 from nestor.admin.api.v1.chat.schemas import (
-    LISTED,
-    THREAD,
     ChatMessageIn,
-    ChatsOut,
+    ChatSeenIn,
     ChatStreamOut,
     ChatThreadOut,
+    ChatUnreadOut,
     MentionOut,
-    chats,
-    thread,
 )
+from nestor.admin.api.v1.chat.thread import Thread
 from nestor.admin.api.v1.errors import ApiError
 from nestor.admin.api.v1.security import Caller, allowed
 from nestor.admin.state import state
-from nestor.core import PersonId
 from nestor.modules.accounts import Scope
-from nestor.modules.channels import CHAT_ID, Attachment, ChatBusy, ChatChannel, InboundMessage, LiveAnswer, Sender
-from nestor.modules.journal import LogQuery
+from nestor.modules.channels import Attachment, ChatBusy, ChatChannel, InboundMessage, LiveAnswer, Sender
+from nestor.modules.household import Person
 
 router = APIRouter(tags=["chat"])
 Chatter = Annotated[Caller, Depends(allowed(Scope.AGENT_CHAT))]
-ChatId = Annotated[str, Path(pattern=CHAT_ID.pattern)]
 STREAM = "application/x-ndjson"
 STREAMED: dict[int | str, dict[str, Any]] = {
     200: {
@@ -40,74 +38,108 @@ STREAMED: dict[int | str, dict[str, Any]] = {
 }
 
 
-@router.get("/chats")
-async def list_chats(request: Request, caller: Chatter) -> ChatsOut:
-    """The caller's chats, the latest first."""
-    web, person = _web(request), _person(caller)
-    under = web.chats_of(person)
-    entries = await state(request).nestor.journal.log.read(LogQuery(types=LISTED, sessions_under=under))
-    answering = frozenset(str(a.session).removeprefix(under) for a in web.answering())
-    return ChatsOut(chats=chats(entries, under, answering), sessions=under)
+@dataclass(frozen=True, slots=True)
+class Chatting:
+    """Who writes, and where: the web, their thread on it, their person and their account."""
+
+    caller: Caller
+    web: ChatChannel
+    thread: Thread
+    person: Person
+    account: str
 
 
-@router.get("/chats/mentions")
-async def list_chat_mentions(request: Request, caller: Chatter) -> list[MentionOut]:
-    """What the caller's messages can name with `@handle`: the household's people, the home's rooms, the executors,
-    the connected accounts they may use. Any channel reads the same handles in a message's text."""
-    _web(request)
+def chatting(request: Request, caller: Chatter) -> Chatting:
+    """404 without a web channel, 403 for a caller who is no one of the household."""
     nestor = state(request).nestor
-    person = nestor.household.person(_person(caller))
-    return [MentionOut.of(m) for m in nestor.agent.mentions.available(person)]
+    web = nestor.chat
+    if web is None:
+        raise ApiError(404, "chat_off")
+    if caller.person is None or caller.account_id is None:
+        raise ApiError(403, "chat_needs_person")
+    person = nestor.household.person(caller.person)
+    return Chatting(caller, web, Thread.of(web.thread(person.id), person, nestor.reach), person, caller.account_id)
 
 
-@router.get("/chats/{chat}")
-async def get_chat(request: Request, caller: Chatter, chat: ChatId) -> ChatThreadOut:
-    """A chat's messages, oldest first, with the tools called on the way; empty for a chat not started yet."""
-    web = _web(request)
-    address = web.chat(_person(caller), chat)
-    nestor = state(request).nestor
-    entries = await nestor.journal.log.read(LogQuery(types=THREAD, session=address.session))
+Chat = Annotated[Chatting, Depends(chatting)]
+
+
+@router.get("/chat")
+async def get_chat(
+    request: Request,
+    chat: Chat,
+    before: Annotated[int | None, Query(ge=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> ChatThreadOut:
+    """The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first,
+    with the tools called on the way; how far it was read and what Nestor wrote since."""
+    nestor, thread = state(request).nestor, chat.thread
+    entries, earlier = await thread.page(nestor.journal.log, before=before, limit=limit)
+    seen = await nestor.read_marks.seen(chat.account)
     return ChatThreadOut(
-        chat=chat,
-        session=address.session,
-        messages=thread(entries, caller.phrasebook, nestor.config.persona.name),
-        answering=web.following(address) is not None,
+        session=thread.address.session,
+        sessions=thread.sessions,
+        messages=thread.messages(entries, chat.caller.phrasebook, nestor.config.persona.name, nestor.channel_kinds),
+        before=earlier,
+        answering=chat.web.following(thread.address) is not None,
+        seen=seen,
+        unread=await thread.unread(nestor.journal.log, seen),
     )
 
 
-@router.post("/chats/{chat}/messages", response_class=StreamingResponse, responses=STREAMED)
-async def post_chat_message(request: Request, caller: Chatter, chat: ChatId, body: ChatMessageIn) -> Response:
-    """Write in a chat (it starts with its first message) and stream the answer. The answer goes on if the page is
-    left: `GET /chats/{chat}/answer` follows it again. 409 while the previous answer is still being written."""
-    web, person = _web(request), _person(caller)
+@router.get("/chat/unread")
+async def get_chat_unread(request: Request, chat: Chat) -> ChatUnreadOut:
+    """How far the caller read their thread and what Nestor wrote there since: what the sidebar counts."""
+    nestor = state(request).nestor
+    seen = await nestor.read_marks.seen(chat.account)
+    return ChatUnreadOut(seen=seen, unread=await chat.thread.unread(nestor.journal.log, seen))
+
+
+@router.post("/chat/seen")
+async def mark_chat_seen(request: Request, chat: Chat, body: ChatSeenIn) -> ChatUnreadOut:
+    """The page showed the thread up to `position`; never moves back."""
+    nestor = state(request).nestor
+    seen = await nestor.read_marks.mark(chat.account, body.position)
+    return ChatUnreadOut(seen=seen, unread=await chat.thread.unread(nestor.journal.log, seen))
+
+
+@router.get("/chat/mentions")
+async def list_chat_mentions(request: Request, chat: Chat) -> list[MentionOut]:
+    """What the caller's messages can name with `@handle`: the household's people, the home's rooms, the executors,
+    the connected accounts they may use. Any channel reads the same handles in a message's text."""
+    return [MentionOut.of(m) for m in state(request).nestor.agent.mentions.available(chat.person)]
+
+
+@router.post("/chat/messages", response_class=StreamingResponse, responses=STREAMED)
+async def post_chat_message(chat: Chat, body: ChatMessageIn) -> Response:
+    """Write in the thread and stream the answer. The answer goes on if the page is left: `GET /chat/answer` follows
+    it again. 409 while the previous answer is still being written."""
     message = InboundMessage(
-        address=web.chat(person, chat),
-        sender=Sender(caller.account_id or str(person), state(request).nestor.household.name_of(person, ""), person),
+        address=chat.thread.address,
+        sender=Sender(chat.account, chat.person.name, chat.person.id),
         text=body.text.strip(),
         attachments=tuple(
             Attachment(kind=f.kind, data=f.data, media_type=f.media_type, name=f.name) for f in body.files
         ),
     )
     try:
-        live = web.say(message)
+        live = chat.web.say(message)
     except ChatBusy:
         raise ApiError(409, "chat_busy") from None
     return _stream(live)
 
 
-@router.get("/chats/{chat}/answer", response_class=StreamingResponse, responses=STREAMED)
-async def follow_chat_answer(request: Request, caller: Chatter, chat: ChatId) -> Response:
-    """The answer being written in a chat, from its start; 204 when none is."""
-    web = _web(request)
-    live = web.following(web.chat(_person(caller), chat))
+@router.get("/chat/answer", response_class=StreamingResponse, responses=STREAMED)
+async def follow_chat_answer(chat: Chat) -> Response:
+    """The answer being written in the thread, from its start; 204 when none is."""
+    live = chat.web.following(chat.thread.address)
     return _stream(live) if live is not None else Response(status_code=204)
 
 
-@router.post("/chats/{chat}/stop", status_code=204)
-async def stop_chat_answer(request: Request, caller: Chatter, chat: ChatId) -> None:
+@router.post("/chat/stop", status_code=204)
+async def stop_chat_answer(chat: Chat) -> None:
     """Stop the answer being written: what was written so far stays, marked as stopped."""
-    web = _web(request)
-    live = web.following(web.chat(_person(caller), chat))
+    live = chat.web.following(chat.thread.address)
     if live is not None:
         await live.stop()
 
@@ -119,16 +151,3 @@ def _stream(live: LiveAnswer) -> StreamingResponse:
         yield ChatStreamOut(type="done").model_dump_json(exclude_none=True) + "\n"
 
     return StreamingResponse(lines(), media_type=STREAM, headers={"X-Accel-Buffering": "no"})
-
-
-def _web(request: Request) -> ChatChannel:
-    channel = state(request).nestor.chat
-    if channel is None:
-        raise ApiError(404, "chat_off")
-    return channel
-
-
-def _person(caller: Caller) -> PersonId:
-    if caller.person is None:
-        raise ApiError(403, "chat_needs_person")
-    return caller.person

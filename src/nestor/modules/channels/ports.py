@@ -281,6 +281,19 @@ class Channel(Component, ABC):
             raise ContractError(f"{to} is not on channel {self.channel_id!r} {medium}")
 
 
+class ReadMarks(Component, ABC):
+    """How far each account has read its thread on the web, as a position of the journal; kept outside it, as seeing a
+    message is not an effect of Nestor's. Contract (checked by `nestor.testing.channels.ReadMarksContract`): `mark`
+    keeps the furthest position per account, an earlier one never moves it back, and returns the position kept; `seen`
+    is 0 for an account never marked."""
+
+    @abstractmethod
+    async def mark(self, account_id: str, position: int) -> int: ...
+
+    @abstractmethod
+    async def seen(self, account_id: str) -> int: ...
+
+
 class Surfaces(Protocol):
     """Where the assistant speaks at an address, through a medium, on a device of it (`Channel.surface`)."""
 

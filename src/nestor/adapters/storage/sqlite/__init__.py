@@ -5,6 +5,7 @@ WAL keeps reads concurrent with writes and is what Litestream replicates continu
 """
 
 from nestor.adapters.storage.sqlite.accounts import SQLiteActivityStore, SQLiteVerifierStore
+from nestor.adapters.storage.sqlite.channels import SQLiteReadMarks
 from nestor.adapters.storage.sqlite.cognition import SQLiteVectorIndex
 from nestor.adapters.storage.sqlite.connectors import GENERATE, SealedReader, SQLiteVault
 from nestor.adapters.storage.sqlite.database import SQLiteDatabase
@@ -19,6 +20,7 @@ __all__ = [
     "SQLiteEpisodeStore",
     "SQLiteEventLog",
     "SQLiteMemoryStore",
+    "SQLiteReadMarks",
     "SQLiteUsageStore",
     "SQLiteVault",
     "SQLiteVectorIndex",

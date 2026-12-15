@@ -110,6 +110,13 @@ CREATE TABLE account_activity (
 ) STRICT;
 """
 
+READ_MARKS = """
+CREATE TABLE read_marks (
+    account_id TEXT PRIMARY KEY,
+    position INTEGER NOT NULL  -- the journal position the account's thread on the web was read up to
+) STRICT;
+"""
+
 VOICES = """
 CREATE TABLE voices (
     person TEXT PRIMARY KEY,
@@ -176,4 +183,6 @@ CREATE TABLE usage_zone (
 ) STRICT;
 """
 
-MIGRATIONS: tuple[str, ...] = (EVENTS + MEMORIES + EPISODES + SECRETS + VERIFIERS + ACTIVITY + VOICES + USAGE,)
+MIGRATIONS: tuple[str, ...] = (
+    EVENTS + MEMORIES + EPISODES + SECRETS + VERIFIERS + ACTIVITY + READ_MARKS + VOICES + USAGE,
+)

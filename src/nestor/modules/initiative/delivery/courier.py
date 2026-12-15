@@ -14,7 +14,7 @@ from nestor.core.i18n import Message
 from nestor.modules.channels import Address, AttachmentKind, Channel, Medium
 from nestor.modules.conversation import About, Agent, Notification, Silence, UserTurn
 from nestor.modules.home import PresenceSource
-from nestor.modules.household import Person
+from nestor.modules.household import Person, Reach
 from nestor.modules.initiative.delivery.events import Delivered, DeliveryConsidered, DeliveryFailed, DeliveryWithheld
 from nestor.modules.initiative.delivery.policy import DeliveryPolicy, Plan
 from nestor.modules.journal import FileRef, Journal
@@ -62,6 +62,7 @@ class Courier(Component):
         channels: Iterable[Channel],
         *,
         policy: DeliveryPolicy | None = None,
+        reach: Reach | None = None,
         presence: PresenceSource | None = None,
         silenced: Callable[[str], bool] = lambda _room: False,
         follow_up_after_s: float = 180.0,
@@ -70,6 +71,7 @@ class Courier(Component):
         self.silenced = silenced  # whether a room is under do not disturb
         self.channels: Mapping[str, Channel] = {c.channel_id: c for c in channels}
         self.policy = policy or DeliveryPolicy()
+        self.reach = reach or Reach()  # where each person is written to
         self.presence = presence
         self.follow_up_after_s = follow_up_after_s
         self._follow_ups: dict[asyncio.Task[None], FollowUp] = {}
@@ -112,6 +114,7 @@ class Courier(Component):
             if to
             else self.policy.plan(
                 person,
+                reach=self.reach.written(person) if person else None,
                 channels=self.channels.values(),
                 presence=self.presence.presence() if self.presence else None,
                 origin=origin,

@@ -88,7 +88,7 @@ class Exchange:
 @dataclass(frozen=True, slots=True)
 class Sender:
     """The author as the channel knows them; the runtime maps `id` to a person of the household through their accounts,
-    unless the channel signed the person in itself and names them (`person`: the admin's chat)."""
+    unless the channel signed the person in itself and names them (`person`: the web)."""
 
     id: str
     name: str | None = None

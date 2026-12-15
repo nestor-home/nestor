@@ -1,5 +1,5 @@
-"""Doubles for the channels module (an in-memory channel, a scripted assistant, transcription and speech models),
-and the contracts of the transcription and speech models."""
+"""Doubles for the channels module (an in-memory channel, a scripted assistant, transcription and speech models, read
+marks), and the contracts of the transcription and speech models and of the read marks."""
 
 import asyncio
 import contextlib
@@ -16,6 +16,7 @@ from nestor.modules.channels import (
     InboundMessage,
     Medium,
     MessageEnd,
+    ReadMarks,
     Reply,
     Sender,
     Signal,
@@ -187,6 +188,35 @@ class InMemoryChannel(Channel):
 
     async def close(self) -> None:
         self._inbox.put_nowait(None)
+
+
+class InMemoryReadMarks(ReadMarks):
+    name = "read-marks"
+
+    def __init__(self) -> None:
+        self.positions: dict[str, int] = {}
+
+    async def mark(self, account_id: str, position: int) -> int:
+        self.positions[account_id] = max(position, self.positions.get(account_id, 0))
+        return self.positions[account_id]
+
+    async def seen(self, account_id: str) -> int:
+        return self.positions.get(account_id, 0)
+
+
+class ReadMarksContract:
+    """Behaviour every `ReadMarks` must show. Implement `marks()`; it is used as a context manager."""
+
+    def marks(self) -> ReadMarks:
+        raise NotImplementedError
+
+    async def test_each_account_keeps_the_furthest_position_it_read(self) -> None:
+        async with self.marks() as marks:
+            assert await marks.seen("a") == 0, "never marked: nothing read"
+            assert await marks.mark("a", 12) == 12
+            assert await marks.mark("a", 5) == 12, "a page showing older messages never moves it back"
+            await marks.mark("b", 3)
+            assert (await marks.seen("a"), await marks.seen("b")) == (12, 3)
 
 
 class ScriptedTranscription(TranscriptionModel):

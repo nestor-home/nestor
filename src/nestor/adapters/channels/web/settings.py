@@ -1,4 +1,4 @@
-"""Configuration of the admin's chat channel, and how it is built."""
+"""Configuration of the web channel, and how it is built."""
 
 from nestor.core import Component
 from nestor.modules.channels import ChatChannel

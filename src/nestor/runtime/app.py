@@ -26,6 +26,7 @@ from nestor.adapters.storage.sqlite import (
     SQLiteEpisodeStore,
     SQLiteEventLog,
     SQLiteMemoryStore,
+    SQLiteReadMarks,
     SQLiteUsageStore,
     SQLiteVault,
     SQLiteVectorIndex,
@@ -55,7 +56,7 @@ from nestor.modules.conversation import (
     Speakers,
 )
 from nestor.modules.home import Home, HomeContext, HomeMentions, PresenceSource
-from nestor.modules.household import Account, Household, Person, SharedAccount
+from nestor.modules.household import Account, Household, Person, Reach, SharedAccount
 from nestor.modules.identity import Departures, SpeakerModel, Voices
 from nestor.modules.initiative import (
     AlertBook,
@@ -207,6 +208,11 @@ class Nestor:
         )
         if len({c.channel_id for c in self.channels}) != len(self.channels):
             raise ContractError("two channels have the same name: give each a distinct `name`")
+        # the kind of each channel by its name: `Bot Mathis` is a `telegram`
+        self.channel_kinds = {p.name: p.id for p in self.plugged if p.family is Family.CHANNEL}
+        # where each person is written to: their `reach`, else their thread on the web once they have an account
+        self.reach = Reach(web=self.chat, signed_up=lambda person: self.accounts.of_person(person) is not None)
+        self.read_marks = SQLiteReadMarks(self.database)  # how far each account read its thread
         # tool providers and search engines, in the configuration's order
         self.tools = build_each(config.tools, "tools", Family.TOOLS, Component, registry, services, self.plugged)
         offered = offered_tools(self.tools)
@@ -340,8 +346,7 @@ class Nestor:
             timezone=config.persona.timezone,
         )
         self.message_book = MessageBook(self.journal)
-        kinds = {p.name: p.id for p in self.plugged if p.family is Family.CHANNEL}  # `Bot Mathis` is a `telegram`
-        message_tools = MessageTools(self.message_book, self.household, channels=kinds)
+        message_tools = MessageTools(self.message_book, self.household, channels=self.channel_kinds, reach=self.reach)
         self.connector_tools = connector_tools = [ConnectorTools(self.connections)] if self.connections else []
         self.confirmations = Confirmations(self.journal, self.household, self.message_book)
         # what it is made of, read online where its documentation is
@@ -426,6 +431,7 @@ class Nestor:
                 main_room=initiative.main_room,
                 timezone=config.persona.timezone,
             ),
+            reach=self.reach,
             presence=self.presence,
             silenced=self.do_not_disturb.silenced,
             follow_up_after_s=initiative.follow_up_after_s,
@@ -482,7 +488,7 @@ class Nestor:
 
     @property
     def chat(self) -> ChatChannel | None:
-        """The chat a page serves (the admin's), when one is configured."""
+        """The web, Nestor's own written channel a page serves (the admin's), when one is configured."""
         return next((c for c in self.channels if isinstance(c, ChatChannel)), None)
 
     def spoken_channels(self) -> frozenset[str]:
@@ -521,6 +527,7 @@ class Nestor:
             self.accounts.verifiers,
             self.accounts.activity,
             self.accounts,
+            self.read_marks,
             self.pairing,
             self.wake_words,
             *([self.media] if self.media else []),  # after the pairing: it reads who may watch

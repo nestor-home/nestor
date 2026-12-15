@@ -3,7 +3,8 @@ that ended (its report, its question, its failure), a tool call that went on in 
 to whoever asked, even across restarts; a question a task waits on is recalled a few times, then waits in the admin.
 
 What a person asked for is always told, whatever it found: they wait for it. What Nestor started by itself (an alert
-that delegates) may end in silence when there is nothing new; a failure and a question are always told."""
+that delegates) may end in silence when there is nothing new; a failure and a question are always told. One that found
+nowhere at all to go is never brought back: nothing piles up for later."""
 
 import asyncio
 import contextlib
@@ -24,7 +25,7 @@ from nestor.modules.cognition.tools import ToolDeferred, ToolReturned
 from nestor.modules.conversation import About, Notification, Source
 from nestor.modules.household import Household, Person
 from nestor.modules.initiative.delivery.courier import Courier
-from nestor.modules.initiative.delivery.events import DeliveryWithheld
+from nestor.modules.initiative.delivery.events import DeliveryFailed, DeliveryWithheld
 from nestor.modules.journal import Journal, Subscription
 
 INTERRUPTED = json.dumps({"error": "the assistant restarted before it answered: it did not finish"})
@@ -67,9 +68,9 @@ class Returns(Component):
     async def start(self) -> None:
         self._subscription = self.journal.subscribe(TurnEnded, ToolReturned)
         past = await self.journal.history(
-            DeliveryWithheld, TaskReminded, TurnEnded, ToolDeferred, ToolReturned, ToolResultDelivered
+            DeliveryWithheld, DeliveryFailed, TaskReminded, TurnEnded, ToolDeferred, ToolReturned, ToolResultDelivered
         )
-        withheld = [e for e in past if isinstance(e, DeliveryWithheld)]  # nothing to tell: done too
+        settled = [e for e in past if isinstance(e, DeliveryWithheld | DeliveryFailed)]
         for event in past:
             if isinstance(event, TaskReminded):
                 self._reminded[event.turn_id] = max(self._reminded.get(event.turn_id, 0), event.count)
@@ -78,7 +79,7 @@ class Returns(Component):
         returned = {e.call_id: e for e in past if isinstance(e, ToolReturned)}
         told = {e.call_id for e in past if isinstance(e, ToolResultDelivered)}
         for deferred in (e for e in past if isinstance(e, ToolDeferred)):
-            if deferred.call_id in told or _withheld(withheld, About(Source.TOOL, deferred.call_id)):
+            if deferred.call_id in told or _settled(settled, About(Source.TOOL, deferred.call_id)):
                 continue
             if (result := returned.get(deferred.call_id)) is not None:
                 await self.tool_returned(result)
@@ -122,7 +123,7 @@ class Returns(Component):
         if ended.status is TurnStatus.STOPPED or task is None or turn is None or turn.delivered is not None:
             return
         about = _about(ended)
-        if _withheld(await self.journal.history(DeliveryWithheld), about):
+        if _settled(await self.journal.history(DeliveryWithheld, DeliveryFailed), about):
             return
         sent = await self.courier.deliver(
             self._person(turn.by or task.owner),
@@ -221,9 +222,14 @@ def _about(ended: TurnEnded) -> About:
     return About(Source.TASK, ended.task_id, ended.status.value, ended.turn_id)
 
 
-def _withheld(withheld: Iterable[DeliveryWithheld], about: About) -> bool:
-    """Whether the agent already had nothing to tell about it."""
-    return any(e.about.same(about) for e in withheld)
+def _settled(ends: Iterable[Event], about: About) -> bool:
+    """Whether it is done without being told: the agent had nothing to tell about it, or it found nowhere at all to go
+    (no written address, nothing to say it aloud): either way it is never brought back."""
+    return any(
+        e.about.same(about) and (isinstance(e, DeliveryWithheld) or not e.tried)
+        for e in ends
+        if isinstance(e, DeliveryWithheld | DeliveryFailed)
+    )
 
 
 def _must_tell(*, ok: bool, asked: bool) -> bool:

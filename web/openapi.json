@@ -2603,21 +2603,52 @@
         }
       }
     },
-    "/api/v1/chats": {
+    "/api/v1/chat": {
       "get": {
         "tags": [
           "chat"
         ],
-        "summary": "List Chats",
-        "description": "The caller's chats, the latest first.",
-        "operationId": "listChats",
+        "summary": "Get Chat",
+        "description": "The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first,\nwith the tools called on the way; how far it was read and what Nestor wrote since.",
+        "operationId": "getChat",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChatsOut"
+                  "$ref": "#/components/schemas/ChatThreadOut"
                 }
               }
             }
@@ -2705,7 +2736,221 @@
         }
       }
     },
-    "/api/v1/chats/mentions": {
+    "/api/v1/chat/unread": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Get Chat Unread",
+        "description": "How far the caller read their thread and what Nestor wrote there since: what the sidebar counts.",
+        "operationId": "getChatUnread",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatUnreadOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/seen": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Mark Chat Seen",
+        "description": "The page showed the thread up to `position`; never moves back.",
+        "operationId": "markChatSeen",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatSeenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatUnreadOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/mentions": {
       "get": {
         "tags": [
           "chat"
@@ -2811,149 +3056,23 @@
         }
       }
     },
-    "/api/v1/chats/{chat}": {
-      "get": {
-        "tags": [
-          "chat"
-        ],
-        "summary": "Get Chat",
-        "description": "A chat's messages, oldest first, with the tools called on the way; empty for a chat not started yet.",
-        "operationId": "getChat",
-        "parameters": [
-          {
-            "name": "chat",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "[A-Za-z0-9_-]{1,64}",
-              "title": "Chat"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatThreadOut"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Content",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Bad Gateway",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/chats/{chat}/messages": {
+    "/api/v1/chat/messages": {
       "post": {
         "tags": [
           "chat"
         ],
         "summary": "Post Chat Message",
-        "description": "Write in a chat (it starts with its first message) and stream the answer. The answer goes on if the page is\nleft: `GET /chats/{chat}/answer` follows it again. 409 while the previous answer is still being written.",
+        "description": "Write in the thread and stream the answer. The answer goes on if the page is left: `GET /chat/answer` follows\nit again. 409 while the previous answer is still being written.",
         "operationId": "postChatMessage",
-        "parameters": [
-          {
-            "name": "chat",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "[A-Za-z0-9_-]{1,64}",
-              "title": "Chat"
-            }
-          }
-        ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ChatMessageIn"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -3050,26 +3169,14 @@
         }
       }
     },
-    "/api/v1/chats/{chat}/answer": {
+    "/api/v1/chat/answer": {
       "get": {
         "tags": [
           "chat"
         ],
         "summary": "Follow Chat Answer",
-        "description": "The answer being written in a chat, from its start; 204 when none is.",
+        "description": "The answer being written in the thread, from its start; 204 when none is.",
         "operationId": "followChatAnswer",
-        "parameters": [
-          {
-            "name": "chat",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "[A-Za-z0-9_-]{1,64}",
-              "title": "Chat"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "The answer as it is written: one `ChatStreamOut` per line, `done` last",
@@ -3165,7 +3272,7 @@
         }
       }
     },
-    "/api/v1/chats/{chat}/stop": {
+    "/api/v1/chat/stop": {
       "post": {
         "tags": [
           "chat"
@@ -3173,18 +3280,6 @@
         "summary": "Stop Chat Answer",
         "description": "Stop the answer being written: what was written so far stays, marked as stopped.",
         "operationId": "stopChatAnswer",
-        "parameters": [
-          {
-            "name": "chat",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "[A-Za-z0-9_-]{1,64}",
-              "title": "Chat"
-            }
-          }
-        ],
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -15741,7 +15836,6 @@
         "enum": [
           "turn",
           "notification",
-          "title",
           "alert",
           "consolidation",
           "indexing",
@@ -16009,6 +16103,16 @@
                 "type": "null"
               }
             ]
+          },
+          "sent_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SentOnOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -16022,52 +16126,10 @@
           "files",
           "mentions",
           "interrupted",
-          "tool"
+          "tool",
+          "sent_on"
         ],
         "title": "ChatMessageOut"
-      },
-      "ChatOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "files": {
-            "items": {
-              "$ref": "#/components/schemas/AttachmentKind"
-            },
-            "type": "array",
-            "title": "Files"
-          },
-          "started_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Started At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          },
-          "answering": {
-            "type": "boolean",
-            "title": "Answering"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "title",
-          "files",
-          "started_at",
-          "updated_at",
-          "answering"
-        ],
-        "title": "ChatOut"
       },
       "ChatRole": {
         "type": "string",
@@ -16079,6 +16141,20 @@
           "tool"
         ],
         "title": "ChatRole"
+      },
+      "ChatSeenIn": {
+        "properties": {
+          "position": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Position"
+          }
+        },
+        "type": "object",
+        "required": [
+          "position"
+        ],
+        "title": "ChatSeenIn"
       },
       "ChatStreamOut": {
         "properties": {
@@ -16124,13 +16200,16 @@
       },
       "ChatThreadOut": {
         "properties": {
-          "chat": {
-            "type": "string",
-            "title": "Chat"
-          },
           "session": {
             "type": "string",
             "title": "Session"
+          },
+          "sessions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sessions"
           },
           "messages": {
             "items": {
@@ -16139,17 +16218,39 @@
             "type": "array",
             "title": "Messages"
           },
+          "before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
           "answering": {
             "type": "boolean",
             "title": "Answering"
+          },
+          "seen": {
+            "type": "integer",
+            "title": "Seen"
+          },
+          "unread": {
+            "type": "integer",
+            "title": "Unread"
           }
         },
         "type": "object",
         "required": [
-          "chat",
           "session",
+          "sessions",
           "messages",
-          "answering"
+          "before",
+          "answering",
+          "seen",
+          "unread"
         ],
         "title": "ChatThreadOut"
       },
@@ -16205,26 +16306,23 @@
         ],
         "title": "ChatToolOut"
       },
-      "ChatsOut": {
+      "ChatUnreadOut": {
         "properties": {
-          "chats": {
-            "items": {
-              "$ref": "#/components/schemas/ChatOut"
-            },
-            "type": "array",
-            "title": "Chats"
+          "seen": {
+            "type": "integer",
+            "title": "Seen"
           },
-          "sessions": {
-            "type": "string",
-            "title": "Sessions"
+          "unread": {
+            "type": "integer",
+            "title": "Unread"
           }
         },
         "type": "object",
         "required": [
-          "chats",
-          "sessions"
+          "seen",
+          "unread"
         ],
-        "title": "ChatsOut"
+        "title": "ChatUnreadOut"
       },
       "ClientIn": {
         "properties": {
@@ -20990,6 +21088,32 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SecretsIn"
+      },
+      "SentOnOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "SentOnOut",
+        "description": "Another channel the person reads Nestor on, where a message of Nestor's went (it rang there, not here)."
       },
       "SeriesOut": {
         "properties": {

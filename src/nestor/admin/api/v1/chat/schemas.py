@@ -1,7 +1,6 @@
-"""The admin's chats as the front reads them: each chat, its messages and the tools called on the way, built from the
-journal; what is sent, and the answer as it is written."""
+"""The thread a person has with Nestor on the web, as the admin reads it: its messages and the tools called on the way;
+what is sent, the answer as it is written, and how far it was read."""
 
-from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
@@ -9,46 +8,10 @@ from typing import Any, Literal
 from pydantic import Base64Bytes, BaseModel, Field, field_validator, model_validator
 
 from nestor.admin.api.v1.journal.schemas import AttachmentOut
-from nestor.admin.presentation import Phrasebook, subject
-from nestor.core import Event, shorten
-from nestor.core.i18n import Message
 from nestor.modules.channels import AttachmentKind, Ended, Failed, Part, Written
-from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolDeferred, ToolReturned
-from nestor.modules.conversation import (
-    AnswerAttached,
-    AnswerFailed,
-    AssistantTurn,
-    Attached,
-    ConversationTitled,
-    Mentioned,
-    MentionKind,
-    NotificationTurn,
-    UserTurn,
-)
-from nestor.modules.journal import Entry
+from nestor.modules.conversation import Attached, Mentioned, MentionKind
 
-TURNS = frozenset({UserTurn.event_type, NotificationTurn.event_type, AssistantTurn.event_type})
-# what a chat's list reads: the turns that open an exchange (a message, or Nestor coming back) and the title
-LISTED = frozenset({UserTurn.event_type, NotificationTurn.event_type, ConversationTitled.event_type})
-THREAD = TURNS | {
-    e.event_type for e in (AnswerAttached, AnswerFailed, ToolCalled, ToolCompleted, ToolDeferred, ToolReturned)
-}
-TITLE_LENGTH = 60  # as conversations' titles
 FILE_LIMIT = 20_000_000  # what a message may carry, per file (20 MB), as a messaging app takes it
-
-
-class ChatOut(BaseModel):
-    id: str
-    title: str  # its first conversation's title, else its first words; empty when it opened with files only
-    files: list[AttachmentKind]  # what the first message carried, to name a chat without words
-    started_at: datetime
-    updated_at: datetime
-    answering: bool  # an answer is being written in it now
-
-
-class ChatsOut(BaseModel):
-    chats: list[ChatOut]  # the latest first
-    sessions: str  # what the journal's session of each of these chats starts with, then its id
 
 
 class MentionOut(BaseModel):
@@ -69,7 +32,7 @@ class MentionOut(BaseModel):
 class ChatRole(StrEnum):
     PERSON = "person"  # what the person wrote or said
     ASSISTANT = "assistant"
-    NOTE = "note"  # what Nestor brought in by itself (a task's result), before its answer
+    NOTE = "note"  # what Nestor brought by itself (a reminder, a task's result), before what it wrote of it
     FAILED = "failed"  # the assistant could not answer
     TOOL = "tool"
 
@@ -78,7 +41,7 @@ class ToolState(StrEnum):
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
-    BACKGROUND = "background"  # goes on after the turn; its result comes back in the chat
+    BACKGROUND = "background"  # goes on after the turn; its result comes back in the thread
 
 
 class ChatFileOut(AttachmentOut):
@@ -101,10 +64,17 @@ class ChatToolOut(BaseModel):
     duration_s: float | None
 
 
+class SentOnOut(BaseModel):
+    """Another channel the person reads Nestor on, where a message of Nestor's went (it rang there, not here)."""
+
+    name: str  # the channel's name in the configuration
+    kind: str | None  # its adapter (`telegram`), for its logo; `None` for a channel no longer configured
+
+
 class ChatMessageOut(BaseModel):
-    position: int
+    position: int  # in the journal: what `before` and `POST /chat/seen` take
     id: str
-    at: datetime
+    at: datetime  # the page sets a time between two moments
     role: ChatRole
     turn: str | None
     text: str  # a note: what it is about, in the reader's language
@@ -112,118 +82,26 @@ class ChatMessageOut(BaseModel):
     mentions: list[MentionOut]  # what a person's message names with `@`, as it was when written
     interrupted: bool  # stopped before its end
     tool: ChatToolOut | None  # a `tool` message only
+    sent_on: SentOnOut | None  # what Nestor brought by itself on another channel; `None` on the web
 
 
 class ChatThreadOut(BaseModel):
-    chat: str
-    session: str  # the chat's session in the journal: its live entries name it
-    messages: list[ChatMessageOut]  # oldest first
-    answering: bool
+    session: str  # the thread's session in the journal: its live entries name it
+    sessions: list[str]  # every session the thread shows, its own first: the other places it reads Nestor's messages
+    messages: list[ChatMessageOut]  # a page, oldest first; a turn is never split between two pages
+    before: int | None  # pass it as `before` for the page before this one; `None` at the thread's start
+    answering: bool  # an answer is being written: `GET /chat/answer` follows it
+    seen: int  # the position read up to (`POST /chat/seen`)
+    unread: int  # Nestor's messages on the web after `seen`, counted up to 100
 
 
-def chats(entries: Sequence[Entry], under: str, answering: frozenset[str]) -> list[ChatOut]:
-    """Every chat that has a turn, from the opening turns and titles of a person's chats (`under`: what their sessions
-    start with)."""
-    found: dict[str, ChatOut] = {}
-    titled: dict[str, str] = {}
-    for entry in entries:
-        event = entry.event()
-        chat = str(event.session).removeprefix(under)
-        if isinstance(event, ConversationTitled):
-            titled.setdefault(chat, event.title)
-            continue
-        seen = found.get(chat)
-        if seen is not None:
-            seen.updated_at = event.at
-            continue
-        words = event.text if isinstance(event, UserTurn) else ""
-        files = [a.kind for a in event.attachments] if isinstance(event, UserTurn) else []
-        found[chat] = ChatOut(
-            id=chat,
-            title=shorten(words, TITLE_LENGTH),
-            files=files,
-            started_at=event.at,
-            updated_at=event.at,
-            answering=chat in answering,
-        )
-    for chat, title in titled.items():
-        if chat in found:
-            found[chat].title = title
-    return sorted(found.values(), key=lambda c: c.updated_at, reverse=True)
+class ChatUnreadOut(BaseModel):
+    seen: int
+    unread: int  # Nestor's messages on the web after `seen`, counted up to 100
 
 
-def thread(entries: Sequence[Entry], words: Phrasebook, assistant: str) -> list[ChatMessageOut]:
-    """A chat's messages in the order they were written, each tool call where it was made; `assistant` is its name."""
-    messages: list[ChatMessageOut] = []
-    answers: dict[str, ChatMessageOut] = {}
-    calls: dict[str, ChatToolOut] = {}
-    for entry in entries:
-        event = entry.event()
-        match event:
-            case UserTurn():
-                said = [a.transcript for a in event.attachments if a.kind is AttachmentKind.VOICE and a.transcript]
-                text = event.text.removesuffix("\n".join(said)).strip() if said else event.text
-                files = [ChatFileOut.at(entry.position, i, a) for i, a in enumerate(event.attachments)]
-                mentions = [MentionOut.of(m) for m in event.mentions]
-                messages.append(_message(entry, event, ChatRole.PERSON, text, files=files, mentions=mentions))
-            case NotificationTurn():
-                note = words.text(Message("journal-subject", subject(event.about)))
-                messages.append(_message(entry, event, ChatRole.NOTE, note))
-            case AssistantTurn():
-                answer = _message(entry, event, ChatRole.ASSISTANT, event.text, interrupted=event.interrupted)
-                answers[event.id] = answer
-                messages.append(answer)
-            case AnswerAttached():
-                if (answer := answers.get(event.answer)) is not None:
-                    answer.files += [ChatFileOut.at(entry.position, i, a) for i, a in enumerate(event.files)]
-            case AnswerFailed():
-                said = words.text(Message.of("journal-answer-failed", assistant=assistant))
-                messages.append(_message(entry, event, ChatRole.FAILED, said))
-            case ToolCalled() | ToolDeferred():
-                call = calls.get(event.call_id)
-                if call is None:
-                    call = calls[event.call_id] = ChatToolOut(
-                        call=event.call_id,
-                        name=event.name,
-                        state=ToolState.RUNNING,
-                        arguments=dict(event.arguments),
-                        output=None,
-                        duration_s=None,
-                    )
-                    messages.append(_message(entry, event, ChatRole.TOOL, "", tool=call))
-                if isinstance(event, ToolDeferred):
-                    call.state = ToolState.BACKGROUND
-            case ToolCompleted() | ToolReturned():
-                if (call := calls.get(event.call_id)) is not None:
-                    call.state = ToolState.DONE if event.ok else ToolState.FAILED
-                    call.output, call.duration_s = event.output, event.duration_s
-    return messages
-
-
-def _message(
-    entry: Entry,
-    event: Event,
-    role: ChatRole,
-    text: str,
-    *,
-    files: list[ChatFileOut] | None = None,
-    mentions: list[MentionOut] | None = None,
-    interrupted: bool = False,
-    tool: ChatToolOut | None = None,
-) -> ChatMessageOut:
-    exchange = getattr(event, "exchange", None)
-    return ChatMessageOut(
-        position=entry.position,
-        id=event.id,
-        at=event.at,
-        role=role,
-        turn=exchange.turn_id if exchange else None,
-        text=text,
-        files=files or [],
-        mentions=mentions or [],
-        interrupted=interrupted,
-        tool=tool,
-    )
+class ChatSeenIn(BaseModel):
+    position: int = Field(ge=0)  # the last message the page showed; an earlier one than already seen changes nothing
 
 
 class ChatFileIn(BaseModel):

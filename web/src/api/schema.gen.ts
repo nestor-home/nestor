@@ -424,7 +424,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/chats": {
+    "/api/v1/chat": {
         parameters: {
             query?: never;
             header?: never;
@@ -432,10 +432,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Chats
-         * @description The caller's chats, the latest first.
+         * Get Chat
+         * @description The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first,
+         *     with the tools called on the way; how far it was read and what Nestor wrote since.
          */
-        get: operations["listChats"];
+        get: operations["getChat"];
         put?: never;
         post?: never;
         delete?: never;
@@ -444,7 +445,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/chats/mentions": {
+    "/api/v1/chat/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Chat Unread
+         * @description How far the caller read their thread and what Nestor wrote there since: what the sidebar counts.
+         */
+        get: operations["getChatUnread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Chat Seen
+         * @description The page showed the thread up to `position`; never moves back.
+         */
+        post: operations["markChatSeen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/mentions": {
         parameters: {
             query?: never;
             header?: never;
@@ -465,27 +506,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/chats/{chat}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Chat
-         * @description A chat's messages, oldest first, with the tools called on the way; empty for a chat not started yet.
-         */
-        get: operations["getChat"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/chats/{chat}/messages": {
+    "/api/v1/chat/messages": {
         parameters: {
             query?: never;
             header?: never;
@@ -496,8 +517,8 @@ export interface paths {
         put?: never;
         /**
          * Post Chat Message
-         * @description Write in a chat (it starts with its first message) and stream the answer. The answer goes on if the page is
-         *     left: `GET /chats/{chat}/answer` follows it again. 409 while the previous answer is still being written.
+         * @description Write in the thread and stream the answer. The answer goes on if the page is left: `GET /chat/answer` follows
+         *     it again. 409 while the previous answer is still being written.
          */
         post: operations["postChatMessage"];
         delete?: never;
@@ -506,7 +527,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/chats/{chat}/answer": {
+    "/api/v1/chat/answer": {
         parameters: {
             query?: never;
             header?: never;
@@ -515,7 +536,7 @@ export interface paths {
         };
         /**
          * Follow Chat Answer
-         * @description The answer being written in a chat, from its start; 204 when none is.
+         * @description The answer being written in the thread, from its start; 204 when none is.
          */
         get: operations["followChatAnswer"];
         put?: never;
@@ -526,7 +547,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/chats/{chat}/stop": {
+    "/api/v1/chat/stop": {
         parameters: {
             query?: never;
             header?: never;
@@ -2287,7 +2308,7 @@ export interface components {
          * @description Why Nestor called: what the call serves, whichever model type answers it.
          * @enum {string}
          */
-        CallPurpose: "turn" | "notification" | "title" | "alert" | "consolidation" | "indexing" | "enrollment" | "task" | "search" | "addressed" | "unattributed";
+        CallPurpose: "turn" | "notification" | "alert" | "consolidation" | "indexing" | "enrollment" | "task" | "search" | "addressed" | "unattributed";
         /** CallsOut */
         CallsOut: {
             /** Calls */
@@ -2390,33 +2411,18 @@ export interface components {
             /** Interrupted */
             interrupted: boolean;
             tool: components["schemas"]["ChatToolOut"] | null;
-        };
-        /** ChatOut */
-        ChatOut: {
-            /** Id */
-            id: string;
-            /** Title */
-            title: string;
-            /** Files */
-            files: components["schemas"]["AttachmentKind"][];
-            /**
-             * Started At
-             * Format: date-time
-             */
-            started_at: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-            /** Answering */
-            answering: boolean;
+            sent_on: components["schemas"]["SentOnOut"] | null;
         };
         /**
          * ChatRole
          * @enum {string}
          */
         ChatRole: "person" | "assistant" | "note" | "failed" | "tool";
+        /** ChatSeenIn */
+        ChatSeenIn: {
+            /** Position */
+            position: number;
+        };
         /**
          * ChatStreamOut
          * @description One line of an answer's stream: `text` words of the message being written, `end` that message complete
@@ -2435,14 +2441,20 @@ export interface components {
         };
         /** ChatThreadOut */
         ChatThreadOut: {
-            /** Chat */
-            chat: string;
             /** Session */
             session: string;
+            /** Sessions */
+            sessions: string[];
             /** Messages */
             messages: components["schemas"]["ChatMessageOut"][];
+            /** Before */
+            before: number | null;
             /** Answering */
             answering: boolean;
+            /** Seen */
+            seen: number;
+            /** Unread */
+            unread: number;
         };
         /** ChatToolOut */
         ChatToolOut: {
@@ -2460,12 +2472,12 @@ export interface components {
             /** Duration S */
             duration_s: number | null;
         };
-        /** ChatsOut */
-        ChatsOut: {
-            /** Chats */
-            chats: components["schemas"]["ChatOut"][];
-            /** Sessions */
-            sessions: string;
+        /** ChatUnreadOut */
+        ChatUnreadOut: {
+            /** Seen */
+            seen: number;
+            /** Unread */
+            unread: number;
         };
         /** ClientIn */
         ClientIn: {
@@ -4064,6 +4076,16 @@ export interface components {
             values?: {
                 [key: string]: string;
             };
+        };
+        /**
+         * SentOnOut
+         * @description Another channel the person reads Nestor on, where a message of Nestor's went (it rang there, not here).
+         */
+        SentOnOut: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string | null;
         };
         /** SeriesOut */
         SeriesOut: {
@@ -6794,7 +6816,102 @@ export interface operations {
             };
         };
     };
-    listChats: {
+    getChat: {
+        parameters: {
+            query?: {
+                before?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatThreadOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    getChatUnread: {
         parameters: {
             query?: never;
             header?: never;
@@ -6809,7 +6926,103 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ChatsOut"];
+                    "application/json": components["schemas"]["ChatUnreadOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    markChatSeen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatSeenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatUnreadOut"];
                 };
             };
             /** @description Bad Request */
@@ -6978,107 +7191,11 @@ export interface operations {
             };
         };
     };
-    getChat: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                chat: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatThreadOut"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
     postChatMessage: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                chat: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -7175,9 +7292,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                chat: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -7270,9 +7385,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                chat: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -15695,7 +15808,7 @@ type ReadonlyArray<T> = [
 export const activityValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Activity"]> = ["listening", "speaking", "thinking", "working", "sleeping", "idle"];
 export const attachmentKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AttachmentKind"]> = ["image", "voice", "audio", "file"];
 export const authKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AuthKind"]> = ["oauth2", "secret", "none", "discovered"];
-export const callPurposeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CallPurpose"]> = ["turn", "notification", "title", "alert", "consolidation", "indexing", "enrollment", "task", "search", "addressed", "unattributed"];
+export const callPurposeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CallPurpose"]> = ["turn", "notification", "alert", "consolidation", "indexing", "enrollment", "task", "search", "addressed", "unattributed"];
 export const changeKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChangeKind"]> = ["breaking", "feature", "fix", "other"];
 export const chatRoleValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatRole"]> = ["person", "assistant", "note", "failed", "tool"];
 export const chatStreamOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatStreamOut"]["type"]> = ["text", "end", "failed", "done"];

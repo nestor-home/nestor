@@ -6,14 +6,24 @@ import asyncio
 import pytest
 
 from nestor.core import PersonId
-from nestor.modules.channels import Address, Exchange, InboundMessage, Medium, Sender
+from nestor.modules.channels import Address, ChatChannel, Exchange, InboundMessage, Medium, Sender
 from nestor.modules.cognition.model import ToolCall
 from nestor.modules.cognition.tools import Toolbox, ToolContext, ToolFailed
-from nestor.modules.conversation import SILENT, Agent, Attachments, Layer, ModelChoice, Persona, TurnContext
-from nestor.modules.household import Account, Household, Person
+from nestor.modules.conversation import (
+    SILENT,
+    Agent,
+    AssistantTurn,
+    Attachments,
+    Layer,
+    ModelChoice,
+    Persona,
+    TurnContext,
+)
+from nestor.modules.household import Account, Household, Person, Reach
 from nestor.modules.identity import Speaker
 from nestor.modules.initiative import (
     Courier,
+    Delivered,
     DeliveryPolicy,
     DeliveryWithheld,
     MessageBook,
@@ -36,7 +46,7 @@ MATHIS = Person(id=PersonId("mathis"), name="Mathis", accounts=(Account.parse("B
 MATHILDE = Person(id=PersonId("mathilde"), name="Mathilde", accounts=(Account.parse("Bot:7"),), reach=MATHILDE_CHAT)
 LUCIE = Person(id=PersonId("lucie"), name="Lucie", may_message=("mathis",))
 JULES = Person(id=PersonId("jules"), name="Jules", may_message=())  # may have the agent write to no one else
-ODILE = Person(id=PersonId("odile"), name="Odile")  # no account anywhere: unreachable
+ODILE = Person(id=PersonId("odile"), name="Odile")  # no account anywhere: unreachable, unless she signs up to the admin
 
 
 class Satellite(InMemoryChannel):
@@ -49,11 +59,15 @@ class Home:
         self.journal = Journal(MemoryEventLog())
         self.household = Household([MATHIS, MATHILDE, LUCIE, ODILE, JULES])
         self.model = ScriptedModel(*replies)
+        self.signed_up: set[PersonId] = set()  # who has an account to read the web
         self.build(presence or StaticPresence().set("mathilde", home=False).set("mathis", home=False))
 
     def build(self, presence: StaticPresence) -> None:
         self.book = MessageBook(self.journal)
-        self.tools = MessageTools(self.book, self.household, channels={"Bot": "telegram", "voice": "satellites"})
+        self.web = ChatChannel("web")
+        reach = Reach(web=self.web, signed_up=self.signed_up.__contains__)
+        kinds = {"Bot": "telegram", "voice": "satellites", "web": "web"}
+        self.tools = MessageTools(self.book, self.household, channels=kinds, reach=reach)
         self.agent = Agent(
             attachments=Attachments(MemoryBlobStore()),
             models=ModelChoice.single(self.model),
@@ -67,8 +81,9 @@ class Home:
         self.courier = Courier(
             self.journal,
             self.agent,
-            [self.voice, self.telegram],
+            [self.voice, self.telegram, self.web],
             policy=DeliveryPolicy(main_room="salon"),
+            reach=reach,
             presence=presence,
         )
         self.messenger = Messenger(self.book, self.household, self.courier)
@@ -221,11 +236,11 @@ async def test_a_message_that_cannot_get_through_is_told_to_whoever_asked() -> N
         (LUCIE, {"person": "mathilde", "text": "Coucou"}, "Lucie may not have you write to Mathilde"),
         (JULES, {"person": "mathis", "text": "Coucou"}, "Jules may not have you write to Mathis"),
         (MATHIS, {"person": "Gaston", "text": "Coucou"}, "no one called Gaston"),
-        (MATHIS, {"person": "odile", "text": "Coucou", "channel": "telegram"}, "Odile has no account on any channel"),
+        (MATHIS, {"person": "odile", "text": "Coucou", "channel": "telegram"}, "Odile reads you on no channel"),
         (
             MATHIS,
             {"person": "mathilde", "text": "Coucou", "channel": "signal"},
-            r"no account on signal; their channels: Bot \(telegram\)",
+            r"does not read you on signal; their channels: Bot \(telegram\)",
         ),
     ],
 )
@@ -254,7 +269,7 @@ async def test_a_message_to_whom_the_answer_already_reaches_is_not_sent_twice() 
     home = Home("C'est noté.", "C'est noté.", "C'est noté.")
     async with home:
         here = await home.send(MATHIS, MATHIS_CHAT, False, person="mathis", text="Quel modèle ?")  # Nestor's own turn
-        web = Address("web", "mathis/1")
+        web = Address("web", "mathis")
         elsewhere = await home.send(MATHIS, web, True, person="mathis", text="Le lien", channel="telegram")
         group = await home.send(MATHIS, Address("Bot", "-100"), True, person="mathis", text="Le code wifi")
         to_her = await home.send(MATHIS, MATHIS_CHAT, True, person="mathilde", text="Dîner à 20 h.")
@@ -262,3 +277,29 @@ async def test_a_message_to_whom_the_answer_already_reaches_is_not_sent_twice() 
     assert here == {"status": "not sent: this answer already reaches Mathis here, write it in your answer"}
     assert elsewhere is not None and group is not None and to_her is not None
     assert [m.to for m in await home.journal.history(MessageRequested)] == ["mathis", "mathis", "mathilde"]
+
+
+async def test_someone_with_no_other_written_channel_is_written_to_on_the_web_once_they_have_an_account() -> None:
+    """The web is the written channel of whoever has an account: messages reach Odile there, and she can ask for
+    something sent there. Before she has one, a message for her finds nowhere and is never tried again."""
+    home = Home("Je n'ai pas pu joindre Odile.", "Le gâteau est prêt, Odile.", "La recette du gâteau : …")
+    async with home:
+        await home.send(MATHIS, person="odile", text="Le gâteau est prêt.")
+        await home.settled(1)
+        home.signed_up.add(ODILE.id)  # invited to the admin
+        await home.send(MATHIS, person="odile", text="Le gâteau est prêt.")
+        await home.settled(2)
+        thread = Address("web", ODILE.id)
+        turn = TurnContext(person=ODILE, speaker=Speaker.account(ODILE.id), address=thread, said=None)
+        told = await home.tools.context(turn)
+        await home.run("send_to", ODILE, Address("voice", "salon"), channel="web", text="La recette du gâteau.")
+        await home.settled(3)
+    home.build(StaticPresence())
+    async with home:  # a restart
+        await asyncio.sleep(0.05)
+
+    assert told == {Layer.TURN: "Odile reads you in writing on: web."}
+    written = [t.text for t in await home.journal.history(AssistantTurn, session=thread.session)]
+    assert written == ["Le gâteau est prêt, Odile.", "La recette du gâteau : …"]
+    assert [d.address for d in await home.journal.history(Delivered)] == [MATHIS_CHAT, thread, thread]
+    assert len(await home.journal.history(MessageUndelivered)) == 1 and len(home.model.requests) == 3

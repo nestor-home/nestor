@@ -3,7 +3,8 @@
 An answer (a slow tool's result, a task's, a confirmation's) goes back where it was asked, as it was asked: aloud to
 what was said aloud while the conversation goes on, whatever the hour or do not disturb (someone is talking with
 Nestor there), in writing to what was written. Once a spoken conversation is over, it is written where the person
-reads; asked where no answer goes back (the admin), it is written to them. Unless they asked for it in writing.
+reads (their `reach`, else their thread on the web); asked where no answer goes back (an admin page), it is written
+there too. Unless they asked for it in writing.
 Presence decides what is unprompted (an alert, a message passed on), and an answer with nowhere to be written once
 its conversation is over: spoken only when the home is sure, written otherwise; an unprompted message for a
 conversation still going on goes there:
@@ -75,6 +76,7 @@ class DeliveryPolicy:
         self,
         person: Person | None,
         *,
+        reach: Address | None,
         channels: Iterable[Channel],
         presence: Presence | None,
         origin: Address | None,
@@ -84,14 +86,14 @@ class DeliveryPolicy:
         origin_open: bool = False,
         silenced: Callable[[str], bool] = lambda _room: False,
     ) -> Plan:
-        """`unprompted`: Nestor brings it by itself, rather than answering what someone asked; `origin_open`: the
-        conversation it came from is still going on; `silenced`: whether a room is under do not disturb."""
+        """`reach`: where the person is written to (`Reach.written`); `unprompted`: Nestor brings it by itself, rather
+        than answering what someone asked; `origin_open`: the conversation it came from is still going on; `silenced`:
+        whether a room is under do not disturb."""
         channels = tuple(channels)
         spoken_ids = {c.channel_id for c in channels if c.spoken}
         heard = {room: Address(c.channel_id, room) for c in channels if c.channel_id in spoken_ids for room in c.rooms}
         quieted = {room for room in heard if silenced(room)}
         satellites = {room: address for room, address in heard.items() if room not in quieted}
-        reach = person.reach if person else None
         fallback = reach or origin
         local = now.astimezone(ZoneInfo(self.timezone)).time()
 
