@@ -1,15 +1,17 @@
 """When does the user's turn start and end, and when does their speech cut the assistant off?
 
-Measured on recordings by the `turns` bench (`bench.py`): Silero VAD detects speech and reports a pause after 0.3 s
+Measured on recordings by the `turns` bench: Silero VAD detects speech and reports a pause after 0.3 s
 of silence, Smart Turn v3 then decides whether the sentence is complete, and gives the turn anyway after 1.5 s of
 silence when it judges it incomplete. Asked after 0.2 s, Smart Turn took a hesitation for an end and cut one sentence
 with pauses in eight in two turns; after 0.3 s, none, for 0.1 s more before an answer. An acknowledgement ("mmh",
 "ouais", "yeah", `acknowledgements.py`) while the assistant speaks does not cut it off; a real reply ("attends",
 "non", a question) does. VAD alone cannot tell them apart: the first transcribed words, or speech that lasts, decide.
 
-The answer does not wait for Smart Turn: at each pause with words heard, it starts on them (`AnticipatedTurnStop`, a
-Pipecat speculation, as LiveKit's preemptive generation), held back until the turn ends with the same words, dropped
-if the person speaks again, says more, or the turn does not end in time.
+The answer does not wait for Smart Turn nor for the committed transcription: at each pause with words heard, partial
+ones included, it starts on them (`AnticipatedTurnStop`, a Pipecat speculation, as LiveKit's preemptive generation),
+held back until the turn ends with the same words, dropped if the person speaks again, says more, the committed words
+differ, or the turn does not end in time. Measured by the `replies` bench: the committed words come about 0.5 s after
+the pause, and the turn's end waits for them; an answer started on them only would start with it.
 """
 
 import asyncio
@@ -101,10 +103,11 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
 class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
     """Smart Turn ends the turn, but the answer starts at the pause before it decides.
 
-    At each pause with words heard in the turn, it starts a speculation on them: the user aggregator sends a
-    speculative `LLMContextFrame` with the turn so far, which the assistant answers provisionally. The turn's end
-    confirms it when no other words came meanwhile (`NormalizedMatch`, as Pipecat's eager end of turn): no second
-    inference runs. Speech again, more words, or no end within `timeout_s` withdraw it
+    At each pause with words heard in the turn, it starts a speculation on them: the words committed so far, and what
+    the transcription heard since (`InterimTranscriptionFrame`, the speculation's text). The user aggregator sends a
+    speculative `LLMContextFrame` with them, which the assistant answers provisionally. The committed words that differ
+    only in formatting keep it (`NormalizedMatch`, as Pipecat's eager end of turn), and the turn's end confirms it: no
+    second inference runs. Speech again, other words, or no end within `timeout_s` withdraw it
     (`UserTurnResponseCancelFrame`); a turn that ends on other words is answered as usual.
     """
 
@@ -116,6 +119,7 @@ class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
         self._paused = False  # speech stopped since it last started in this turn
         self._transcribed = False  # and the speech since then was transcribed: the words are the turn's so far
         self._parts: list[TextPartForConcatenation] = []  # what was transcribed in this turn
+        self._heard = ""  # what the transcription heard since its last committed words, not committed yet
         self._speculated: str | None = None  # the words of the speculation in flight
         self._timer: asyncio.Task[None] | None = None
 
@@ -132,13 +136,16 @@ class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
         await super().cleanup()
 
     async def _reset(self) -> None:
-        self._parts, self._paused, self._transcribed = [], False, False
+        self._parts, self._heard, self._paused, self._transcribed = [], "", False, False
         await super()._reset()
         await self._withdraw()  # a turn that ended unresolved (the stop watchdog, the session's end)
 
     async def process_frame(self, frame: Frame) -> None:
         if isinstance(frame, TranscriptionFrame):  # before the turn may end on it: the confirmation reads it
             self._parts.append(TextPartForConcatenation(frame.text, frame.includes_inter_frame_spaces))
+            self._heard = ""
+        elif isinstance(frame, InterimTranscriptionFrame):
+            self._heard = frame.text
         await super().process_frame(frame)
         if isinstance(frame, VADUserStartedSpeakingFrame):
             self._paused = self._transcribed = False
@@ -146,7 +153,7 @@ class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
         elif isinstance(frame, VADUserStoppedSpeakingFrame):
             self._paused = True
             await self._speculate()
-        elif isinstance(frame, TranscriptionFrame | TranscriptionFinalizedFrame):
+        elif isinstance(frame, TranscriptionFrame | InterimTranscriptionFrame | TranscriptionFinalizedFrame):
             self._transcribed = True
             await self._speculate()
         elif isinstance(frame, UserTurnResponseCancelFrame):
@@ -165,16 +172,19 @@ class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
         )
 
     async def _speculate(self) -> None:
-        """Answer the words heard so far, at a pause in the turn once its speech is transcribed; again when more
+        """Answer the words heard so far, at a pause in the turn once its speech is transcribed; again when other words
         come."""
-        words = concatenate_aggregated_text(self._parts)
-        if not (self._in_turn and self._paused and self._transcribed and words.strip()) or words == self._speculated:
+        heard = TextPartForConcatenation(self._heard, includes_inter_part_spaces=False)
+        words = concatenate_aggregated_text([*self._parts, heard])
+        if not (self._in_turn and self._paused and self._transcribed and words.strip()):
             return
+        if self._speculated is not None and self._match.matches(self._speculated, words):
+            return  # the same words, committed or formatted otherwise
         await self._withdraw()
         self._speculated = words
         self._timer = self.task_manager.create_task(self._expire(), f"{self}::expire")
-        # the aggregator answers the turn's words it holds, which are these: nothing to add to them
-        await self.start_user_turn_speculation(UserTurnSpeculation(text=""))
+        # the aggregator answers the committed words it holds, then the speculation's text
+        await self.start_user_turn_speculation(UserTurnSpeculation(text=self._heard))
 
     async def _expire(self) -> None:
         await asyncio.sleep(self._timeout_s)

@@ -176,6 +176,34 @@ async def test_the_answer_starts_at_the_pause_and_the_turn_ending_on_the_same_wo
     assert said(frames) == ["ahead: Allume le salon", "ended: Allume le salon"]
 
 
+def _heard(text: str) -> InterimTranscriptionFrame:
+    """Words the transcription heard, not committed yet."""
+    return InterimTranscriptionFrame(text, "user", "2026-10-30T12:00:00")
+
+
+async def test_the_answer_starts_on_the_words_heard_at_the_pause_and_the_same_words_committed_keep_it() -> None:
+    """The committed words come well after the pause: the answer does not wait for them."""
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        _heard("allume le salon"),
+        VADUserStoppedSpeakingFrame(),
+        _final("Allume le salon."),  # formatted, the same words
+        SILENCE,
+    )
+    assert said(frames) == ["ahead: allume le salon", "ended: Allume le salon."]
+
+
+async def test_committed_words_other_than_those_heard_withdraw_the_answer_and_start_another() -> None:
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        _heard("allume le sel"),
+        VADUserStoppedSpeakingFrame(),
+        _final("Allume le salon."),
+        SILENCE,
+    )
+    assert said(frames) == ["ahead: allume le sel", "withdrawn", "ahead: Allume le salon.", "ended: Allume le salon."]
+
+
 async def test_speaking_again_or_more_words_at_the_pause_withdraw_the_answer_and_start_another() -> None:
     frames = await turn_frames(
         VADUserStartedSpeakingFrame(),
