@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from .replay import Utterance
+from nestor.adapters.channels.satellites.voice.replay import Utterance
 
 # By default, the working repository that holds nestor as a submodule keeps them in `poc/bench/audio/recordings/`.
 RECORDINGS = Path(

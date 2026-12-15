@@ -1,15 +1,17 @@
 """When does the user's turn start and end, and when does their speech cut the assistant off?
 
-Measured on recordings by the `turns` bench (`bench.py`): Silero VAD detects speech and reports a pause after 0.3 s
-of silence, Smart Turn v3 then decides whether the sentence is complete, and gives the turn anyway after 1.5 s of
-silence when it judges it incomplete. Asked after 0.2 s, Smart Turn took a hesitation for an end and cut one sentence
-with pauses in eight in two turns; after 0.3 s, none, for 0.1 s more before an answer. An acknowledgement ("mmh",
-"ouais", "yeah", `acknowledgements.py`) while the assistant speaks does not cut it off; a real reply ("attends",
-"non", a question) does. VAD alone cannot tell them apart: the first transcribed words, or speech that lasts, decide.
+Measured on recordings by the `turns` bench: Silero VAD detects speech and reports a pause after 0.3 s of silence,
+Smart Turn v3 then decides whether the sentence is complete, and gives the turn anyway after 1.5 s of silence when it
+judges it incomplete. Asked after 0.2 s, Smart Turn took a hesitation for an end and cut one sentence with pauses in
+eight in two turns; after 0.3 s, none, for 0.1 s more before an answer. An acknowledgement ("mmh", "ouais", "yeah",
+`acknowledgements.py`) while the assistant speaks does not cut it off; a real reply ("attends", "non", a question)
+does. VAD alone cannot tell them apart: the first transcribed words, or speech that lasts, decide.
 
 The answer does not wait for Smart Turn: at each pause with words heard, it starts on them (`AnticipatedTurnStop`, a
 Pipecat speculation, as LiveKit's preemptive generation), held back until the turn ends with the same words, dropped
-if the person speaks again, says more, or the turn does not end in time.
+if the person speaks again, says more, or the turn does not end in time. It waits for the committed words, which come
+0.19 s after the pause (the `replies` bench): the transcription's partial words, there before them, were wrong two
+times in five, and answering them gained nothing for half again as many calls to the model.
 """
 
 import asyncio
@@ -194,11 +196,14 @@ class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
 
 
 def user_turns(settings: TurnSettings) -> LLMUserAggregator:
-    """The Pipecat user aggregator: it pushes a speculative `LLMContextFrame` at each pause of a turn, and one per
-    finished turn that no speculation answered; it broadcasts an interruption when a turn starts."""
-    stop = AnticipatedTurnStop(
-        turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=settings.incomplete_stop_s)),
-        timeout_s=settings.speculation_s,
+    """The Pipecat user aggregator: it pushes a speculative `LLMContextFrame` at each pause of a turn (unless the
+    settings say not to anticipate), and one per finished turn that no speculation answered; it broadcasts an
+    interruption when a turn starts."""
+    analyzer = LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=settings.incomplete_stop_s))
+    stop = (
+        AnticipatedTurnStop(turn_analyzer=analyzer, timeout_s=settings.speculation_s)
+        if settings.anticipate
+        else TurnAnalyzerUserTurnStopStrategy(turn_analyzer=analyzer)
     )
     return LLMUserAggregator(
         LLMContext(),

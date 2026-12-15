@@ -122,6 +122,11 @@ HOME_TOOLS = (
 )
 
 
+def home_tools() -> list[Tool]:
+    """Assist's tools on the bench's home, which do nothing."""
+    return [Tool(spec=ToolSpec(n, d, _TARGET), run=_dry, risk=r) for n, d, r in HOME_TOOLS]
+
+
 class Routing(Suite[None, RoutingKnobs]):
     """The variant's persona, written model, executors and tools say how it routes; `home`, the home it has."""
 
@@ -334,7 +339,7 @@ def _agent(trial: Trial[RoutingKnobs]) -> tuple[Agent, TaskManager]:
     tools: list[Tool] = [replace(tool, run=_dry) for provider in providers for tool in provider.tools()]
     home = HomeContext(bench_home(), household) if trial.knobs.home == "map" else None
     if trial.knobs.home != "none":
-        tools += [Tool(spec=ToolSpec(n, d, _TARGET), run=_dry, risk=r) for n, d, r in HOME_TOOLS]
+        tools += home_tools()
     agent = Agent(
         models=ModelChoice.single(trial.model("written")),
         persona=config.persona.to_persona(),

@@ -1,0 +1,16 @@
+bench-replies-description = how soon the answer starts after a person stops speaking, on recordings replayed to the voice: latency, answers started ahead, model calls
+bench-replies-no-header = the dataset must start with {"{"}"dataset": "replies", "version": <number>, "audio": <folder>{"}"}
+bench-replies-bad-case = case { $case }: a WAV file next to the dataset and a kind (plain or pauses) are required
+bench-replies-no-live-transcription = the variant's transcription model must be one the voice runs live
+bench-replies-latency-p50 = first words after the end of speech, median
+bench-replies-latency-p90 = first words after the end of speech, 90th percentile
+bench-replies-latency-plain-p50 = first words after a sentence said in one go, median
+bench-replies-latency-pauses-p50 = first words after a sentence with a pause, median
+bench-replies-answered-ahead = turns answered by the answer started at the pause
+bench-replies-calls-per-turn = model calls per turn
+bench-replies-cut = turns ended inside the sentence, answered before it was over
+bench-replies-unanswered = turns without an answer
+bench-replies-silent = No answer
+bench-replies-silent-detail = no words after « { $said } »
+bench-replies-split = Cut in two
+bench-replies-split-detail = answered before the end of « { $said } »

@@ -5,11 +5,11 @@ from pipecat.frames.frames import BotStartedSpeakingFrame, ErrorFrame, Frame, Us
 from pipecat.observers.base_observer import FramePushed
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
+from nestor.adapters.channels.satellites.voice.replay import ReplayTransport, ScenarioClock
 from nestor.adapters.channels.satellites.voice.resilience import SpeechFailures
 from nestor.modules.channels import Signal
 
 from .doubles import ScriptedSTT, ToneTTS
-from .replay import ReplayTransport, ScenarioClock
 
 
 async def _push(failures: SpeechFailures, frame: Frame) -> None:

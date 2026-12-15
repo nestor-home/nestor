@@ -1,6 +1,6 @@
 """The `turns` bench: when does the voice of the satellites decide that a person is done speaking?
 
-Each recording is replayed, 20 ms at a time as a device sends it, through what the voice runs (`turns.py`): Silero
+Each recording is replayed, 20 ms at a time as a device sends it, through what the voice runs (`voice/turns.py`): Silero
 VAD, then Smart Turn v3 asked at each pause the VAD reports, and the turn given anyway after a longer silence when Smart
 Turn judges it incomplete. A variant's `bench` section sets `TurnSettings`. The replay runs on a clock of its own,
 faster than real time; Smart Turn's inference is timed on this machine. A recording is one turn: an end before its
@@ -83,7 +83,7 @@ class Turns(Suite[None, TurnKnobs]):
     async def run(self, case: Case, shared: None, trial: Trial[TurnKnobs]) -> Mapping[str, Any]:
         import numpy as np  # the `voice` extra's, as all the replay: listing the suites needs none of it
 
-        pcm = await asyncio.to_thread(_read, Path(case.data["path"]))
+        pcm = await asyncio.to_thread(read_recording, Path(case.data["path"]))
         start, end = speech_span(pcm)
         tail_s = trial.knobs.incomplete_stop_s + 2.0
         padded = np.concatenate([np.zeros(int(LEAD_S * RATE), np.int16), pcm, np.zeros(int(tail_s * RATE), np.int16)])
@@ -195,7 +195,7 @@ async def _replay(pcm: "np.ndarray", knobs: TurnKnobs) -> tuple[list[float], lis
     return ends, inference
 
 
-def _read(path: Path) -> "np.ndarray":
+def read_recording(path: Path) -> "np.ndarray":
     import numpy as np
 
     with wave.open(str(path), "rb") as file:

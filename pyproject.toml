@@ -112,7 +112,8 @@ speaker-id = "nestor.bench.suites.speaker_id:suite"
 transcription = "nestor.bench.suites.voice:transcription"
 speech = "nestor.bench.suites.voice:speech"
 acknowledgements = "nestor.bench.suites.voice:acknowledgements"
-turns = "nestor.adapters.channels.satellites.voice.bench:suite"
+replies = "nestor.adapters.channels.satellites.voice.bench.replies:suite"
+turns = "nestor.adapters.channels.satellites.voice.bench.turns:suite"
 
 [project.urls]
 Homepage = "https://nestorhome.dev"

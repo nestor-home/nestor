@@ -19,6 +19,7 @@ from nestor.adapters.channels.satellites.gateway import Connection, SatelliteGat
 from nestor.adapters.channels.satellites.server import DeviceServer
 from nestor.adapters.channels.satellites.turn import TurnServer
 from nestor.adapters.channels.satellites.voice.audio import SatelliteVoice
+from nestor.adapters.channels.satellites.voice.replay import ReplayTransport
 from nestor.adapters.channels.satellites.voice.session import SessionSettings
 from nestor.core import ContractError, PersonId, ProviderError
 from nestor.modules.behavior import HEAD_MOTION, Behavior, Expression
@@ -73,7 +74,6 @@ from nestor.testing.satellites import SOFTWARE
 from .reference import Faults, ReferenceSatellite
 from .test_conformance import MANIFEST
 from .voice.doubles import FakeAssistant, FakeSpeech, ScriptedSTT, ToneTTS
-from .voice.replay import ReplayTransport
 
 KITCHEN = Address("satellites", "cuisine")
 SCREEN = Manifest(

@@ -1,8 +1,8 @@
 """A replay transport: plays utterances in real time and times what the speaker plays.
 
-The input pushes 20 ms frames at the real pace (silence between utterances, like a microphone).
-The output consumes audio at the real pace, like a speaker: otherwise a whole answer would be
-"played" instantly and a barge-in would cut nothing.
+Used by the voice's tests and by the `replies` bench. The input pushes 20 ms frames at the real pace (silence between
+utterances, like a microphone). The output consumes audio at the real pace, like a speaker: otherwise a whole answer
+would be "played" instantly and a barge-in would cut nothing.
 """
 
 import asyncio
