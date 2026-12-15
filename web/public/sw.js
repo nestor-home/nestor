@@ -2,33 +2,25 @@
  * The admin's service worker: it shows the notifications Nestor sends (Web Push) and opens the thread on a click.
  * Nothing else: no page is cached, so that every build reaches the browser at once.
  *
- * A notification is the server's, already in the reader's language: { title, body, url, tag }. None shows while the
- * thread is in front of the person, who reads the message as it arrives.
+ * A notification is the server's, already in the reader's language: { title, body, url, tag }. Every push shows one,
+ * as browsers expect: the server sends none while the person is looking at their thread.
  */
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
-const looking = async (url) => {
-  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  return windows.some((w) => w.focused && w.visibilityState === "visible" && new URL(w.url).pathname === url);
-};
-
 self.addEventListener("push", (event) => {
   if (!event.data) return;
   const { title, body, url, tag } = event.data.json();
   event.waitUntil(
-    (async () => {
-      if (await looking(url)) return;
-      await self.registration.showNotification(title, {
-        body,
-        tag,
-        renotify: true,
-        icon: "/icon-192.png",
-        badge: "/icon-192.png",
-        data: { url },
-      });
-    })(),
+    self.registration.showNotification(title, {
+      body,
+      tag,
+      renotify: true,
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      data: { url },
+    }),
   );
 });
 

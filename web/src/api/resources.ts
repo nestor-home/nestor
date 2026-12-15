@@ -84,6 +84,8 @@ export const api = {
   addPushDevice: (device: NewPushDevice) => unwrap(client.POST("/api/v1/push/devices", { body: device })),
   removePushDevice: (id: string) =>
     done(client.DELETE("/api/v1/push/devices/{device_id}", { params: { path: { device_id: id } } })),
+  /** The thread is in front of the person: nothing rings on their devices for a while. */
+  viewingThread: () => done(client.POST("/api/v1/chat/viewing")),
 
   // system
   system: () => unwrap(client.GET("/api/v1/system")),

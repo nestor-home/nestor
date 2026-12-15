@@ -983,6 +983,8 @@ export const handlers = [
     return json(out satisfies In<"PushDeviceOut">, { status: 201 });
   }),
 
+  http.post(`${API}/chat/viewing`, ({ request }) => guard(request) ?? noContent()),
+
   http.delete(`${API}/push/devices/:id`, ({ request, params }) => {
     const refused = guard(request);
     if (refused) return refused;

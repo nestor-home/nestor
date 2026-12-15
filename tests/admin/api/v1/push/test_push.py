@@ -1,13 +1,19 @@
 """Notifications from the admin: a person turns them on for the browser they use, sees their own devices and turns one
-off; nobody sees or turns off another's. Only an https push service is taken, and without the web nothing can ring."""
+off; nobody sees or turns off another's. Only an https push service is taken, and without the web nothing can ring.
+Nothing rings while their page says the thread is in front of them; once it stops saying so, it rings again."""
 
+import asyncio
 from pathlib import Path
 
+import pytest
+
+import nestor.modules.push.service
 from nestor.modules.accounts import Role
-from nestor.modules.push import PushSubscribed, PushUnavailable, PushUnsubscribed
+from nestor.modules.conversation import AssistantTurn
+from nestor.modules.push import PushSent, PushSubscribed, PushUnavailable, PushUnsubscribed
 from nestor.testing.push import subscription
 
-from ....harness import Harness
+from ....harness import Api, Harness
 
 PHONE = subscription(endpoint="https://fcm.googleapis.com/fcm/send/phone")
 
@@ -71,3 +77,32 @@ async def test_without_the_web_notifications_cannot_be_turned_on(tmp_path: Path)
 
     assert push == {"public_key": None, "unavailable": PushUnavailable.NO_WEB}
     assert added.status_code == 409 and added.json()["error"]["code"] == "push_unavailable"
+
+
+# a push service on the household's network: refused before anything is sent, but every notification is journaled
+UNREACHABLE = "https://127.0.0.1/push/laptop"
+
+
+async def answered(admin: Harness, api: Api, viewing: bool) -> list[PushSent]:
+    """Mathis writes on his thread, his page saying it is in front of him or not; the notifications his answer rang."""
+    await api.post("/api/v1/push/devices", device(UNREACHABLE))
+    if viewing:
+        assert (await api.post("/api/v1/chat/viewing")).status_code == 204
+    assert (await api.post("/api/v1/chat/messages", {"text": "Allume le salon"})).status_code == 200
+    async with asyncio.timeout(5):
+        while not await admin.nestor.journal.history(AssistantTurn):
+            await asyncio.sleep(0.01)
+    await asyncio.sleep(0.1)  # what the answer rings, if anything
+    return await admin.nestor.journal.history(PushSent)
+
+
+async def test_nothing_rings_while_the_thread_is_in_front_of_the_person(tmp_path: Path) -> None:
+    async with Harness(tmp_path, chat=True, replies=("C'est allumé.",)) as admin:
+        assert await answered(admin, await admin.api(), viewing=True) == []
+
+
+async def test_it_rings_once_the_page_stopped_saying_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(nestor.modules.push.service, "VIEWING_S", 0.0)  # its word is already stale
+    async with Harness(tmp_path, chat=True, replies=("C'est allumé.",)) as admin:
+        [sent] = await answered(admin, await admin.api(), viewing=True)
+    assert (sent.person, sent.reached, len(sent.failed)) == ("mathis", (), 1), "tried: its push service is refused"

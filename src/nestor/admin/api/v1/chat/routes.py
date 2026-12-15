@@ -103,6 +103,13 @@ async def mark_chat_seen(request: Request, chat: Chat, body: ChatSeenIn) -> Chat
     return ChatUnreadOut(seen=seen, unread=await chat.thread.unread(nestor.journal.log, seen))
 
 
+@router.post("/chat/viewing", status_code=204)
+async def mark_chat_viewing(request: Request, chat: Chat) -> None:
+    """The thread is in front of the person (the page is visible and focused): nothing rings on their devices for the
+    next 45 seconds. The page says it on opening, every 20 seconds while it stays, and when it is in front again."""
+    state(request).nestor.push.viewing(chat.account)
+
+
 @router.get("/chat/mentions")
 async def list_chat_mentions(request: Request, chat: Chat) -> list[MentionOut]:
     """What the caller's messages can name with `@handle`: the household's people, the home's rooms, the executors,

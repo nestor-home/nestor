@@ -2,9 +2,9 @@
 
 The web is the written channel of whoever has no `reach` (`Reach`): a message Nestor writes there, an answer or one it
 brings by itself, rings every device its person turned notifications on for. A message that went to their `reach`
-rang there and is not on the thread; their own messages never ring. Whether they are looking at the thread is the
-device's to tell: the admin's service worker shows nothing while the thread is in front of them. Quiet hours change
-nothing: the device decides how it rings.
+rang there and is not on the thread; their own messages never ring. Nothing rings while the person is looking at their
+thread: the page says so while it is in front of them (`viewing`), and a device always shows what it receives, as
+browsers expect of a push. Quiet hours change nothing: the device decides how it rings.
 
 What shows is the message, shortened; of a private one (a mail), only its subject (`Notification.private`). It travels
 encrypted for the device: its push service reads nothing of it.
@@ -15,6 +15,7 @@ import base64
 import binascii
 import contextlib
 import logging
+import time
 import urllib.parse
 from collections.abc import Callable, Sequence
 
@@ -36,6 +37,7 @@ LABEL_CHARS = 80
 P256DH_BYTES = 65  # an uncompressed P-256 point
 AUTH_BYTES = 16
 PRIVATE_KEPT = 64  # private notifications remembered until their answer: one each, but one may never come
+VIEWING_S = 45.0  # how long the page's word that the thread is in front of the person holds; it says it every 20 s
 
 
 class InvalidSubscription(ContractError):
@@ -68,6 +70,8 @@ class WebPush(Component):
         self.localizer, self.locale, self.title = localizer, locale, title
         self._subscription: Subscription | None = None
         self._worker: asyncio.Task[None] | None = None
+        # by account: when their page last said the thread was in front of them; in memory only, reading is no effect
+        self._viewing: dict[str, float] = {}
 
     @property
     def unavailable(self) -> PushUnavailable | None:
@@ -133,12 +137,23 @@ class WebPush(Component):
         )
         return True
 
+    def viewing(self, account_id: str) -> None:
+        """The page of `account_id`'s thread is in front of them: nothing rings on their devices for `VIEWING_S`, unless
+        it says so again."""
+        now = time.monotonic()
+        self._viewing = {a: at for a, at in self._viewing.items() if now - at < VIEWING_S}
+        self._viewing[account_id] = now
+
+    def _looking(self, account_id: str) -> bool:
+        at = self._viewing.get(account_id)
+        return at is not None and time.monotonic() - at < VIEWING_S
+
     async def ring(self, person: PersonId, answer: AssistantTurn, *, private: str | None = None) -> None:
-        """Notify the devices of `person` of a message Nestor wrote on their thread; of a private one, only `private`.
-        A push service that does not answer leaves the other devices notified; a device that takes none any more is
-        forgotten."""
+        """Notify the devices of `person` of a message Nestor wrote on their thread, unless they are looking at it; of a
+        private one, only `private`. A push service that does not answer leaves the other devices notified; a device
+        that takes none any more is forgotten."""
         account = self.account_of(person)
-        if self.service is None or account is None:
+        if self.service is None or account is None or self._looking(account.id):  # they read it as it arrives
             return
         devices = await self.subscriptions.of(account.id)
         if not devices:

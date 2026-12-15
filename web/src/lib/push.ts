@@ -1,7 +1,34 @@
 /**
  * This browser and Web Push: whether it can take Nestor's notifications, and subscribing it with the key the server
- * gives. The service worker (`public/sw.js`, registered by `main.tsx` in a build) shows them.
+ * gives. The service worker (`public/sw.js`, registered by `main.tsx` in a build) shows every one it receives; the
+ * server sends none while the page of the thread says it is in front of the person (`useViewingThread`).
  */
+import { useEffect } from "react";
+import { api } from "@/api";
+
+/** How often a page in front of the person says so: the server forgets it after 45 seconds. */
+export const VIEWING_EVERY_MS = 20_000;
+
+/**
+ * For the page of the person's thread: while it is visible and focused, tells the server (on mounting, every 20 s, and
+ * when it comes back in front), which then rings none of their devices. A word lost on the way only lets one ring.
+ */
+export function useViewingThread(): void {
+  useEffect(() => {
+    const tell = () => {
+      if (document.visibilityState === "visible" && document.hasFocus()) void api.viewingThread().catch(() => {});
+    };
+    tell();
+    const timer = setInterval(tell, VIEWING_EVERY_MS);
+    document.addEventListener("visibilitychange", tell);
+    window.addEventListener("focus", tell);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tell);
+      window.removeEventListener("focus", tell);
+    };
+  }, []);
+}
 
 /** Why this browser cannot take notifications. */
 export type Blocked =
