@@ -110,6 +110,18 @@ journal-delivery-withheld = Rien à dire : { journal-subject }
 journal-message-requested = Message de { $by } pour { $to }
 journal-message-delivered = Message { $id } remis
 journal-message-undelivered = Message { $id } non remis
+journal-push-subscribed = { $login } a activé les notifications sur { $device }
+journal-push-unsubscribed = { $login } a désactivé les notifications sur { $device }
+journal-push-expired = Les notifications de { $login } n'arrivent plus sur { $device } : appareil oublié
+journal-push-sent = { $reached ->
+    [0] Notification pour { $login } arrivée sur aucun appareil
+    [one] Notification pour { $login } sur un appareil
+   *[other] Notification pour { $login } sur { $reached } appareils
+}{ $failed ->
+    [0] {""}
+    [one] , un n'a pas répondu
+   *[other] , { $failed } n'ont pas répondu
+}
 journal-delivery-failed = Message non transmis : { journal-subject }
 journal-detail-plan = Prévu : { $way ->
     [spoken] à voix haute sur { $spoken }

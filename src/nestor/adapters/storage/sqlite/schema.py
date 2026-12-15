@@ -117,6 +117,20 @@ CREATE TABLE read_marks (
 ) STRICT;
 """
 
+PUSH = """
+CREATE TABLE push_subscriptions (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    endpoint TEXT NOT NULL UNIQUE,  -- where the device's push service takes its notifications: one row per device
+    p256dh TEXT NOT NULL,  -- the device's public key and secret, base64url: what notifications are encrypted for
+    auth TEXT NOT NULL,
+    label TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_success_at TEXT
+) STRICT;
+CREATE INDEX push_subscriptions_by_account ON push_subscriptions (account_id, created_at);
+"""
+
 VOICES = """
 CREATE TABLE voices (
     person TEXT PRIMARY KEY,
@@ -184,5 +198,5 @@ CREATE TABLE usage_zone (
 """
 
 MIGRATIONS: tuple[str, ...] = (
-    EVENTS + MEMORIES + EPISODES + SECRETS + VERIFIERS + ACTIVITY + READ_MARKS + VOICES + USAGE,
+    EVENTS + MEMORIES + EPISODES + SECRETS + VERIFIERS + ACTIVITY + READ_MARKS + PUSH + VOICES + USAGE,
 )

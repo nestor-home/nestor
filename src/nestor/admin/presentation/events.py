@@ -98,6 +98,7 @@ from nestor.modules.memory import (
     Place,
 )
 from nestor.modules.memory.episodes import EpisodeSummarized
+from nestor.modules.push import PushExpired, PushSent, PushSubscribed, PushUnsubscribed
 from nestor.modules.satellites import (
     AudioEnd,
     MediaEnd,
@@ -187,6 +188,10 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         MessageRequested,
         MessageDelivered,
         MessageUndelivered,
+        PushSubscribed,
+        PushUnsubscribed,
+        PushExpired,
+        PushSent,
     ),
     Kind.TOOL: (
         ToolCalled,
@@ -802,6 +807,17 @@ class EventDescriber:
                 e, Message.of("journal-invitation-revoked", invitation=e.invitation_id)
             ),
             AccountLogin: self._login,
+            PushSubscribed: lambda e: self._account(e, e.account_id, "journal-push-subscribed", device=e.label),
+            PushUnsubscribed: lambda e: self._account(e, e.account_id, "journal-push-unsubscribed", device=e.label),
+            PushExpired: lambda e: self._account(e, e.account_id, "journal-push-expired", device=e.label),
+            PushSent: lambda e: self._account(
+                e,
+                e.account_id,
+                "journal-push-sent",
+                tone=Tone.NORMAL if e.reached else Tone.WARNING,
+                reached=len(e.reached),
+                failed=len(e.failed),
+            ),
             SpeakerDeclared: lambda e: self._line(
                 e,
                 Message.of("journal-speaker-declared", person=self.name(e.person)),
@@ -975,7 +991,9 @@ class EventDescriber:
         cli = by == CLI
         return self._account(event, None if cli else by, id, tone=tone, via="cli" if cli else "admin", **args)
 
-    def _account(self, event: Event, account_id: str | None, id: str, *, tone: Tone = Tone.NORMAL, **args: str) -> Line:
+    def _account(
+        self, event: Event, account_id: str | None, id: str, *, tone: Tone = Tone.NORMAL, **args: str | int
+    ) -> Line:
         account = self.accounts.accounts.get(account_id or "") if self.accounts else None
         if account is not None and "role" not in args:
             args["role"] = account.role.value
