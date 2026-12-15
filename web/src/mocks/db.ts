@@ -28,7 +28,7 @@ import { chats, type MockChat } from "./chats";
 import type { ConfigDb } from "./config";
 import * as config from "./config";
 import { day } from "./day";
-import type { MockPending, MockPerson } from "./fixtures";
+import type { MockPending, MockPerson, MockPushDevice } from "./fixtures";
 import * as fixtures from "./fixtures";
 import { brought } from "./instance";
 import { stress, stressed } from "./stress";
@@ -72,6 +72,7 @@ export interface Db {
   retired: Retired[]; // newest first
   system: SystemInfo;
   executors: Executors;
+  push: MockPushDevice[]; // every account's devices that take notifications
   updates: Updates;
   config: ConfigDb;
   voices: Record<string, Omit<Voice, "manageable">>; // by person; absent: never recorded
@@ -79,7 +80,7 @@ export interface Db {
 }
 
 /** Bumped when the shape changes; the stress fixture keeps its own copy. */
-const KEY = () => (stressed() ? "nestor.mock.db.v28.stress" : "nestor.mock.db.v28");
+const KEY = () => (stressed() ? "nestor.mock.db.v29.stress" : "nestor.mock.db.v29");
 
 export function fresh(): Db {
   const settings = config.fresh();
@@ -125,6 +126,7 @@ export function fresh(): Db {
     retired,
     system,
     executors: fixtures.executors(doc),
+    push: fixtures.pushDevices(),
     updates: fixtures.updates(),
     config: settings,
     voices: fixtures.voices(),

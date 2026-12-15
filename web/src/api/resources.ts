@@ -15,6 +15,7 @@ import type {
   MemoryQuery,
   NewAddition,
   NewInvitation,
+  NewPushDevice,
   OAuthClient,
   Role,
   ToolSettings,
@@ -76,6 +77,13 @@ export const api = {
     unwrap(client.GET("/api/v1/journal/facets", { params: { query: filters }, signal })),
   journalEvent: (position: number) =>
     unwrap(client.GET("/api/v1/journal/{position}", { params: { path: { position } } })),
+
+  // notifications on the caller's devices
+  push: () => unwrap(client.GET("/api/v1/push")),
+  pushDevices: () => unwrap(client.GET("/api/v1/push/devices")),
+  addPushDevice: (device: NewPushDevice) => unwrap(client.POST("/api/v1/push/devices", { body: device })),
+  removePushDevice: (id: string) =>
+    done(client.DELETE("/api/v1/push/devices/{device_id}", { params: { path: { device_id: id } } })),
 
   // system
   system: () => unwrap(client.GET("/api/v1/system")),

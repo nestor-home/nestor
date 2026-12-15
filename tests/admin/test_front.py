@@ -1,5 +1,6 @@
 """The web front served by the admin: its assets cached for good, every other page its `index.html`,
-and a page that says how to build it when it is not built."""
+and a page that says how to build it when it is not built. It installs as an app named after Nestor, and its
+service worker is served at the root, never cached."""
 
 from pathlib import Path
 
@@ -17,6 +18,7 @@ def built(tmp_path: Path) -> Path:
     (front / "index.html").write_text(INDEX)
     (front / "assets" / "app-3f2a1c.js").write_text("console.log('nestor')")
     (front / "favicon.svg").write_text("<svg/>")
+    (front / "sw.js").write_text("self.addEventListener('push', () => {})")
     (tmp_path / "secret.txt").write_text("outside the build")
     return front
 
@@ -54,3 +56,17 @@ async def test_an_unknown_api_address_is_never_the_front(tmp_path: Path, built: 
     async with Harness(tmp_path, front_dir=built) as admin:
         response = await admin.browser.get("/api/v2/journal")
         assert response.status_code == 404 and response.json()["error"]["code"] == "not_found"
+
+
+async def test_it_installs_as_an_app_named_after_nestor_with_its_worker_at_the_root(
+    tmp_path: Path, built: Path
+) -> None:
+    async with Harness(tmp_path, front_dir=built) as admin:
+        manifest = await admin.browser.get("/manifest.webmanifest")
+        worker = await admin.browser.get("/sw.js")
+    assert manifest.headers["content-type"] == "application/manifest+json"
+    app = manifest.json()
+    assert (app["name"], app["start_url"], app["scope"], app["display"]) == ("Richie", "/", "/", "standalone")
+    assert {i["sizes"] for i in app["icons"]} >= {"192x192", "512x512"}, "what Chrome needs to install it"
+    assert worker.status_code == 200 and worker.headers["content-type"].startswith("text/javascript")
+    assert worker.headers["cache-control"] == "no-store", "a new build reaches every browser"
