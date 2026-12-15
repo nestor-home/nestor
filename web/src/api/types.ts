@@ -141,6 +141,9 @@ export type Updates = S["UpdatesOut"];
 export type SystemInfo = S["SystemOut"];
 export type Executors = S["ExecutorsOut"];
 export type ExecutorInfo = S["ExecutorOut"];
+export type PushState = S["PushOut"];
+export type PushDevice = S["PushDeviceOut"];
+export type NewPushDevice = S["PushDeviceIn"];
 export type NestorTools = S["NestorTools"];
 export type IssuedKey = S["IssuedKeyOut"];
 

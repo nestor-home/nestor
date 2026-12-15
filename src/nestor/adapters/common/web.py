@@ -67,7 +67,7 @@ class PublicWeb:
         status, a body over the cap or a network failure. `headers` (`If-None-Match`…) go with each request."""
         if self._client is None:
             self._client = httpx.AsyncClient(
-                headers=self._headers, timeout=self._timeout_s, follow_redirects=False, transport=_public_transport()
+                headers=self._headers, timeout=self._timeout_s, follow_redirects=False, transport=public_transport()
             )
         for _ in range(REDIRECTS + 1):
             await public(url, timeout_s=self._timeout_s)
@@ -162,7 +162,7 @@ class _PublicNetwork(AnyIOBackend):
         raise httpcore.ConnectError("not a web address")
 
 
-def _public_transport() -> httpx.AsyncHTTPTransport:
+def public_transport() -> httpx.AsyncHTTPTransport:
     """httpx's transport, its connections opened by `_PublicNetwork`: httpx takes no network of its own, so its pool
     is replaced by one with the same TLS settings that uses it."""
     transport = httpx.AsyncHTTPTransport()

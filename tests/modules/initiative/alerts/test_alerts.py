@@ -307,6 +307,8 @@ async def test_a_parcel_mail_rings_once_where_the_person_is_and_the_alert_ends_w
     )
     assert [(e.alert_id, e.reason) for e in await home.journal.history(AlertEnded)] == [(alert.id, AlertEnd.RANG)]
     assert (await home.journal.history(DeliveryConsidered))[0].reason.id == "delivery-home-main-satellite"
+    told = await home.journal.history(NotificationTurn)
+    assert {t.private for t in told} == {"Votre colis Colissimo est livré"}, "his mail: only its subject may show"
     assert len(home.triage_model.requests) == 1, "an ended alert must not cost a triage"
 
 

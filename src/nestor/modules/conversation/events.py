@@ -52,6 +52,7 @@ class NotificationTurn(Event, event_type="conversation.turn.notification"):
     person: PersonId | None = None
     thread: str | None = None  # what it continues (`Notification.thread`)
     seen: tuple[FileRef, ...] = ()  # pictures a tool took, for the model to look at (`Notification.seen`)
+    private: str | None = None  # all that may show of it where others may see (`Notification.private`)
 
 
 class AssistantTurn(Event, event_type="conversation.turn.assistant"):

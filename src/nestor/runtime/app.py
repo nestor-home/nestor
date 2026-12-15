@@ -17,6 +17,7 @@ from nestor.adapters.documents import FileReader
 from nestor.adapters.i18n import FluentLocalizer, catalogue_dirs
 from nestor.adapters.oauth import HttpxTokenEndpoint
 from nestor.adapters.prices import LiteLLMCatalogue
+from nestor.adapters.push import WebPushService
 from nestor.adapters.releases import HttpReleaseFeed, PipInstaller, probe
 from nestor.adapters.storage.file import FileBlobStore
 from nestor.adapters.storage.sqlite import (
@@ -26,6 +27,7 @@ from nestor.adapters.storage.sqlite import (
     SQLiteEpisodeStore,
     SQLiteEventLog,
     SQLiteMemoryStore,
+    SQLitePushSubscriptions,
     SQLiteReadMarks,
     SQLiteUsageStore,
     SQLiteVault,
@@ -81,6 +83,7 @@ from nestor.modules.journal import Journal
 from nestor.modules.memory import Memories, SearchIndex, Tie, Ties, Upkeep
 from nestor.modules.memory.assistant import MemoryTools
 from nestor.modules.memory.episodes import Consolidator, Episodes
+from nestor.modules.push import WebPush
 from nestor.modules.satellites import LookTools, MediaSessions, Pairing, SatelliteHost, WakeWords
 from nestor.modules.system import ReleaseFeed, RestartRequested, Updates
 from nestor.modules.system.selfmap import AboutNestor
@@ -284,6 +287,18 @@ class Nestor:
         )
         # executors reach Nestor's MCP server where the admin is: its public address, and keys kept in the vault
         public_url = config.admin.public_url if config.admin else None
+        # what Nestor writes on a person's thread rings on their devices; its key is kept in the vault
+        self.push_service = WebPushService(self.vault, public_url=public_url) if self.vault is not None else None
+        self.push = WebPush(
+            self.journal,
+            SQLitePushSubscriptions(self.database),
+            self.push_service,
+            web=self.chat.channel_id if self.chat else None,
+            account_of=self.accounts.of_person,
+            localizer=self.localizer,
+            locale=config.persona.locale,
+            title=config.persona.name,
+        )
         self.executor_keys: ExecutorKeys | None = None
         if public_url and self.vault is not None:
             url = f"{public_url.rstrip('/')}{MCP_PATH}"
@@ -536,6 +551,9 @@ class Nestor:
             self.accounts.activity,
             self.accounts,
             self.read_marks,
+            *([self.push_service] if self.push_service else []),  # after the vault that keeps its key
+            self.push.subscriptions,
+            self.push,  # before anything writes on a thread: what Returns brings back on start rings too
             self.pairing,
             self.wake_words,
             *([self.media] if self.media else []),  # after the pairing: it reads who may watch

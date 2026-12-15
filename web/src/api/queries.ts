@@ -19,6 +19,8 @@ export const keys = {
   system: ["system"] as const,
   updates: ["system", "updates"] as const,
   executors: ["executors"] as const,
+  push: ["push"] as const,
+  pushDevices: ["push", "devices"] as const,
   connectors: ["connectors"] as const,
   connector: (kind: string) => ["connectors", kind] as const,
   connections: ["connections"] as const,
@@ -104,6 +106,8 @@ export const journalEventQuery = (position: number) =>
 export const systemQuery = queryOptions({ queryKey: keys.system, queryFn: api.system, refetchInterval: 15_000 });
 
 export const executorsQuery = queryOptions({ queryKey: keys.executors, queryFn: api.executors });
+export const pushQuery = queryOptions({ queryKey: keys.push, queryFn: api.push, staleTime: Infinity });
+export const pushDevicesQuery = queryOptions({ queryKey: keys.pushDevices, queryFn: api.pushDevices });
 /** The feed is read by Nestor once a day: asking hourly is plenty. */
 export const updatesQuery = queryOptions({
   queryKey: keys.updates,

@@ -29,6 +29,7 @@ from nestor.admin.api.v1.journal import routes as journal
 from nestor.admin.api.v1.media import routes as media
 from nestor.admin.api.v1.memories import routes as memories
 from nestor.admin.api.v1.messages import routes as messages
+from nestor.admin.api.v1.push import routes as push
 from nestor.admin.api.v1.satellites import routes as satellites
 from nestor.admin.api.v1.security import json_only
 from nestor.admin.api.v1.session import routes as session
@@ -70,6 +71,7 @@ RESOURCES = (
     home,
     agent,
     chat,
+    push,
     connectors,
     connections,
     satellites,

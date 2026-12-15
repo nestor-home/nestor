@@ -70,6 +70,13 @@ const fail = (status: number, code: In<"ErrorDetail">["code"], args: Record<stri
   );
 };
 
+/** The key notifications are signed with: what a browser subscribes with (RFC 8291's example key). */
+const PUSH_KEY = "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
+
+/** An account's devices that take notifications, as the API lists them. */
+const pushDevicesOf = (account: string | null): In<"PushDeviceOut">[] =>
+  db.push.filter((d) => d.account_id === account).map(({ account_id: _, ...device }) => device);
+
 /** What Nestor answers when a thing is missing, by thing (`not_found` when it says no more). */
 const MISSING = {
   account: "not_found",
@@ -984,6 +991,45 @@ export const handlers = [
         components: db.system.components,
       } satisfies In<"SystemOut">),
   ),
+
+  // -- notifications on the signed-in person's devices ------------------------------------------------
+  http.get(
+    `${API}/push`,
+    ({ request }) => guard(request) ?? json({ public_key: PUSH_KEY, unavailable: null } satisfies In<"PushOut">),
+  ),
+
+  http.get(`${API}/push/devices`, ({ request }) => guard(request) ?? json(pushDevicesOf(db.signedIn))),
+
+  http.post(`${API}/push/devices`, async ({ request }) => {
+    const refused = guard(request);
+    if (refused) return refused;
+    const body = (await request.json()) as In<"PushDeviceIn">;
+    if (!body.endpoint.startsWith("https://")) return fail(400, "push_subscription_invalid");
+    const device = {
+      account_id: db.signedIn ?? "",
+      id: newId("dev"),
+      label: body.label ?? "",
+      endpoint: body.endpoint,
+      created_at: new Date().toISOString(),
+      last_success_at: null,
+    };
+    db.push = [...db.push.filter((d) => d.endpoint !== body.endpoint), device];
+    save();
+    const { account_id: _, ...out } = device;
+    return json(out satisfies In<"PushDeviceOut">, { status: 201 });
+  }),
+
+  http.post(`${API}/chat/viewing`, ({ request }) => guard(request) ?? noContent()),
+
+  http.delete(`${API}/push/devices/:id`, ({ request, params }) => {
+    const refused = guard(request);
+    if (refused) return refused;
+    const device = db.push.find((d) => d.id === params.id && d.account_id === db.signedIn);
+    if (!device) return fail(404, "push_device_unknown");
+    db.push = db.push.filter((d) => d !== device);
+    save();
+    return noContent();
+  }),
 
   http.get(`${API}/executors`, ({ request }) => guard(request) ?? json(db.executors satisfies In<"ExecutorsOut">)),
 

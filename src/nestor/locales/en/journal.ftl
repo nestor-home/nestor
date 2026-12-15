@@ -111,6 +111,18 @@ journal-delivery-withheld = Nothing to tell: { journal-subject }
 journal-message-requested = Message from { $by } for { $to }
 journal-message-delivered = Message { $id } delivered
 journal-message-undelivered = Message { $id } not delivered
+journal-push-subscribed = { $login } turned notifications on for { $device }
+journal-push-unsubscribed = { $login } turned notifications off for { $device }
+journal-push-expired = Notifications of { $login } no longer reach { $device }: forgotten
+journal-push-sent = { $reached ->
+    [0] Notification for { $login } reached no device
+    [one] Notification for { $login } on one device
+   *[other] Notification for { $login } on { $reached } devices
+}{ $failed ->
+    [0] {""}
+    [one] , one did not answer
+   *[other] , { $failed } did not answer
+}
 journal-delivery-failed = Message not passed on: { journal-subject }
 journal-detail-plan = Planned: { $way ->
     [spoken] aloud on { $spoken }

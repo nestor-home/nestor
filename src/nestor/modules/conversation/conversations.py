@@ -122,6 +122,7 @@ class Turn:
                 person=person,
                 thread=notification.thread,
                 seen=notification.seen,
+                private=notification.private,
             )
         )
 

@@ -11,6 +11,7 @@ from nestor.adapters.storage.sqlite.connectors import GENERATE, SealedReader, SQ
 from nestor.adapters.storage.sqlite.database import SQLiteDatabase
 from nestor.adapters.storage.sqlite.journal import SQLiteEventLog
 from nestor.adapters.storage.sqlite.memory import SQLiteEpisodeStore, SQLiteMemoryStore
+from nestor.adapters.storage.sqlite.push import SQLitePushSubscriptions
 from nestor.adapters.storage.sqlite.usage import SQLiteUsageStore
 
 __all__ = [
@@ -20,6 +21,7 @@ __all__ = [
     "SQLiteEpisodeStore",
     "SQLiteEventLog",
     "SQLiteMemoryStore",
+    "SQLitePushSubscriptions",
     "SQLiteReadMarks",
     "SQLiteUsageStore",
     "SQLiteVault",

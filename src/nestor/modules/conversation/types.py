@@ -107,7 +107,9 @@ class Notification:
 
     `thread` is what it continues: an alert that rings again and the tasks started from its turns share one, so that
     what was told in it is read back before the next one is answered, and only what is new is told. `acts`: its turn
-    may call tools; a message passed on from someone is only told, whoever decided acts in their own conversation."""
+    may call tools; a message passed on from someone is only told, whoever decided acts in their own conversation.
+    `private`: its content is the person's own (a mail), and this is all that may show of it where others may see (its
+    subject, on a locked phone); `None` when nothing in it is private."""
 
     text: str
     about: About
@@ -116,6 +118,7 @@ class Notification:
     files: tuple[FileRef, ...] = ()  # what a tool made, to go with the answer
     thread: str | None = None
     seen: tuple[FileRef, ...] = ()  # pictures a tool took, for the model to look at
+    private: str | None = None
 
     def __post_init__(self) -> None:
         if len(self.text) > NOTIFICATION_CHARS:
