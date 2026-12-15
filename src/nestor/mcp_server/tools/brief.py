@@ -9,7 +9,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from nestor.core import ContractError, shorten
 from nestor.mcp_server.access import TaskAccess
 from nestor.modules.cognition.delegation import READ_TURNS, TURN_CHARS
-from nestor.modules.memory.episodes.transcript import transcript
+from nestor.modules.conversation import transcript
 
 BRIEF_LINES = 40  # of the conversation the instruction came from
 

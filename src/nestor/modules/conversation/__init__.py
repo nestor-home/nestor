@@ -42,6 +42,7 @@ from nestor.modules.conversation.service import (
 )
 from nestor.modules.conversation.speakers import Speakers
 from nestor.modules.conversation.titles import ConversationTitles
+from nestor.modules.conversation.transcript import transcript
 from nestor.modules.conversation.types import (
     SILENT,
     About,
@@ -107,4 +108,5 @@ __all__ = [
     "TurnContext",
     "UserTurn",
     "WhoIsHome",
+    "transcript",
 ]
