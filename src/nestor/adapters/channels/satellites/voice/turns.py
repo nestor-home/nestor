@@ -24,6 +24,7 @@ from pipecat.frames.frames import (
     BotStoppedSpeakingFrame,
     Frame,
     InterimTranscriptionFrame,
+    TranscriptionFinalizedFrame,
     TranscriptionFrame,
     UserTurnResponseCancelFrame,
     VADUserStartedSpeakingFrame,
@@ -113,6 +114,7 @@ class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
         self._match = NormalizedMatch()
         self._in_turn = False
         self._paused = False  # speech stopped since it last started in this turn
+        self._transcribed = False  # and the speech since then was transcribed: the words are the turn's so far
         self._parts: list[TextPartForConcatenation] = []  # what was transcribed in this turn
         self._speculated: str | None = None  # the words of the speculation in flight
         self._timer: asyncio.Task[None] | None = None
@@ -130,7 +132,7 @@ class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
         await super().cleanup()
 
     async def _reset(self) -> None:
-        self._parts, self._paused = [], False
+        self._parts, self._paused, self._transcribed = [], False, False
         await super()._reset()
         await self._withdraw()  # a turn that ended unresolved (the stop watchdog, the session's end)
 
@@ -139,12 +141,13 @@ class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
             self._parts.append(TextPartForConcatenation(frame.text, frame.includes_inter_frame_spaces))
         await super().process_frame(frame)
         if isinstance(frame, VADUserStartedSpeakingFrame):
-            self._paused = False
+            self._paused = self._transcribed = False
             await self._withdraw()  # speaking again: the turn was not over
         elif isinstance(frame, VADUserStoppedSpeakingFrame):
             self._paused = True
             await self._speculate()
-        elif isinstance(frame, TranscriptionFrame):
+        elif isinstance(frame, TranscriptionFrame | TranscriptionFinalizedFrame):
+            self._transcribed = True
             await self._speculate()
         elif isinstance(frame, UserTurnResponseCancelFrame):
             await self._take()  # withdrawn (by this strategy, or the turn): nothing more to withdraw
@@ -162,22 +165,20 @@ class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
         )
 
     async def _speculate(self) -> None:
-        """Answer the words heard so far, at a pause in the turn; again when more come."""
+        """Answer the words heard so far, at a pause in the turn once its speech is transcribed; again when more
+        come."""
         words = concatenate_aggregated_text(self._parts)
-        if not (self._in_turn and self._paused and words.strip()):
+        if not (self._in_turn and self._paused and self._transcribed and words.strip()) or words == self._speculated:
             return
         await self._withdraw()
         self._speculated = words
-        self._timer = self.task_manager.create_task(self._expire(words), f"{self}::expire")
+        self._timer = self.task_manager.create_task(self._expire(), f"{self}::expire")
         # the aggregator answers the turn's words it holds, which are these: nothing to add to them
         await self.start_user_turn_speculation(UserTurnSpeculation(text=""))
 
-    async def _expire(self, words: str) -> None:
+    async def _expire(self) -> None:
         await asyncio.sleep(self._timeout_s)
-        self._timer = None
-        if self._speculated == words:
-            self._speculated = None
-            await self.cancel_user_turn_speculation()
+        await self._withdraw()
 
     async def _withdraw(self) -> None:
         if await self._take() is not None:

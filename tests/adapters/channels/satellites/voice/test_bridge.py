@@ -23,10 +23,12 @@ from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.tests.utils import SleepFrame, run_test
 
 from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, PlayedText
+from nestor.adapters.channels.satellites.voice.listener import VoiceListener
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.core import PersonId
 from nestor.modules.channels import Address, Assistant, InboundMessage, Reply, Sender, Signal
+from nestor.modules.identity import Heard
 from nestor.modules.satellites import Sleep, Wake
 from nestor.testing.channels import ScriptedAssistant
 
@@ -114,14 +116,12 @@ def before(frames: list[Frame], first: type[Frame], then: type[Frame]) -> bool:
     )
 
 
-@pytest.mark.parametrize("context_frame_too", [False, True], ids=["confirmed", "confirmed, then its context frame"])
-async def test_a_turn_answered_from_its_pause_goes_out_once_it_ends_on_the_same_words(context_frame_too: bool) -> None:
-    """The reply starts at the pause, provisional: it goes out only behind the turn's end, and the turn is answered
-    once, even when its context frame follows (a speculation withdrawn as the turn ended)."""
+async def test_a_turn_answered_from_its_pause_goes_out_once_it_ends_with_the_answer_standing() -> None:
+    """The reply starts at the pause, provisional: it goes out only behind the turn's end, which confirms it."""
     assistant = ScriptedAssistant(lambda _: ANSWER)
     bridge = await bridge_for(assistant)
-    frames = [turn("Allume le salon", speculation=True), SleepFrame(0.2), ended("Allume le salon")]
-    down = await run(bridge, [*frames, *([turn("Allume le salon")] if context_frame_too else []), SleepFrame(0.2)])
+    frames = [turn("Allume le salon", speculation=True), SleepFrame(0.2), ended("Allume le salon"), SleepFrame(0.2)]
+    down = await run(bridge, frames)
 
     [reply] = assistant.replies
     assert reply.confirmed and not reply.dropped
@@ -130,28 +130,48 @@ async def test_a_turn_answered_from_its_pause_goes_out_once_it_ends_on_the_same_
     assert bridge.anticipated
 
 
-async def test_an_answer_started_at_a_pause_is_dropped_when_the_turn_ends_on_other_words() -> None:
+@pytest.mark.parametrize("withdrawn_by", [UserTurnResponseCancelFrame, InterruptionFrame, UserStartedSpeakingFrame])
+async def test_an_answer_started_at_a_pause_and_withdrawn_is_dropped_and_the_turn_answered_on_its_own(
+    withdrawn_by: type[Frame],
+) -> None:
+    """Speech again, or a turn ending on other words: the reply is dropped, and the turn's own context frame is
+    answered."""
     assistant = ScriptedAssistant(lambda m: f"Réponse à {m.text}.")
-    frames = [turn("Allume le", speculation=True), SleepFrame(0.1), ended("Allume le salon"), turn("Allume le salon")]
-    down = await run(await bridge_for(assistant), [*frames, SleepFrame(0.2)])
+    frames = [turn("Allume le", speculation=True), SleepFrame(0.1), withdrawn_by(), SleepFrame(0.1)]
+    down = await run(
+        await bridge_for(assistant), [*frames, ended("Allume le salon"), turn("Allume le salon"), SleepFrame(0.2)]
+    )
 
     first, second = assistant.replies
     assert first.dropped and second.confirmed
     assert spoken(down) == "Réponse à Allume le salon."
 
 
-@pytest.mark.parametrize("withdrawn_by", [UserTurnResponseCancelFrame, InterruptionFrame])
-async def test_speech_again_drops_the_answer_started_at_the_pause_and_the_same_words_are_answered_once_said(
-    withdrawn_by: type[Frame],
-) -> None:
-    """Withdrawn, the reply is dropped; should the turn end on those very words, they are answered then."""
-    assistant = ScriptedAssistant(lambda _: ANSWER)
-    frames = [turn("Allume le salon", speculation=True), SleepFrame(0.1), withdrawn_by(), SleepFrame(0.1)]
-    down = await run(await bridge_for(assistant), [*frames, ended("Allume le salon"), SleepFrame(0.2)])
+LEA = Heard(space="s", voiceprint=(1.0,), duration_s=1.0, person=PersonId("lea"), score=0.9, margin=0.8)
 
-    first, second = assistant.replies
-    assert first.dropped and second.confirmed
-    assert spoken(down) == ANSWER
+
+class _SlowToTell(VoiceListener):
+    """Who spoke takes a while to tell: the turn may be withdrawn meanwhile."""
+
+    async def heard(self, wait_s: float) -> Heard | None:
+        await asyncio.sleep(0.2)
+        return LEA
+
+
+async def test_an_answer_withdrawn_while_who_spoke_is_told_never_starts() -> None:
+    assistant = ScriptedAssistant(lambda m: f"Réponse à {m.text}.", voice=LEA)
+    wake = FakeLink().wake
+    await wake.audio(True)
+    await wake.wake(Wake.MANUAL)
+    gate = WakeGate(wake, listen_s=60, idle_s=60, question_s=60)
+    bridge = AssistantBridge(
+        assistant, address=ROOM, device=DEVICE, played=PlayedText(gate.played), gate=gate,
+        listener=_SlowToTell(assistant, ROOM),
+    )  # fmt: skip
+    frames = [turn("Allume le", speculation=True), SleepFrame(0.05), UserTurnResponseCancelFrame(), SleepFrame(0.3)]
+    await run(bridge, [*frames, ended("Allume le salon"), turn("Allume le salon"), SleepFrame(0.5)])
+
+    assert [m.text for m in assistant.messages] == ["Allume le salon"]
 
 
 async def test_without_voice_recognition_nothing_is_heard_and_the_turn_says_nobody() -> None:

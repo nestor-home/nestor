@@ -221,6 +221,7 @@ class _Open:
     last: datetime  # when its latest turn began, or ended once it did
     people: dict[PersonId | None, None] = field(default_factory=dict)  # who spoke or was told in it, once each
     medium: Medium | None = None  # of its latest turn a person opened
+    answered: str | None = None  # what Nestor said last in it
 
 
 class Conversations:
@@ -318,11 +319,11 @@ class Conversations:
         return None
 
     async def last_answered(self, address: Address, conversation: str | None) -> str | None:
-        """What Nestor said last in `conversation`, if anything: what words heard there may answer."""
-        if conversation is None:
-            return None
-        latest = await self.journal.history(AssistantTurn, session=address.session, newest_first=True, limit=1)
-        return next((a.text for a in latest if a.exchange and a.exchange.conversation_id == conversation), None)
+        """What Nestor said last in `conversation`, while it is the session's open one: what words heard there may
+        answer."""
+        await self._load()
+        current = self._open.get(address)
+        return current.answered if current is not None and current.id == conversation else None
 
     async def opened(self, address: Address, conversation: str | None, *, limit: int) -> list[str]:
         """The words that opened the latest turns of `conversation`, at most `limit`, oldest first: a person's, the
@@ -427,6 +428,8 @@ class Conversations:
             current.people[event.person] = None
         if isinstance(event, UserTurn):
             current.medium = event.medium
+        if isinstance(event, AssistantTurn):
+            current.answered = event.text
 
 
 def _files(event: Event) -> Sequence[Attached]:

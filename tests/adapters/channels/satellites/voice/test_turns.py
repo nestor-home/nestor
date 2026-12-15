@@ -167,7 +167,11 @@ def said(frames: list[Frame]) -> list[str]:
 
 async def test_the_answer_starts_at_the_pause_and_the_turn_ending_on_the_same_words_asks_no_other() -> None:
     frames = await turn_frames(
-        VADUserStartedSpeakingFrame(), _final("Allume le salon"), VADUserStoppedSpeakingFrame(), SILENCE
+        VADUserStartedSpeakingFrame(),
+        _final("Allume le salon"),
+        VADUserStoppedSpeakingFrame(),
+        TranscriptionFinalizedFrame(),  # nothing more: the same words
+        SILENCE,
     )
     assert said(frames) == ["ahead: Allume le salon", "ended: Allume le salon"]
 
@@ -191,6 +195,20 @@ async def test_speaking_again_or_more_words_at_the_pause_withdraw_the_answer_and
         "ahead: Allume le salon et la cuisine",
         "ended: Allume le salon et la cuisine",
     ]
+
+
+async def test_a_pause_waits_for_its_speech_to_be_transcribed_before_the_answer_starts() -> None:
+    """The words of the speech before a pause come after it: nothing starts on the earlier words alone."""
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        _words("Allume"),
+        VADUserStoppedSpeakingFrame(),
+        VADUserStartedSpeakingFrame(),
+        VADUserStoppedSpeakingFrame(),
+        _final("le salon"),
+        SILENCE,
+    )
+    assert said(frames) == ["ahead: Allume", "withdrawn", "ahead: Allume le salon", "ended: Allume le salon"]
 
 
 async def test_speech_again_without_new_words_is_answered_ahead_anew_at_the_next_pause() -> None:

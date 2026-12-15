@@ -9,9 +9,9 @@ the same turn (a sentence said in two goes). Turns only reach the assistant whil
 and announcements wait until it sleeps and nobody speaks near it.
 
 A turn is answered from its first pause (a speculative `LLMContextFrame`, `turns.py`): the reply is provisional
-(`Assistant.respond(provisional=True)`), nothing of it reaches the synthesis until the turn ends on the same words
-(the aggregator's `LLMContextUserTurnFrame`, ordered with the turn's frames), which confirms it; anything else drops
-it.
+(`Assistant.respond(provisional=True)`), nothing of it reaches the synthesis until the turn ends with it still standing
+(the aggregator's `LLMContextUserTurnFrame`, ordered with the turn's frames), which confirms it. The stop strategy
+withdraws it otherwise (`UserTurnResponseCancelFrame`), and the turn's own `LLMContextFrame` follows.
 """
 
 import asyncio
@@ -97,12 +97,10 @@ class _Answer:
 
 @dataclass(slots=True)
 class _Speculation:
-    """A turn heard to a pause, which may not be over: its words, and the reply started on them (none when the turn
-    goes on with an earlier reply, or once it was withdrawn: the turn ending on these words is answered then)."""
+    """A turn heard to a pause, which may not be over, and the reply started on it: none when the turn goes on with
+    an earlier reply, which its end continues."""
 
-    text: str
     answer: _Answer | None = None
-    void: bool = False  # withdrawn: no reply starts on it any more
 
 
 class AssistantBridge(FrameProcessor):
@@ -148,7 +146,6 @@ class AssistantBridge(FrameProcessor):
         self._answer: _Answer | None = None
         self._held: _Answer | None = None  # cut before a word of it was heard: the next turn may go on with it
         self._speculation: _Speculation | None = None  # the turn heard to a pause, answered ahead
-        self._answered_turn = False  # the turn that just ended was answered ahead: its context frame is not
         self.anticipated = False  # the last turn answered was answered ahead
         self._bot_speaking = False
         self._speaking = asyncio.Lock()  # a response's frames are never interleaved with another's
@@ -166,21 +163,14 @@ class AssistantBridge(FrameProcessor):
         if isinstance(frame, LLMContextFrame):
             text = _last_user_text(frame.context)
             frame.context.set_messages([])  # the conversation lives in the assistant, not in the pipeline
-            answered, self._answered_turn = self._answered_turn, False
-            if frame.speculation:
-                await self._speculate(text)
-            elif not answered:
-                await self._on_turn(text)
+            await (self._speculate(text) if frame.speculation else self._on_turn(text))
             return
         if isinstance(frame, LLMContextUserTurnFrame) and not frame.speculation:
             await self._turn_ended(frame.text.strip())
-        elif isinstance(frame, UserTurnResponseCancelFrame):
-            await self._withdraw()
-        elif isinstance(frame, UserStartedSpeakingFrame):
-            self._answered_turn = False
-            await self._forget()  # a new turn: what was heard before ended without it
+        elif isinstance(frame, UserTurnResponseCancelFrame | UserStartedSpeakingFrame):
+            await self._forget()  # withdrawn, or a new turn: what was heard before ended without it
         elif isinstance(frame, InterruptionFrame):
-            await self._withdraw()
+            await self._forget()
             answer = await self._drop()  # before the interruption goes on, so no text follows it
             await self.push_frame(frame, direction)
             if answer is not None and not self._bot_speaking and self._unheard(answer):
@@ -233,27 +223,23 @@ class AssistantBridge(FrameProcessor):
     async def _speculate(self, text: str) -> None:
         """Answer a turn heard to a pause, provisionally, unless it goes on with an earlier reply."""
         await self._forget()
-        if not text or not self._gate.awake:
+        self._speculation = speculation = _Speculation()
+        if not self._gate.awake:  # its end tells (`_on_turn`)
             return
-        self._speculation = speculation = _Speculation(text)
         if self._held is not None or (self._answer is not None and self._unheard(self._answer)):
             return  # it goes on with that reply, which only the turn's end may stop
         message = await self._message(text)
-        if speculation.void or self._speculation is not speculation:  # withdrawn meanwhile
+        if self._speculation is not speculation:  # withdrawn meanwhile
             return
         reply = self._assistant.respond(message, provisional=True)
         speculation.answer = self._answering(reply, LLMFullResponseStartFrame(), provisional=True)
 
     async def _turn_ended(self, text: str) -> None:
-        """The turn ended on `text`: a reply started on the same words goes out; on other words it is dropped, and
-        the turn's own context frame follows."""
+        """The turn ended on `text` with a speculation still standing, which confirms it: no context frame follows.
+        Without one (never started, or withdrawn), the turn's own context frame follows."""
         speculation, self._speculation = self._speculation, None
-        self._answered_turn = False
-        if speculation is None or speculation.text != text:
-            if speculation is not None:
-                await self._drop_provisional(speculation.answer)
+        if speculation is None:
             return
-        self._answered_turn = True
         answer = speculation.answer
         if answer is None or answer.stream is None or answer.stream.done():  # never started, or failed: as any turn
             await self._drop_provisional(answer)
@@ -269,17 +255,11 @@ class AssistantBridge(FrameProcessor):
         self._answer = answer
         await answer.reply.confirm()
 
-    async def _withdraw(self) -> None:
-        """The turn heard to a pause goes on: the reply started on it is dropped. Its words stay, should the turn end
-        on them as they are."""
-        if (speculation := self._speculation) is not None:
-            speculation.void = True
-            answer, speculation.answer = speculation.answer, None
-            await self._drop_provisional(answer)
-
     async def _forget(self) -> None:
-        await self._withdraw()
-        self._speculation = None
+        """The turn heard to a pause went on: the reply started on it is dropped."""
+        speculation, self._speculation = self._speculation, None
+        if speculation is not None:
+            await self._drop_provisional(speculation.answer)
 
     async def _drop_provisional(self, answer: _Answer | None) -> None:
         if answer is None:

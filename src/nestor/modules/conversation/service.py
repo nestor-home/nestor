@@ -440,7 +440,6 @@ class AgentReply(Reply):
             self._holds.add(_Hold.ADDRESSED)
         self._flowing = asyncio.Event()  # nothing holds it back any more
         self._pending: list[str] = []  # what it wrote while held back
-        self._dropped = False
         if not provisional:
             self._confirmed.set()
         if not self._holds:
@@ -469,10 +468,10 @@ class AgentReply(Reply):
             await self._worker  # surface a bug in the agent instead of ending silently
 
     async def confirm(self) -> None:
-        if self._dropped:
-            raise ContractError("a dropped reply cannot be confirmed")
         if self._confirmed.is_set():
             return
+        if self._interrupted:  # unconfirmed, it was dropped
+            raise ContractError("a dropped reply cannot be confirmed")
         self._confirmed.set()
         if self._worker is not None and not self._worker.done():
             self._agent.replies.set(self, ReplyPhase.THINKING)
@@ -483,9 +482,9 @@ class AgentReply(Reply):
     async def drop(self) -> None:
         if self._confirmed.is_set():
             raise ContractError("a confirmed reply is interrupted, not dropped")
-        if self._dropped:
+        if self._interrupted:
             return
-        self._dropped = self._interrupted = True
+        self._interrupted = True
         await self._stop()
         self._chunks.put_nowait(None)
 
@@ -631,7 +630,7 @@ class AgentReply(Reply):
             if not await self._done_at_home():
                 await self._if_addressed(self._answer(turn.exchange.conversation_id), conversation)
         else:
-            await self._if_addressed(self._ahead(conversation, (words, kept)), conversation)
+            await self._if_addressed(self._ahead(conversation), conversation)
         await self._end_message()
 
     async def _if_addressed(self, answering: Coroutine[None, None, None], conversation: str | None) -> None:
@@ -649,11 +648,15 @@ class AgentReply(Reply):
             if addressed:
                 self._release(_Hold.ADDRESSED)
             else:
-                answer.cancel()
-                self._message.clear()
-                self._pending.clear()
+                self._discard(answer)
         if not addressed:
             await (await self._written()).withheld(checked=True)
+
+    def _discard(self, answering: asyncio.Task[None]) -> None:
+        """Stop the answer held back, and forget what it wrote: none of it comes out."""
+        answering.cancel()
+        self._message.clear()
+        self._pending.clear()
 
     def _write(self) -> None:
         """Start writing the person's message, once it is known complete and read: it opens the turn."""
@@ -715,25 +718,23 @@ class AgentReply(Reply):
         self._signal(Signal.DONE)
         return True
 
-    async def _ahead(self, conversation: str | None, said: Said) -> None:
+    async def _ahead(self, conversation: str | None) -> None:
         """The answer while the message may not be complete: the model starts on it as if said, and the home system's
         own assistant tries meanwhile to recognise an action, which stops the model. Nothing comes out until the
         message is confirmed and the home has told."""
         commands = self._local()
         if commands is None:
-            await self._answer(conversation, unwritten=said)
+            await self._answer(conversation, unwritten=self._said)
             return
         self._holds.add(_Hold.HOME)
         async with asyncio.TaskGroup() as group:
-            answering = group.create_task(self._answer(conversation, unwritten=said))
+            answering = group.create_task(self._answer(conversation, unwritten=self._said))
             found = await commands.recognise(self._words, self._agent.persona.primary_language)
             if isinstance(found, Passed):  # the model's: what it writes comes out once confirmed
                 await self._at_home(commands, found)
                 self._release(_Hold.HOME)
             else:  # the home's: the model is not needed
-                answering.cancel()
-                self._message.clear()
-                self._pending.clear()
+                self._discard(answering)
         if isinstance(found, Passed):
             return
         done = await self._at_home(commands, found)
