@@ -134,9 +134,7 @@ class HomeAssistantSettings(AdapterSettings):
 
     def covers(self, domain: str, device_class: str | None, name: str) -> bool:
         """Whether acting on this entity is sensitive, or restricted: never on Assist's quick path."""
-        return self.sensitive.covers(domain, device_class, name) or self.never_from_satellites.covers(
-            domain, device_class, name
-        )
+        return any(t.covers(domain, device_class, name) for t in (self.sensitive, self.never_from_satellites))
 
     @property
     def local(self) -> AssistSettings | None:

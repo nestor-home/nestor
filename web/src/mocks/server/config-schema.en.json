@@ -11366,7 +11366,7 @@
                 "suggest_keys": null,
                 "suggest_values": null,
                 "variants": null,
-                "title": "Calls to confirm",
+                "title": "Sensitive calls",
                 "help": "By what they act on, e.g. locks, the alarm, the garage. Asked on a satellite, done at once."
               }
             },
@@ -13038,7 +13038,7 @@
                     "suggest_keys": null,
                     "suggest_values": null,
                     "variants": null,
-                    "title": "Calls to confirm",
+                    "title": "Sensitive calls",
                     "help": "By what they act on, e.g. locks, the alarm, the garage. Asked on a satellite, done at once."
                   }
                 },
@@ -13588,7 +13588,7 @@
                 "suggest_keys": null,
                 "suggest_values": null,
                 "variants": null,
-                "title": "Actions to confirm",
+                "title": "Sensitive actions",
                 "help": "Asked on a satellite, an action on what matches is done at once; elsewhere the person confirms it first. Lights, heating and media never need it."
               }
             },

@@ -11366,7 +11366,7 @@
                 "suggest_keys": null,
                 "suggest_values": null,
                 "variants": null,
-                "title": "Appels à confirmer",
+                "title": "Appels sensibles",
                 "help": "Selon ce sur quoi ils agissent, ex. serrures, alarme, garage. Demandés sur un satellite, faits tout de suite."
               }
             },
@@ -13038,7 +13038,7 @@
                     "suggest_keys": null,
                     "suggest_values": null,
                     "variants": null,
-                    "title": "Appels à confirmer",
+                    "title": "Appels sensibles",
                     "help": "Selon ce sur quoi ils agissent, ex. serrures, alarme, garage. Demandés sur un satellite, faits tout de suite."
                   }
                 },
@@ -13588,7 +13588,7 @@
                 "suggest_keys": null,
                 "suggest_values": null,
                 "variants": null,
-                "title": "Actions à confirmer",
+                "title": "Actions sensibles",
                 "help": "Demandée sur un satellite, une action sur ce qui correspond est faite tout de suite ; ailleurs, la personne la confirme d'abord. Lumières, chauffage et médias jamais."
               }
             },

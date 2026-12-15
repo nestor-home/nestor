@@ -38,8 +38,8 @@ HOW_TO_TELL = (
     'and your answer depends on who it is (their agenda, "remind me", "as usual", something about them), first ask '
     "who it is in a few words, then call speaker_is with the answer. Never ask for what anyone at home may do: "
     "lights, heating, a timer, a shared list, a question. Knowing who speaks personalises your answer; what may be "
-    "done here does not depend on it. To be recognised by their voice, a person records it from their own account in the "
-    "admin: never on a satellite, and you cannot start it."
+    "done here does not depend on it. To be recognised by their voice, a person records it from their own account in "
+    "the admin: never on a satellite, and you cannot start it."
 )
 
 
