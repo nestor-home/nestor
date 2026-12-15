@@ -29,6 +29,7 @@ class TurnSettings:
     incomplete_stop_s: float = 1.5  # silence after which a turn Smart Turn judges incomplete is given anyway
     stop_timeout_s: float = 5.0  # a turn that no strategy ends is ended after this silence
     long_speech_s: float = 1.2  # speech this long over the assistant cuts it off, even mistranscribed
+    speculation_s: float = 5.0  # an answer started at a pause that the turn neither confirms nor withdraws is dropped
 
 
 class VoiceSettings(BaseModel):

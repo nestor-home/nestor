@@ -4,16 +4,19 @@ import asyncio
 from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
+import pytest
 from pipecat.frames.frames import (
     Frame,
     InputAudioRawFrame,
     InterruptionFrame,
     LLMContextFrame,
+    LLMContextUserTurnFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
     TTSTextFrame,
     UserStartedSpeakingFrame,
+    UserTurnResponseCancelFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -100,10 +103,55 @@ async def test_turns_without_words_are_not_sent() -> None:
     assert not assistant.messages
 
 
-async def test_a_speculative_turn_is_not_answered() -> None:
-    assistant = ScriptedAssistant(lambda _: "Oui.")
-    await run(await bridge_for(assistant), [turn("Allume", speculation=True), SleepFrame(0.1)])
-    assert not assistant.messages
+def ended(text: str) -> LLMContextUserTurnFrame:
+    """The aggregator writes the turn that ended, in order with its frames."""
+    return LLMContextUserTurnFrame(text=text, timestamp="")
+
+
+def before(frames: list[Frame], first: type[Frame], then: type[Frame]) -> bool:
+    return next(i for i, f in enumerate(frames) if isinstance(f, first)) < next(
+        i for i, f in enumerate(frames) if isinstance(f, then)
+    )
+
+
+@pytest.mark.parametrize("context_frame_too", [False, True], ids=["confirmed", "confirmed, then its context frame"])
+async def test_a_turn_answered_from_its_pause_goes_out_once_it_ends_on_the_same_words(context_frame_too: bool) -> None:
+    """The reply starts at the pause, provisional: it goes out only behind the turn's end, and the turn is answered
+    once, even when its context frame follows (a speculation withdrawn as the turn ended)."""
+    assistant = ScriptedAssistant(lambda _: ANSWER)
+    bridge = await bridge_for(assistant)
+    frames = [turn("Allume le salon", speculation=True), SleepFrame(0.2), ended("Allume le salon")]
+    down = await run(bridge, [*frames, *([turn("Allume le salon")] if context_frame_too else []), SleepFrame(0.2)])
+
+    [reply] = assistant.replies
+    assert reply.confirmed and not reply.dropped
+    assert spoken(down) == ANSWER
+    assert before(down, LLMContextUserTurnFrame, LLMFullResponseStartFrame), "nothing of it before the turn ended"
+    assert bridge.anticipated
+
+
+async def test_an_answer_started_at_a_pause_is_dropped_when_the_turn_ends_on_other_words() -> None:
+    assistant = ScriptedAssistant(lambda m: f"Réponse à {m.text}.")
+    frames = [turn("Allume le", speculation=True), SleepFrame(0.1), ended("Allume le salon"), turn("Allume le salon")]
+    down = await run(await bridge_for(assistant), [*frames, SleepFrame(0.2)])
+
+    first, second = assistant.replies
+    assert first.dropped and second.confirmed
+    assert spoken(down) == "Réponse à Allume le salon."
+
+
+@pytest.mark.parametrize("withdrawn_by", [UserTurnResponseCancelFrame, InterruptionFrame])
+async def test_speech_again_drops_the_answer_started_at_the_pause_and_the_same_words_are_answered_once_said(
+    withdrawn_by: type[Frame],
+) -> None:
+    """Withdrawn, the reply is dropped; should the turn end on those very words, they are answered then."""
+    assistant = ScriptedAssistant(lambda _: ANSWER)
+    frames = [turn("Allume le salon", speculation=True), SleepFrame(0.1), withdrawn_by(), SleepFrame(0.1)]
+    down = await run(await bridge_for(assistant), [*frames, ended("Allume le salon"), SleepFrame(0.2)])
+
+    first, second = assistant.replies
+    assert first.dropped and second.confirmed
+    assert spoken(down) == ANSWER
 
 
 async def test_without_voice_recognition_nothing_is_heard_and_the_turn_says_nobody() -> None:
@@ -194,6 +242,19 @@ async def test_words_said_before_the_reply_is_heard_go_on_with_its_turn() -> Non
     [first] = assistant.replies
     assert assistant.went_on == ["salon"]
     assert first.heard is None, "interrupted as if it had been cut"
+    assert spoken(down) == "Réponse à Allume la lumière du salon."
+
+
+async def test_words_after_a_reply_nothing_of_which_was_heard_go_on_with_it_even_from_a_pause() -> None:
+    """The next words go on with that reply: nothing starts at the pause, the turn's end continues it."""
+    assistant = _Patient()
+    frames = [turn("Allume la lumière du"), SleepFrame(0.05), InterruptionFrame()]
+    down = await run(
+        await bridge_for(assistant),
+        [*frames, turn("salon", speculation=True), SleepFrame(0.3), ended("salon"), SleepFrame(0.5)],
+    )
+
+    assert len(assistant.replies) == 1 and assistant.went_on == ["salon"]
     assert spoken(down) == "Réponse à Allume la lumière du salon."
 
 
