@@ -471,6 +471,8 @@ class AgentReply(Reply):
         if self._worker is not None:
             raise ContractError("a reply can only be read once")
         self._worker = asyncio.create_task(self._produce(), name=f"reply {self._address}")
+        if self.dropped:  # before anyone read it: nothing to answer
+            self._worker.cancel()
         read = False
         try:
             while (chunk := await self._chunks.get()) is not None:
@@ -492,6 +494,8 @@ class AgentReply(Reply):
     async def _on_drop(self) -> None:
         self._interrupted = True
         await self._stop()
+        if self._said is not None:  # never written: what it would have been written after is not needed either
+            self._said.before.cancel()
         self._chunks.put_nowait(None)
 
     async def interrupt(self, heard: str) -> None:
@@ -503,7 +507,7 @@ class AgentReply(Reply):
         self._interrupted = True
         await self._stop()
         if self._writing is not None:  # its turn, open once they are written
-            await self._writing
+            await self._written()
         *parts, rest = _share(heard, [text for text, _ in self._ended])
         if self._turn is not None:
             for (text, answer), part in zip(self._ended, parts, strict=True):
@@ -522,7 +526,7 @@ class AgentReply(Reply):
         self._interrupted = True
         await self._stop()
         if self._writing is not None:  # whether cut or not, they are written: what follows goes on in their turn
-            await self._writing
+            await self._written()
         self._message.clear()
         self._chunks.put_nowait(None)
         if self._turn is None:  # nothing in the journal yet: one message said in two goes
@@ -599,6 +603,7 @@ class AgentReply(Reply):
             thread=opening.thread if isinstance(opening, Notification) else None,
             asked=not isinstance(opening, Notification),  # a person's message, not what Nestor brought by itself
             shared=self._surface.shared,
+            aside=self._may_keep_silent,
             sees=self._agent.models.of(self._medium).vision,
         )
 

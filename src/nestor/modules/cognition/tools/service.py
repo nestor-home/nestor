@@ -48,7 +48,8 @@ class Toolbox(Component):
 
     It is also where who asked and where matters, the same for every tool:
     - a sensitive call asked on a shared device of the home (a satellite) runs at once: the device vouches for the
-      place, whoever speaks, never for a person, so not for what acts on someone's own account (`owner`). Otherwise it
+      place, whoever speaks, never for a person, so not for what acts on someone's own account (`owner`), nor for what
+      it only overheard (`ToolContext.aside`). Otherwise it
       waits for the person to confirm it (`InWriting.confirm`): in the conversation when it is on their own account,
       in writing on that account when asked aloud or in a turn nobody opened (an alert); a tool whose call their
       account is enough for (`account_vouches`) runs at once in such a conversation. The model never confirms
@@ -236,6 +237,8 @@ class Toolbox(Component):
         return made
 
     async def _confirm(self, call: ToolCall, tool: Tool, context: ToolContext) -> ToolOutput:
+        if context.person is None and context.asked:  # someone is there: they may say who they are
+            raise ToolFailed("this is sensitive: ask who is asking, then they confirm it on their account")
         if self.in_writing is None:
             raise ToolFailed("this is sensitive and cannot be confirmed from here: it needs the person's own account")
         return await self.in_writing.confirm(call, context, about=tool.spec.description)
@@ -303,9 +306,9 @@ class Toolbox(Component):
 
 def _vouched(tool: Tool, risk: Risk, context: ToolContext) -> bool:
     """Whether a guarded call runs without a confirmation: a sensitive one a person asked on a shared device of the
-    home, which vouches for the place but not for someone's own account, or one a live conversation on their own account
-    is enough for."""
-    at_home = risk is Risk.SENSITIVE and context.asked and context.shared and tool.owner is None
+    home, which vouches for the place but not for someone's own account nor for what it only overheard, or one a live
+    conversation on their own account is enough for."""
+    at_home = risk is Risk.SENSITIVE and context.asked and context.shared and not context.aside and tool.owner is None
     return at_home or (tool.account_vouches and context.live)
 
 

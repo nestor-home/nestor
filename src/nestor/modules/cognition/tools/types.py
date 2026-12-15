@@ -65,8 +65,9 @@ class ToolContext:
     writes; `drafted_in`, the conversation a notification is drafted in, which has no turn until it is delivered: the
     one open there, or the draft's own. `speaker` says how sure anyone is of who asked; `thread`, what a notification
     that opened the turn continues, for what the tool starts that comes back later; `shared`, whether it is said
-    through a device anyone at home may use, which vouches for the place, so for what is asked there; `sees`, whether
-    the model answering looks at pictures (only then is a tool that `looks` offered)."""
+    through a device anyone at home may use, which vouches for the place, so for what is asked there, never for what
+    it only overheard (`aside`); `sees`, whether the model answering looks at pictures (only then is a tool that
+    `looks` offered)."""
 
     address: Address
     speaker: Speaker = _NOBODY
@@ -75,6 +76,7 @@ class ToolContext:
     thread: str | None = None  # what the turn continues, when a notification opened it (`Notification.thread`)
     asked: bool = False  # a person opened the turn, rather than Nestor: what the call starts is theirs to hear of
     shared: bool = False  # the turn's surface is a device anyone at home may use (`Surface.shared`): a satellite
+    aside: bool = False  # heard there without being said to the assistant for sure (`InboundMessage.aside`)
     sees: bool = False
 
     @property

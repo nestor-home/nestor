@@ -163,12 +163,16 @@ async def test_a_satellite_turn_is_said_on_a_shared_device_and_a_sensitive_actio
         return "ouvert"
 
     sensitive = replace(tool("open_garage", garage), risk=Risk.SENSITIVE)
-    model = ScriptedModel(ToolCall("c1", "open_garage"), "C'est ouvert.", ToolCall("c2", "open_garage"), "Non.")
+    model = ScriptedModel(
+        ToolCall("c1", "open_garage"), "C'est ouvert.", ToolCall("c2", "open_garage"), "Non.",
+        ToolCall("c3", "open_garage"), "Non.",
+    )  # fmt: skip
     agent = make_agent(model=model, tools=[sensitive])
 
     await agent.respond(message("Ouvre le garage", VOICE)).collect()
     await agent.respond(message("Ouvre le garage")).collect()
-    assert opened == [VOICE], "on the satellite at once; on one's account it waits for a confirmation"
+    await agent.respond(message("Ouvre le garage", VOICE, aside=True)).collect()  # the television, maybe
+    assert opened == [VOICE], "on the satellite at once; on one's account, or only overheard, it waits"
     assert "confirmed" in model.requests[3].messages[-1].content
 
 
@@ -1030,6 +1034,18 @@ async def test_questions_and_what_the_home_does_not_understand_go_to_the_model(
     assert read_by_model == ["Il fait 21 degrés.", "Raconte une blague"], "what the home passed takes no room"
 
 
+async def test_why_the_home_left_the_words_to_the_model_is_kept_when_the_answer_is_cut_before_it_is_written(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    model = ScriptedModel("Il fait vingt et un degrés dans le salon.", word_delay_s=0.2)
+    reply = make_agent(model=model, commands=Home(), surfaces=NODS).respond(message("Quelle température ?", VOICE))
+    answering, _ = reading(reply)
+    await started(model)
+    await reply.interrupt("")
+    await asyncio.wait_for(answering, 1)
+    assert [p.reason for p in await journal.history(PassedByHome)] == [Passed.QUESTION]
+
+
 async def test_what_may_not_be_said_to_the_assistant_never_reaches_the_home(make_agent: MakeAgent) -> None:
     home = Home()
     said = (
@@ -1243,6 +1259,15 @@ async def test_a_dropped_provisional_answer_leaves_nothing_but_what_its_model_co
     assert (cost.purpose, cost.channel) == (CallPurpose.TURN, VOICE.channel)
 
 
+async def test_a_provisional_answer_dropped_before_it_is_read_never_starts(make_agent: MakeAgent) -> None:
+    model = ScriptedModel("Il est midi.")
+    reply = make_agent(model=model).respond(message("Quelle heure", VOICE), provisional=True)
+    await reply.drop()
+    assert await asyncio.wait_for(reply.collect(), 1) == ()
+    await asyncio.sleep(0.05)
+    assert model.requests == []
+
+
 async def test_a_provisional_answer_interrupted_before_confirmation_is_dropped(
     make_agent: MakeAgent, journal: Journal
 ) -> None:
@@ -1319,10 +1344,11 @@ TALK = "Tu as vu le match hier ?"
         (ScriptedModel("**No**"), False),
         (ScriptedModel("yes"), True),
         (ScriptedModel("maybe"), True),  # neither: missing a request costs more
+        (ScriptedModel("Not sure."), True),
         (ScriptedModel(fail=ProviderError("openrouter", "503", transient=True)), True),
         (ScriptedModel("no", word_delay_s=1), True),  # too late
     ],
-    ids=["no", "non", "no in bold", "yes", "neither", "failing", "late"],
+    ids=["no", "non", "no in bold", "yes", "neither", "unsure", "failing", "late"],
 )
 async def test_the_listening_filter_holds_what_is_heard_aside_until_it_says_it_was_said_to_the_assistant(
     make_agent: MakeAgent, journal: Journal, check: ScriptedModel, answered: bool
@@ -1357,6 +1383,18 @@ async def test_the_listening_filter_reads_the_assistant_s_last_line_and_only_hea
     assert 'heard: "Merci"' in asked.messages[-1].content
     [cost] = [c for c in await journal.history(UsageRecorded) if c.consumer == "filter"]
     assert cost.purpose is CallPurpose.ADDRESSED
+
+
+async def test_the_listening_filter_reads_only_what_was_heard_of_a_cut_answer(make_agent: MakeAgent) -> None:
+    check = ScriptedModel("yes")
+    agent = make_agent("Il est midi. Tu veux un café ?", "D'accord.", addressed=check)
+    reply = agent.respond(message("Quelle heure est-il ?", VOICE))
+    await reply.collect()
+    await reply.interrupt("Il est midi.")
+    await agent.respond(message("Oui", VOICE, aside=True)).collect()
+
+    [asked] = check.requests
+    assert 'last line: "Il est midi."' in asked.messages[-1].content
 
 
 async def test_a_provisional_answer_to_talk_not_said_to_the_assistant_lets_nothing_out_once_confirmed(

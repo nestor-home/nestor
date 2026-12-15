@@ -133,11 +133,14 @@ class Home:
         at: Address = SALON,
         live: bool = True,
         turn: str = "t",
+        aside: bool = False,
     ) -> Any:
         """`live`: asked in a conversation someone takes part in (in its `turn`), not an alert; at `SALON`, on the
-        satellite there."""
+        satellite there; `aside`: only overheard there."""
         exchange = Exchange(conversation_id="c", turn_id=turn) if live else None
-        context = ToolContext(address=at, speaker=speaker, exchange=exchange, asked=live, shared=at == SALON)
+        context = ToolContext(
+            address=at, speaker=speaker, exchange=exchange, asked=live, shared=at == SALON, aside=aside
+        )
         output = (await self.toolbox.call(ToolCall("c", name, dict(arguments)), context)).output
         return json.loads(output) if output.startswith("{") else output
 
@@ -297,6 +300,16 @@ async def test_a_turn_nestor_opens_by_itself_neither_confirms_nor_approves_for_t
         drafted = await home.call("answer_confirmation", yes, Speaker.account(MATHIS.id), at=CHAT, live=False)
     assert asked["status"] == "waiting for a confirmation in writing" and home.opened == []
     assert "a message of theirs" in drafted["error"]
+
+
+async def test_what_a_satellite_only_overheard_is_never_done_at_once() -> None:
+    """The television may say it: whoever is heard, the person is asked who they are, or confirms in writing."""
+    home = Home("Mathis, tu confirmes ?")
+    async with home:
+        unknown = await home.call("turn_on", GARAGE, Speaker.unknown(), aside=True)
+        mathis = await home.call("turn_on", GARAGE, VOICE_OF_MATHIS, aside=True)
+    assert "ask who is asking" in unknown["error"]
+    assert mathis["status"] == "waiting for a confirmation in writing" and home.opened == []
 
 
 async def test_an_alert_for_nobody_known_or_without_a_written_channel_cannot_open_the_garage() -> None:

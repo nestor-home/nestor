@@ -5,12 +5,14 @@ it suits come from the `addressed` bench: missing a request costs more than a fa
 
 import asyncio
 import logging
+import re
 
 from nestor.core import ProviderError
 from nestor.modules.cognition.model import LanguageModel, Message, ModelRequest, Role, text_answer
 
 log = logging.getLogger("nestor.conversation")
 
+NO = frozenset({"no", "non"})  # a first word that keeps the assistant silent; any other lets the answer out
 INSTRUCTIONS = """You filter speech for {name}, a voice assistant whose microphone sits in a living room where a TV, \
 a radio or other people can be heard.
 You get what was just transcribed and {name}'s last line. Decide if the speaker is talking to {name}: a command, a \
@@ -38,4 +40,5 @@ class AddressedCheck:
         except (ProviderError, TimeoutError) as error:
             log.warning("addressed check: no answer (%r), taken as said to the assistant", error)
             return True
-        return not answer.strip().strip(".!\"'*` ").lower().startswith("no")  # no, non: as the bench reads it
+        first = re.match(r"\W*(\w*)", answer)
+        return not first or first[1].lower() not in NO

@@ -228,7 +228,7 @@ class _Open:
     people: dict[PersonId | None, None] = field(default_factory=dict)  # who spoke or was told in it, once each
     medium: Medium | None = None  # of its latest turn a person opened
     language: Locale | None = None  # the one it is spoken in, once a spoken turn changed it from the household's
-    answered: str | None = None  # what Nestor said last in it
+    answered: tuple[str, str] | None = None  # what Nestor said last in it, as heard, with its answer's id
     # the words that opened its latest turns (`OPENINGS`), by turn, oldest first: a person's, a notification's
     opened: dict[str, str] = field(default_factory=dict)
 
@@ -337,7 +337,8 @@ class Conversations:
         answer."""
         await self._load()
         current = self._open.get(address)
-        return current.answered if current is not None and current.id == conversation else None
+        answered = current.answered if current is not None and current.id == conversation else None
+        return answered[1] if answered and answered[1] else None
 
     async def opened(
         self, address: Address, conversation: str | None, *, limit: int, besides: str | None = None
@@ -384,6 +385,9 @@ class Conversations:
     def wrote(self, event: Event) -> None:
         """A turn wrote `event`: its conversation went on now, if it is still the session's (only `turn` opens one: a
         late answer of an earlier turn never brings its conversation back)."""
+        if isinstance(event, AnswerCut):
+            self._cut(event)
+            return
         if (
             not isinstance(event, UserTurn | NotificationTurn | AssistantTurn | AnswerWithheld)
             or event.exchange is None
@@ -444,9 +448,12 @@ class Conversations:
             now = self._clock()
             since = now - timedelta(seconds=LONGEST_SILENCE_S)
             for event in await self.journal.history(
-                UserTurn, NotificationTurn, AssistantTurn, AnswerWithheld, since=since
+                UserTurn, NotificationTurn, AssistantTurn, AnswerWithheld, AnswerCut, since=since
             ):
-                self._take(event, event.at)
+                if isinstance(event, AnswerCut):
+                    self._cut(event)
+                else:
+                    self._take(event, event.at)
             self._forget_over(now)
             self._loaded = True
 
@@ -471,7 +478,13 @@ class Conversations:
             if self._switches(event.text, event.language):
                 current.language = event.language
         if isinstance(event, AssistantTurn):
-            current.answered = event.text
+            current.answered = (event.id, event.text)
+
+    def _cut(self, cut: AnswerCut) -> None:
+        """Only `cut.heard` reached the people of the conversation whose last answer it cuts, if it still is."""
+        for current in self._open.values():
+            if current.answered and current.answered[0] == cut.answer:
+                current.answered = (cut.answer, cut.heard)
 
     def _switches(self, text: str, language: Locale | None) -> bool:
         """Whether a turn saying `text`, heard in `language`, changes the language its conversation is spoken in: a
