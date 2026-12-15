@@ -1,16 +1,28 @@
 import asyncio
 
+from pipecat.audio.turn.base_turn_analyzer import BaseTurnAnalyzer, BaseTurnParams, EndOfTurnState
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
     Frame,
+    InputAudioRawFrame,
     InterimTranscriptionFrame,
+    LLMContextFrame,
+    LLMContextUserTurnFrame,
+    STTMetadataFrame,
+    TranscriptionFinalizedFrame,
     TranscriptionFrame,
+    UserTurnResponseCancelFrame,
     VADUserStartedSpeakingFrame,
     VADUserStoppedSpeakingFrame,
 )
+from pipecat.metrics.metrics import MetricsData
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import LLMUserAggregator, LLMUserAggregatorParams
+from pipecat.tests.utils import SleepFrame, run_test
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
-from nestor.adapters.channels.satellites.voice.turns import BackchannelAwareStart
+from nestor.adapters.channels.satellites.voice.turns import AnticipatedTurnStop, BackchannelAwareStart
 
 
 class Strategy:
@@ -87,3 +99,145 @@ async def test_once_the_assistant_stopped_speaking_voice_activity_starts_the_tur
     probe = Strategy()
     await probe.feed(BotStartedSpeakingFrame(), BotStoppedSpeakingFrame(), VADUserStartedSpeakingFrame())
     assert probe.turns == 1
+
+
+class Analyzer(BaseTurnAnalyzer):
+    """Smart Turn as the test decides: a pause is incomplete; the next audio after it completes the turn."""
+
+    @property
+    def speech_triggered(self) -> bool:
+        return False
+
+    @property
+    def params(self) -> BaseTurnParams:
+        return BaseTurnParams()
+
+    def append_audio(self, buffer: bytes, is_speech: bool) -> EndOfTurnState:
+        return EndOfTurnState.INCOMPLETE if is_speech else EndOfTurnState.COMPLETE
+
+    async def analyze_end_of_turn(self) -> tuple[EndOfTurnState, MetricsData | None]:
+        return EndOfTurnState.INCOMPLETE, None
+
+    def clear(self) -> None: ...
+
+
+SILENCE = InputAudioRawFrame(audio=b"\0" * 640, sample_rate=16000, num_channels=1)  # Smart Turn: it is over
+
+
+def _final(text: str) -> TranscriptionFrame:
+    """The last words of an utterance: with Smart Turn's word, the turn ends on them."""
+    return TranscriptionFrame(text, "user", "2026-10-30T12:00:00", finalized=True)
+
+
+async def turn_frames(*frames: Frame, timeout_s: float = 5.0) -> list[Frame]:
+    """What the user aggregator sends on, with the turn's end answered ahead (`AnticipatedTurnStop`)."""
+    stop = AnticipatedTurnStop(turn_analyzer=Analyzer(), timeout_s=timeout_s)
+    aggregator = LLMUserAggregator(
+        LLMContext(),
+        params=LLMUserAggregatorParams(
+            user_turn_strategies=UserTurnStrategies(start=[BackchannelAwareStart()], stop=[stop]),
+            empty_user_turn=None,
+        ),
+    )
+    spaced = [g for f in frames for g in (f, SleepFrame(0.05))]  # audio and VAD overtake words sent with them
+    down, _ = await run_test(aggregator, frames_to_send=[STTMetadataFrame("stt", ttfs_p99_latency=1.0), *spaced])
+    return [
+        f
+        for f in down
+        if isinstance(f, LLMContextFrame | LLMContextUserTurnFrame | UserTurnResponseCancelFrame)
+        and not (isinstance(f, LLMContextUserTurnFrame) and f.speculation)
+    ]
+
+
+def said(frames: list[Frame]) -> list[str]:
+    """Each answer asked for (`ahead:` at a pause), each withdrawal and each turn written once it ended."""
+    seen = []
+    for f in frames:
+        if isinstance(f, LLMContextFrame):
+            last = f.context.get_messages()[-1]
+            assert isinstance(last, dict)
+            text = last["content"]
+            seen.append(f"ahead: {text}" if f.speculation else f"answer: {text}")
+        elif isinstance(f, LLMContextUserTurnFrame):
+            seen.append(f"ended: {f.text}")
+        else:
+            seen.append("withdrawn")
+    return seen
+
+
+async def test_the_answer_starts_at_the_pause_and_the_turn_ending_on_the_same_words_asks_no_other() -> None:
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        _final("Allume le salon"),
+        VADUserStoppedSpeakingFrame(),
+        TranscriptionFinalizedFrame(),  # nothing more: the same words
+        SILENCE,
+    )
+    assert said(frames) == ["ahead: Allume le salon", "ended: Allume le salon"]
+
+
+async def test_speaking_again_or_more_words_at_the_pause_withdraw_the_answer_and_start_another() -> None:
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        _words("Allume"),
+        VADUserStoppedSpeakingFrame(),
+        VADUserStartedSpeakingFrame(),  # not over
+        _words("le salon"),
+        VADUserStoppedSpeakingFrame(),
+        _final("et la cuisine"),  # transcribed late, at the pause
+        SILENCE,
+    )
+    assert said(frames) == [
+        "ahead: Allume",
+        "withdrawn",
+        "ahead: Allume le salon",
+        "withdrawn",
+        "ahead: Allume le salon et la cuisine",
+        "ended: Allume le salon et la cuisine",
+    ]
+
+
+async def test_a_pause_waits_for_its_speech_to_be_transcribed_before_the_answer_starts() -> None:
+    """The words of the speech before a pause come after it: nothing starts on the earlier words alone."""
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        _words("Allume"),
+        VADUserStoppedSpeakingFrame(),
+        VADUserStartedSpeakingFrame(),
+        VADUserStoppedSpeakingFrame(),
+        _final("le salon"),
+        SILENCE,
+    )
+    assert said(frames) == ["ahead: Allume", "withdrawn", "ahead: Allume le salon", "ended: Allume le salon"]
+
+
+async def test_speech_again_without_new_words_is_answered_ahead_anew_at_the_next_pause() -> None:
+    """Pipecat voids the answer when speech resumes: the same words are asked again at the next pause."""
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        _words("Allume le salon"),
+        VADUserStoppedSpeakingFrame(),
+        VADUserStartedSpeakingFrame(),  # a cough
+        VADUserStoppedSpeakingFrame(),
+        TranscriptionFinalizedFrame(),
+        SILENCE,
+    )
+    assert said(frames) == ["ahead: Allume le salon", "withdrawn", "ahead: Allume le salon", "ended: Allume le salon"]
+
+
+async def test_a_turn_ending_on_more_words_than_were_answered_is_answered_on_its_own() -> None:
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        _words("Allume"),
+        VADUserStoppedSpeakingFrame(),
+        SILENCE,  # over for Smart Turn, the last words still on their way
+        _final("le salon"),
+    )
+    assert said(frames) == ["ahead: Allume", "withdrawn", "ended: Allume le salon", "answer: Allume le salon"]
+
+
+async def test_an_answer_started_at_a_pause_that_the_turn_never_settles_is_withdrawn() -> None:
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(), _words("Allume"), VADUserStoppedSpeakingFrame(), SleepFrame(0.3), timeout_s=0.1
+    )
+    assert said(frames)[:2] == ["ahead: Allume", "withdrawn"], "withdrawn before the session's end flushes the turn"

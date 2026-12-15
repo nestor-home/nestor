@@ -282,7 +282,7 @@ class _UnheardAssistant(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return PersonId(sender.id)
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         return _Unheard()
 
 
@@ -532,7 +532,7 @@ class _LookingAssistant(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return PersonId(sender.id)
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         return _LookingUp(self._done)
 
 

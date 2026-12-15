@@ -4,17 +4,20 @@ import asyncio
 from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
+import pytest
 from pipecat.frames.frames import (
     Frame,
     InputAudioRawFrame,
     InterruptionFrame,
     LLMContextFrame,
+    LLMContextUserTurnFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
     TranscriptionFrame,
     TTSTextFrame,
     UserStartedSpeakingFrame,
+    UserTurnResponseCancelFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -22,11 +25,13 @@ from pipecat.tests.utils import SleepFrame, run_test
 from pipecat.transcriptions.language import Language
 
 from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, HeardLanguage, PlayedText
+from nestor.adapters.channels.satellites.voice.listener import VoiceListener
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.core import PersonId
 from nestor.core.i18n import Locale, among
 from nestor.modules.channels import Address, Assistant, InboundMessage, Reply, Sender, Signal
+from nestor.modules.identity import Heard
 from nestor.modules.satellites import Sleep, Wake
 from nestor.testing.channels import ScriptedAssistant
 
@@ -126,10 +131,73 @@ async def test_turns_without_words_are_not_sent() -> None:
     assert not assistant.messages
 
 
-async def test_a_speculative_turn_is_not_answered() -> None:
-    assistant = ScriptedAssistant(lambda _: "Oui.")
-    await run(await bridge_for(assistant), [turn("Allume", speculation=True), SleepFrame(0.1)])
-    assert not assistant.messages
+def ended(text: str) -> LLMContextUserTurnFrame:
+    """The aggregator writes the turn that ended, in order with its frames."""
+    return LLMContextUserTurnFrame(text=text, timestamp="")
+
+
+def before(frames: list[Frame], first: type[Frame], then: type[Frame]) -> bool:
+    return next(i for i, f in enumerate(frames) if isinstance(f, first)) < next(
+        i for i, f in enumerate(frames) if isinstance(f, then)
+    )
+
+
+async def test_a_turn_answered_from_its_pause_goes_out_once_it_ends_with_the_answer_standing() -> None:
+    """The reply starts at the pause, provisional: it goes out only behind the turn's end, which confirms it."""
+    assistant = ScriptedAssistant(lambda _: ANSWER)
+    bridge = await bridge_for(assistant)
+    frames = [turn("Allume le salon", speculation=True), SleepFrame(0.2), ended("Allume le salon"), SleepFrame(0.2)]
+    down = await run(bridge, frames)
+
+    [reply] = assistant.replies
+    assert reply.confirmed and not reply.dropped
+    assert spoken(down) == ANSWER
+    assert before(down, LLMContextUserTurnFrame, LLMFullResponseStartFrame), "nothing of it before the turn ended"
+    assert bridge.anticipated
+
+
+@pytest.mark.parametrize("withdrawn_by", [UserTurnResponseCancelFrame, InterruptionFrame, UserStartedSpeakingFrame])
+async def test_an_answer_started_at_a_pause_and_withdrawn_is_dropped_and_the_turn_answered_on_its_own(
+    withdrawn_by: type[Frame],
+) -> None:
+    """Speech again, or a turn ending on other words: the reply is dropped, and the turn's own context frame is
+    answered."""
+    assistant = ScriptedAssistant(lambda m: f"Réponse à {m.text}.")
+    frames = [turn("Allume le", speculation=True), SleepFrame(0.1), withdrawn_by(), SleepFrame(0.1)]
+    down = await run(
+        await bridge_for(assistant), [*frames, ended("Allume le salon"), turn("Allume le salon"), SleepFrame(0.2)]
+    )
+
+    first, second = assistant.replies
+    assert first.dropped and second.confirmed
+    assert spoken(down) == "Réponse à Allume le salon."
+
+
+LEA = Heard(space="s", voiceprint=(1.0,), duration_s=1.0, person=PersonId("lea"), score=0.9, margin=0.8)
+
+
+class _SlowToTell(VoiceListener):
+    """Who spoke takes a while to tell: the turn may be withdrawn meanwhile."""
+
+    async def heard(self, wait_s: float) -> Heard | None:
+        await asyncio.sleep(0.2)
+        return LEA
+
+
+async def test_an_answer_withdrawn_while_who_spoke_is_told_never_starts() -> None:
+    assistant = ScriptedAssistant(lambda m: f"Réponse à {m.text}.", voice=LEA)
+    wake = FakeLink().wake
+    await wake.audio(True)
+    await wake.wake(Wake.MANUAL)
+    gate = WakeGate(wake, listen_s=60, idle_s=60, question_s=60)
+    bridge = AssistantBridge(
+        assistant, address=ROOM, device=DEVICE, played=PlayedText(gate.played), gate=gate,
+        listener=_SlowToTell(assistant, ROOM),
+    )  # fmt: skip
+    frames = [turn("Allume le", speculation=True), SleepFrame(0.05), UserTurnResponseCancelFrame(), SleepFrame(0.3)]
+    await run(bridge, [*frames, ended("Allume le salon"), turn("Allume le salon"), SleepFrame(0.5)])
+
+    assert [m.text for m in assistant.messages] == ["Allume le salon"]
 
 
 async def test_without_voice_recognition_nothing_is_heard_and_the_turn_says_nobody() -> None:
@@ -203,7 +271,7 @@ class _Patient(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return None
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         self.replies.append(_Going(message.text, went_on=self.went_on))
         return self.replies[-1]
 
@@ -220,6 +288,19 @@ async def test_words_said_before_the_reply_is_heard_go_on_with_its_turn() -> Non
     [first] = assistant.replies
     assert assistant.went_on == ["salon"]
     assert first.heard is None, "interrupted as if it had been cut"
+    assert spoken(down) == "Réponse à Allume la lumière du salon."
+
+
+async def test_words_after_a_reply_nothing_of_which_was_heard_go_on_with_it_even_from_a_pause() -> None:
+    """The next words go on with that reply: nothing starts at the pause, the turn's end continues it."""
+    assistant = _Patient()
+    frames = [turn("Allume la lumière du"), SleepFrame(0.05), InterruptionFrame()]
+    down = await run(
+        await bridge_for(assistant),
+        [*frames, turn("salon", speculation=True), SleepFrame(0.3), ended("salon"), SleepFrame(0.5)],
+    )
+
+    assert len(assistant.replies) == 1 and assistant.went_on == ["salon"]
     assert spoken(down) == "Réponse à Allume la lumière du salon."
 
 
@@ -266,7 +347,7 @@ class _FailingAssistant(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return PersonId("mathis")
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         return self._reply()
 
 
@@ -344,7 +425,7 @@ class _Doing(Assistant):
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return None
 
-    def respond(self, message: InboundMessage) -> Reply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         return _Done()
 
 

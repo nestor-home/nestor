@@ -7,6 +7,7 @@ import {
   BellRing,
   BookMarked,
   CircleDashed,
+  Ear,
   Heading,
   Megaphone,
   MessageSquareText,
@@ -37,6 +38,7 @@ export const PURPOSE_ICON: Record<CallPurpose, LucideIcon> = {
   enrollment: AudioLines,
   task: Workflow,
   search: Search,
+  addressed: Ear,
   unattributed: CircleDashed,
 };
 

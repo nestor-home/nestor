@@ -153,11 +153,17 @@ class Turn:
             )
         )
 
-    async def withheld(self, reason: str) -> AnswerWithheld:
-        """The assistant kept silent: what opened the turn was not said to it."""
+    async def withheld(self, reason: str = "", *, checked: bool = False) -> AnswerWithheld:
+        """The assistant kept silent: what opened the turn was not said to it (`checked`: so the addressed check
+        found)."""
         return await self._publish(
             AnswerWithheld(
-                source=SOURCE, session=self.address.session, address=self.address, reason=reason, exchange=self.exchange
+                source=SOURCE,
+                session=self.address.session,
+                address=self.address,
+                reason=reason,
+                checked=checked,
+                exchange=self.exchange,
             )
         )
 
@@ -221,6 +227,7 @@ class _Open:
     people: dict[PersonId | None, None] = field(default_factory=dict)  # who spoke or was told in it, once each
     medium: Medium | None = None  # of its latest turn a person opened
     language: Locale | None = None  # the one it is spoken in, once a spoken turn changed it from the household's
+    answered: str | None = None  # what Nestor said last in it
 
 
 class Conversations:
@@ -266,10 +273,10 @@ class Conversations:
             if not queue.users:
                 del self._queues[session]
 
-    async def turn(self, address: Address, medium: Medium) -> Turn:
+    async def turn(self, address: Address, medium: Medium, *, turn_id: str | None = None) -> Turn:
         """A new turn in this session: in its open conversation, or in a new one when the last turn is
         too old. Nothing awaits between the decision and its record, so two turns starting together
-        land in the same conversation."""
+        land in the same conversation. `turn_id`: the id it was given before it opened (a provisional reply's)."""
         await self._load()
         now = self._clock()
         current = self._live(address, medium, now)
@@ -277,7 +284,7 @@ class Conversations:
             current = self._open[address] = _Open(new_id(), now)
         else:
             current.last = now
-        return Turn(self, address, Exchange(conversation_id=current.id, turn_id=new_id()))
+        return Turn(self, address, Exchange(conversation_id=current.id, turn_id=turn_id or new_id()))
 
     async def history(
         self,
@@ -318,6 +325,13 @@ class Conversations:
             if said.person == person:
                 return said
         return None
+
+    async def last_answered(self, address: Address, conversation: str | None) -> str | None:
+        """What Nestor said last in `conversation`, while it is the session's open one: what words heard there may
+        answer."""
+        await self._load()
+        current = self._open.get(address)
+        return current.answered if current is not None and current.id == conversation else None
 
     async def opened(self, address: Address, conversation: str | None, *, limit: int) -> list[str]:
         """The words that opened the latest turns of `conversation`, at most `limit`, oldest first: a person's, the
@@ -381,11 +395,17 @@ class Conversations:
         current = self._live(address, medium, self._clock())
         return current.id if current else None
 
-    async def language(self, address: Address, medium: Medium) -> Locale:
+    async def language(
+        self, address: Address, medium: Medium, *, said: tuple[str, Locale | None] | None = None
+    ) -> Locale:
         """The language of the session's open conversation for a turn through `medium`: the household's, until a
         person speaks another of its languages there for a whole turn (`SWITCH_WORDS` words or more). A few words
         heard as another language, or one the household does not speak, change nothing; what is typed neither (the
-        model follows the text)."""
+        model follows the text). `said`: the words of a turn not written yet and the language they were heard in,
+        counted as if written."""
+        text, heard = said or ("", None)
+        if heard is not None and self._switches(text, heard):
+            return heard
         await self._load()
         current = self._live(address, medium, self._clock())
         return current.language if current is not None and current.language else self._languages[0]
@@ -431,13 +451,15 @@ class Conversations:
             current.people[event.person] = None
         if isinstance(event, UserTurn):
             current.medium = event.medium
-            if self._switches(event):
+            if self._switches(event.text, event.language):
                 current.language = event.language
+        if isinstance(event, AssistantTurn):
+            current.answered = event.text
 
-    def _switches(self, said: UserTurn) -> bool:
-        """Whether `said` changes the language its conversation is spoken in: a whole turn its transcription heard in
-        one of the household's languages (what is typed says none)."""
-        return said.language in self._languages and len(said.text.split()) >= SWITCH_WORDS
+    def _switches(self, text: str, language: Locale | None) -> bool:
+        """Whether a turn saying `text`, heard in `language`, changes the language its conversation is spoken in: a
+        whole turn its transcription heard in one of the household's languages (what is typed says none)."""
+        return language in self._languages and len(text.split()) >= SWITCH_WORDS
 
 
 def _files(event: Event) -> Sequence[Attached]:

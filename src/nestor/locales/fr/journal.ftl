@@ -13,7 +13,10 @@ journal-user-said = { $known ->
 journal-notification-turn = Pour { $assistant } : { journal-subject }
 journal-assistant-answered = { $assistant } a répondu
 journal-assistant-interrupted = { $assistant } a répondu (interrompu)
-journal-answer-withheld = { $assistant } s'est tu : on ne lui parlait pas
+journal-answer-withheld = { $checked ->
+    [yes] { $assistant } s'est tu : son filtre d'écoute n'a entendu personne lui parler
+   *[no] { $assistant } s'est tu : on ne lui parlait pas
+}
 journal-handled-at-home = { $outcome ->
     [acted] Fait par la maison, sans un mot
    *[failed] La maison n'a pas pu le faire

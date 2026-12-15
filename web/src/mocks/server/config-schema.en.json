@@ -285,7 +285,7 @@
     },
     "agent": {
       "additionalProperties": false,
-      "description": "Which model of `models` answers in each medium. One left out takes the other's; with a single\nmodel, neither needs saying. `transcription` hears the voice messages people send and `speech` records the\nanswers to them, `images` draws the pictures asked for; each defaults to the only model of its type, and without\none, voice messages go unheard, answers stay written and no picture is drawn.",
+      "description": "Which model of `models` answers in each medium. One left out takes the other's; with a single\nmodel, neither needs saying. `transcription` hears the voice messages people send and `speech` records the\nanswers to them, `images` draws the pictures asked for; each defaults to the only model of its type, and without\none, voice messages go unheard, answers stay written and no picture is drawn. `addressed` decides whether what a\nsatellite hears aside was said to the assistant, before it answers; without it, the assistant decides alone.",
       "properties": {
         "spoken": {
           "anyOf": [
@@ -465,6 +465,61 @@
             "variants": null,
             "title": "Pictures",
             "help": "Draws the pictures asked for. By default, the only image model."
+          }
+        },
+        "addressed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Addressed",
+          "x-nestor": {
+            "field": "addressed",
+            "title_id": "config-agent-addressed",
+            "help_id": "config-agent-addressed-help",
+            "fallback_title_id": "config-field-addressed",
+            "secret": false,
+            "secret_values": false,
+            "advanced": false,
+            "group": "agent",
+            "reference": "models",
+            "model_type": "language",
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Listening filter",
+            "help": "For what a satellite hears while it keeps listening: decides whether it was said to the assistant, before it answers. A small, fast model. None by default: the assistant decides alone."
+          }
+        },
+        "addressed_wait_s": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "maximum": 10,
+          "title": "Addressed Wait S",
+          "type": "number",
+          "x-nestor": {
+            "field": "addressed_wait_s",
+            "title_id": "config-agent-addressed_wait_s",
+            "help_id": "config-agent-addressed_wait_s-help",
+            "fallback_title_id": "config-field-addressed_wait_s",
+            "secret": false,
+            "secret_values": false,
+            "advanced": false,
+            "group": "agent",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Listening filter wait (s)",
+            "help": "Past this, or if the model fails, what was heard counts as said to the assistant."
           }
         },
         "spoken_tool_wait_s": {

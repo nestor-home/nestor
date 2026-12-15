@@ -7,7 +7,7 @@ from enum import StrEnum
 
 from nestor.core import PersonId
 from nestor.modules.channels import Address
-from nestor.modules.conversation.types import LocalAnswer, Mentioned, Passed
+from nestor.modules.conversation.types import LocalAnswer, Mentioned, Passed, Recognised
 from nestor.modules.household import Person
 from nestor.modules.identity import Speaker
 
@@ -68,15 +68,22 @@ class LocalCommands(ABC):
     there first wherever the turn's surface can show an action done without a word (`Signal.DONE`), whether it was
     said or typed; what it does not understand, and every question, go on to the model, whose words they need.
 
-    Contract: `handle` never raises, only acts, and never acts on what the household's rules say
-    needs the person's go-ahead, nor on what it cannot check first: those are `Passed.GUARDED`, left to the model and
-    its confirmations. A request that would only be answered is `Passed.QUESTION`, decided before anything runs where
-    it can tell. The home system down or slow is `Passed.UNREACHABLE`, before anything was asked to be done; once it
-    was, it is `Handled.FAILED`, since part of it may have been done."""
+    Recognising and acting are apart, so that a request can be recognised while it may not be complete (a provisional
+    reply) and acted on only once it is.
+
+    Contract: `recognise` never acts. It leaves to the model, as `Passed.GUARDED`, what the household's rules say needs
+    the person's go-ahead, and what it cannot check first; as `Passed.QUESTION`, a request that would only be answered;
+    as `Passed.UNREACHABLE`, the home system down or slow. `act` does what it recognised: `Passed.UNREACHABLE` when the
+    home system could not be asked, before anything was asked to be done; once it was, `Handled.FAILED`, since part of
+    it may have been done. Neither raises."""
 
     @abstractmethod
-    async def handle(self, text: str, language: str) -> LocalAnswer | Passed:
-        """What it did with `text`, said in `language` (`fr`), or why it left it to the model."""
+    async def recognise(self, text: str, language: str) -> Recognised | Passed:
+        """What it would do of `text`, said in `language` (`fr`), doing nothing; or why it leaves it to the model."""
+
+    @abstractmethod
+    async def act(self, recognised: Recognised) -> LocalAnswer | Passed:
+        """Do what it recognised."""
 
 
 class MentionSource(ABC):

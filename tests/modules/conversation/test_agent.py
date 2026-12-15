@@ -8,12 +8,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from nestor.core import ContractError, Event, PersonId, ProviderError, utc_now
+from nestor.core import ContractError, Event, ModelType, PersonId, ProviderError, utc_now
 from nestor.core.i18n import Locale
-from nestor.modules.channels import Address, Medium, Reply, Sender, Signal, Surface
+from nestor.modules.channels import Address, Medium, MessageEnd, Reply, Sender, Signal, Surface
 from nestor.modules.cognition.model import (
     Finished,
     FinishReason,
+    LanguageModel,
     ModelOutput,
     ModelRequest,
     Role,
@@ -44,6 +45,7 @@ from nestor.modules.conversation import (
     Passed,
     PassedByHome,
     Persona,
+    Recognised,
     Sections,
     Silence,
     Situation,
@@ -55,6 +57,7 @@ from nestor.modules.conversation import (
 from nestor.modules.conversation.persona import MUST_TELL
 from nestor.modules.identity import Heard, Speaker
 from nestor.modules.journal import Journal
+from nestor.modules.usage import CallPurpose, Consumer, Meter, PriceBook, UsageRecorded, metered
 from nestor.testing.cognition.model import ScriptedModel
 
 from .conftest import MATHIS, TELEGRAM, VOICE, MakeAgent, message, on
@@ -481,7 +484,7 @@ async def test_a_reply_whose_reader_goes_away_stops_and_says_nothing_more(
             pass
 
     reading = asyncio.create_task(read())
-    while not await journal.history(UserTurn):
+    while not model.requests:  # the model is answering
         await asyncio.sleep(0.01)
     reading.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -870,16 +873,23 @@ class Home(LocalCommands):
 
     def __init__(self) -> None:
         self.asked: list[tuple[str, str]] = []
+        self.done: list[str] = []
 
-    async def handle(self, text: str, language: str) -> LocalAnswer | Passed:
+    async def recognise(self, text: str, language: str) -> Recognised | Passed:
         self.asked.append((text, language))
         if "lumière du salon" in text:
-            return LocalAnswer(Handled.ACTED, "Lumière du salon allumée", "HassTurnOn light.salon")
+            return Recognised(text, language, "HassTurnOn light.salon")
         if "four" in text:
-            return LocalAnswer(Handled.FAILED, "Le four n'a pas répondu", "HassTurnOn oven")
+            return Recognised(text, language, "HassTurnOn oven")
         if "température" in text:
             return Passed.QUESTION
         return Passed.NOT_UNDERSTOOD
+
+    async def act(self, recognised: Recognised) -> LocalAnswer | Passed:
+        self.done.append(recognised.done)
+        if "oven" in recognised.done:
+            return LocalAnswer(Handled.FAILED, "Le four n'a pas répondu", recognised.done)
+        return LocalAnswer(Handled.ACTED, "Lumière du salon allumée", recognised.done)
 
 
 NODS = on("voice", signals=frozenset(Signal))  # a device of the room that shows the signals: a nod for a quick action
@@ -1075,3 +1085,248 @@ async def test_an_interrupted_turn_frees_the_conversation_for_the_next(make_agen
     await talking.interrupt("Alors")
 
     assert await asyncio.wait_for(agent.respond(message("Stop", VOICE)).collect(), 1) == ("D'accord.",)
+
+
+CONVERSATION = (UserTurn, AssistantTurn, AnswerCut, AnswerFailed, AnswerWithheld, HandledAtHome, PassedByHome)
+
+
+def reading(reply: Reply) -> tuple[asyncio.Task[None], list[str | MessageEnd | Signal]]:
+    """Read `reply` in the background, as a voice channel does from the pause on; what came out so far."""
+    parts: list[str | MessageEnd | Signal] = []
+
+    async def read() -> None:
+        async for part in reply:
+            parts.append(part)
+
+    return asyncio.create_task(read()), parts
+
+
+async def started(model: ScriptedModel, requests: int = 1) -> None:
+    """Until the model was asked, and had the time to write it all."""
+    while len(model.requests) < requests:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+
+
+def heard(parts: list[str | MessageEnd | Signal]) -> tuple[str, list[Signal]]:
+    return "".join(p for p in parts if isinstance(p, str)), [p for p in parts if isinstance(p, Signal)]
+
+
+@pytest.mark.parametrize("confirmed", ["once the model wrote", "before it was read"])
+async def test_a_provisional_answer_lets_nothing_out_until_confirmed_then_goes_on_as_any(
+    make_agent: MakeAgent, journal: Journal, confirmed: str
+) -> None:
+    """The model starts on a message that may not be complete as if it were said; confirmed, the message is heard and
+    written, and the answer goes on from what it wrote, the model never asked twice."""
+    model = ScriptedModel("Il est midi.")
+    reply = make_agent(model=model).respond(message("Quelle heure est-il ?", VOICE), provisional=True)
+    if confirmed == "before it was read":
+        await reply.confirm()
+    answering, parts = reading(reply)
+    await started(model)
+    if confirmed == "once the model wrote":
+        assert model.requests[0].messages[-1].content == "Quelle heure est-il ?", "read as it will be once said"
+        assert parts == [] and await journal.history(*CONVERSATION) == [], "nothing came out, nothing is written"
+        await reply.confirm()
+    await asyncio.wait_for(answering, 1)
+
+    assert heard(parts) == ("Il est midi.", [Signal.HEARD])
+    assert [type(e) for e in await journal.history(*CONVERSATION)] == [UserTurn, AssistantTurn]
+    assert len(model.requests) == 1
+
+
+async def test_a_provisional_answer_calls_no_tool_until_confirmed(make_agent: MakeAgent, journal: Journal) -> None:
+    called: list[object] = []
+
+    async def light(arguments: Mapping[str, object], context: ToolContext) -> dict[str, object]:
+        called.append(context.exchange)
+        return {"on": True}
+
+    model = ScriptedModel(ToolCall("c1", "light", {}), "Allumé.")
+    reply = make_agent(model=model, tools=[tool("light", light)]).respond(message("Allume", VOICE), provisional=True)
+    answering, parts = reading(reply)
+    await started(model)
+    assert called == [] and parts == []
+    await reply.confirm()
+    await asyncio.wait_for(answering, 1)
+
+    [said] = await journal.history(UserTurn)
+    assert called == [said.exchange], "called once, in the turn the message opened"
+    assert heard(parts) == ("Allumé.", [Signal.HEARD])
+
+
+async def test_a_dropped_provisional_answer_leaves_nothing_but_what_its_model_cost(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    model = ScriptedModel("Il était une fois un très long conte", word_delay_s=0.05)
+    async with Meter(journal, PriceBook({})) as meter:
+        main = Consumer(key="main", kind=ModelType.LANGUAGE, provider="scripted")
+        counted = metered(model, main, meter)
+        assert isinstance(counted, LanguageModel)
+        agent = make_agent(models=ModelChoice.single(counted))
+        reply = agent.respond(message("Raconte", VOICE), provisional=True)
+        answering, parts = reading(reply)
+        while not model.requests:
+            await asyncio.sleep(0.01)
+        await reply.drop()
+        await asyncio.wait_for(answering, 1)
+        with pytest.raises(ContractError):
+            await reply.confirm()
+
+    assert parts == [] and model.interrupted == 1
+    assert await journal.history(*CONVERSATION) == []
+    [cost] = await journal.history(UsageRecorded)
+    assert (cost.purpose, cost.channel) == (CallPurpose.TURN, VOICE.channel)
+
+
+async def test_a_provisional_answer_interrupted_before_confirmation_is_dropped(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """Nothing of it was heard: it is as if never asked, and cannot be confirmed afterwards."""
+    model = ScriptedModel("Il est midi.")
+    reply = make_agent(model=model).respond(message("Quelle heure", VOICE), provisional=True)
+    answering, parts = reading(reply)
+    await started(model)
+    await reply.interrupt("")
+    await asyncio.wait_for(answering, 1)
+
+    with pytest.raises(ContractError):
+        await reply.confirm()
+    assert parts == [] and await journal.history(*CONVERSATION) == []
+
+
+async def test_words_that_go_on_before_confirmation_make_one_provisional_message(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    model = ScriptedModel("Jamais dit.", "J'allume le salon.")
+    first = make_agent(model=model).respond(message("Allume la lumière du", VOICE), provisional=True)
+    answering, first_parts = reading(first)
+    await started(model)
+    reply = await first.continued(message("salon", VOICE))
+    await asyncio.wait_for(answering, 1)
+    assert reply is not None and first_parts == []
+
+    answering, parts = reading(reply)
+    await started(model, 2)
+    assert parts == [], "still provisional"
+    await reply.confirm()
+    await asyncio.wait_for(answering, 1)
+
+    assert heard(parts) == ("J'allume le salon.", [Signal.HEARD])
+    assert [u.text for u in await journal.history(UserTurn)] == ["Allume la lumière du salon"]
+
+
+async def test_an_action_the_home_recognises_while_provisional_stops_the_model_and_is_done_once_confirmed(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    home, model = Home(), ScriptedModel("Je vais allumer la lumière du salon.", word_delay_s=0.02)
+    agent = make_agent(model=model, commands=home, surfaces=NODS)
+    reply = agent.respond(message("Allume la lumière du salon", VOICE), provisional=True)
+    answering, parts = reading(reply)
+    while not home.asked:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.2)  # longer than the model would take to write it all
+    assert home.done == [] and parts == [], "recognised, not done: the message may not be complete"
+    await reply.confirm()
+    await asyncio.wait_for(answering, 1)
+
+    assert parts == [Signal.HEARD, Signal.DONE], "no word of the model's"
+    assert home.done == ["HassTurnOn light.salon"]
+    assert [type(e) for e in await journal.history(*CONVERSATION)] == [UserTurn, HandledAtHome]
+
+
+def answers_after_the_home(request: ModelRequest) -> str:
+    """What a model says knowing what the home did: asked before the home told, it is stopped or held back."""
+    return "Le four ne répond pas." if "tried and failed" in request.messages[-1].content else "Il fait 21 degrés."
+
+
+@pytest.mark.parametrize(
+    ("said", "answer", "home_says"),
+    [
+        ("Quelle température au salon ?", "Il fait 21 degrés.", PassedByHome),
+        ("Allume le four", "Le four ne répond pas.", HandledAtHome),
+    ],
+    ids=["a question it leaves", "an action it failed"],
+)
+async def test_what_the_home_leaves_while_provisional_is_the_model_s_once_confirmed(
+    make_agent: MakeAgent, journal: Journal, said: str, answer: str, home_says: type[Event]
+) -> None:
+    home, model = Home(), ScriptedModel(answers_after_the_home, answers_after_the_home)
+    reply = make_agent(model=model, commands=home, surfaces=NODS).respond(message(said, VOICE), provisional=True)
+    answering, parts = reading(reply)
+    while not home.asked:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+    assert parts == []
+    await reply.confirm()
+    await asyncio.wait_for(answering, 1)
+
+    assert heard(parts) == (answer, [Signal.HEARD])
+    assert [type(e) for e in await journal.history(*CONVERSATION)] == [UserTurn, home_says, AssistantTurn]
+
+
+TALK = "Tu as vu le match hier ?"
+
+
+@pytest.mark.parametrize(
+    ("check", "answered"),
+    [
+        (ScriptedModel("no"), False),
+        (ScriptedModel("Non."), False),
+        (ScriptedModel("**No**"), False),
+        (ScriptedModel("yes"), True),
+        (ScriptedModel("maybe"), True),  # neither: missing a request costs more
+        (ScriptedModel(fail=ProviderError("openrouter", "503", transient=True)), True),
+        (ScriptedModel("no", word_delay_s=1), True),  # too late
+    ],
+    ids=["no", "non", "no in bold", "yes", "neither", "failing", "late"],
+)
+async def test_the_listening_filter_holds_what_is_heard_aside_until_it_says_it_was_said_to_the_assistant(
+    make_agent: MakeAgent, journal: Journal, check: ScriptedModel, answered: bool
+) -> None:
+    """A clear no in time keeps the assistant silent, its turn journaled as heard and withheld; anything else lets
+    the answer out."""
+    model = ScriptedModel("Oui, quel match !", word_delay_s=0.01)
+    agent = make_agent(model=model, addressed=check, settings=AgentSettings(addressed_wait_s=0.2))
+    said = await asyncio.wait_for(agent.respond(message(TALK, VOICE, aside=True)).collect(), 2)
+
+    assert said == (("Oui, quel match !",) if answered else ())
+    [heard] = await journal.history(UserTurn)
+    assert heard.text == TALK
+    withheld = await journal.history(AnswerWithheld)
+    assert [w.checked for w in withheld] == ([] if answered else [True])
+    assert bool(await journal.history(AssistantTurn)) is answered
+
+
+async def test_the_listening_filter_reads_the_assistant_s_last_line_and_only_hears_what_is_heard_aside(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    check = ScriptedModel("yes")
+    async with Meter(journal, PriceBook({})) as meter:
+        counted = metered(check, Consumer(key="filter", kind=ModelType.LANGUAGE, provider="scripted"), meter)
+        assert isinstance(counted, LanguageModel)
+        agent = make_agent("Il est midi.", "De rien.", addressed=counted)
+        await agent.respond(message("Quelle heure est-il ?", VOICE)).collect()
+        await agent.respond(message("Merci", VOICE, aside=True)).collect()
+
+    [asked] = check.requests
+    assert 'last line: "Il est midi."' in asked.messages[-1].content
+    assert 'heard: "Merci"' in asked.messages[-1].content
+    [cost] = [c for c in await journal.history(UsageRecorded) if c.consumer == "filter"]
+    assert cost.purpose is CallPurpose.ADDRESSED
+
+
+async def test_a_provisional_answer_to_talk_not_said_to_the_assistant_lets_nothing_out_once_confirmed(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    agent = make_agent(model=ScriptedModel("Oui, quel match !"), addressed=ScriptedModel("no"))
+    reply = agent.respond(message(TALK, VOICE, aside=True), provisional=True)
+    answering, parts = reading(reply)
+    await asyncio.sleep(0.05)
+    assert await journal.history(*CONVERSATION) == []
+    await reply.confirm()
+    await asyncio.wait_for(answering, 1)
+
+    assert parts == []
+    [withheld] = await journal.history(AnswerWithheld)
+    assert withheld.checked

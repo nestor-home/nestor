@@ -177,6 +177,7 @@ usage-purpose = { $purpose ->
     [enrollment] voice recording
     [task] tasks
     [search] admin search
+    [addressed] listening filter
     [unattributed] unattributed
    *[other] { $purpose }
 }

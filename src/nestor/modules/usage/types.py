@@ -22,6 +22,7 @@ class CallPurpose(StrEnum):
     ENROLLMENT = "enrollment"  # recording a person's voice
     TASK = "task"  # work delegated to an executor, and what it asks of Nestor meanwhile
     SEARCH = "search"  # a person searching the memories from the admin
+    ADDRESSED = "addressed"  # whether what a satellite heard aside was said to the assistant (`agent.addressed`)
     UNATTRIBUTED = "unattributed"  # a call nobody said the reason of: a fault to fix, shown as such
 
 

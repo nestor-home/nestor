@@ -150,15 +150,24 @@ class FakeSpeech(Speech):
 
 
 class TimedReply(Reply):
-    """Streams `text` word by word after `ttft_s`, like a model; remembers what it was told was heard."""
+    """Streams `text` word by word after `ttft_s`, like a model; remembers what it was told was heard. `provisional`:
+    the model starts at once, its words held back until it is confirmed, never said if it is dropped."""
 
-    def __init__(self, text: str, *, ttft_s: float, token_interval_s: float, fail: bool) -> None:
+    def __init__(self, text: str, *, ttft_s: float, token_interval_s: float, fail: bool, provisional: bool) -> None:
         self.text = text
         self._ttft_s, self._token_interval_s, self._fail = ttft_s, token_interval_s, fail
+        self._released = asyncio.Event()  # confirmed, or dropped
+        if not provisional:
+            self._released.set()
+        self.confirmed = not provisional
+        self.dropped = False
         self.heard: str | None = None
 
     async def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
         await asyncio.sleep(self._ttft_s)
+        await self._released.wait()
+        if self.dropped:
+            return
         if self._fail:
             raise RuntimeError("the agent crashed")
         for i, word in enumerate(self.text.split(" ")):
@@ -169,7 +178,19 @@ class TimedReply(Reply):
         yield MessageEnd()
 
     async def interrupt(self, heard: str) -> None:
+        if not self.confirmed:
+            await self.drop()
         self.heard = heard
+
+    async def confirm(self) -> None:
+        assert not self.dropped, "a dropped reply is never confirmed"
+        self.confirmed = True
+        self._released.set()
+
+    async def drop(self) -> None:
+        assert not self.confirmed, "a confirmed reply is interrupted, not dropped"
+        self.dropped = True
+        self._released.set()
 
 
 class FakeAssistant(Assistant):
@@ -206,12 +227,14 @@ class FakeAssistant(Assistant):
         self.heard.append(audio)
         return self._voice
 
-    def respond(self, message: InboundMessage) -> TimedReply:
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> TimedReply:
         self.messages.append(message)
         if self._clock:
             self.arrivals.append(self._clock.now())
         text = self._answers.pop(0) if self._answers else "D'accord."
-        reply = TimedReply(text, ttft_s=self._ttft_s, token_interval_s=self._token_interval_s, fail=self._fail)
+        reply = TimedReply(
+            text, ttft_s=self._ttft_s, token_interval_s=self._token_interval_s, fail=self._fail, provisional=provisional
+        )
         self.replies.append(reply)
         return reply
 

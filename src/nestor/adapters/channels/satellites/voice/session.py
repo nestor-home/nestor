@@ -1,7 +1,7 @@
 """One satellite's voice: its own realtime pipeline from the microphone to the speaker.
 
 transport in → wake gate (asleep: nothing further) → (voice listener) → STT → heard language → user turns (VAD,
-Smart Turn, backchannels) → assistant bridge
+Smart Turn, backchannels, answers started at a pause) → assistant bridge
 → response watcher → TTS (eager flush) → transport out → played text
 """
 
@@ -130,4 +130,6 @@ class VoiceSession:
     async def _log_latency(self, _observer: UserBotLatencyObserver, breakdown: LatencyBreakdown) -> None:
         if breakdown.measured_from is not MeasuredFrom.USER_SILENCE:
             return  # an announcement, timed from when the device connected: no one waited for it
-        logger.info("voice: turn latency in %s\n%s", self.address, "\n".join(breakdown.turn_contribution_lines()))
+        ahead = "answered ahead, from the first pause" if self._bridge.anticipated else "answered once the turn ended"
+        lines = "\n".join(breakdown.turn_contribution_lines())
+        logger.info("voice: turn latency in %s (%s)\n%s", self.address, ahead, lines)
