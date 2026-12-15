@@ -27,6 +27,13 @@ export function moment(iso: string, now: Date = new Date()): string {
   return tr("time-day", { day, time });
 }
 
+/** When a thread picks up again: `today 19:26`, `yesterday 09:12`, `Tuesday 09:12` within the week, else `moment`. */
+export function stamp(iso: string, now: Date = new Date()): string {
+  const days = daysBefore(iso, now);
+  if (days < 2 || days > 6) return moment(iso, now);
+  return tr("time-day", { day: format({ weekday: "long" }).format(new Date(iso)), time: hourMinute(iso) });
+}
+
 /** The heading of a day in the journal: `today`, `yesterday`, `Tuesday 28 October`. */
 export function dayLabel(iso: string, now: Date = new Date()): string {
   const at = new Date(iso);

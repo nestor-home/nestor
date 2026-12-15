@@ -10,7 +10,7 @@ test("every space of the navigation answers", async ({ page }) => {
   await page.goto("/journal");
   const nav = page.getByRole("navigation", { name: "Sections" });
   for (const [space, heading] of [
-    ["Talk", /^Write to/],
+    ["Richie", "Richie"],
     ["Ongoing", "Ongoing"],
     ["The house", "The house"],
     ["Settings", "Settings"],

@@ -1,14 +1,14 @@
 import { expect, test } from "./clock";
 
-/** The chat in a real browser: writing with @ tags, the answer as it streams, and stopping it. */
-test.describe("the chat", () => {
+/** The thread in a real browser: writing with @ tags, the answer streaming in place at the bottom, and stopping it. */
+test.describe("the thread", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/chat");
     await page.evaluate(() => sessionStorage.clear());
     await page.goto("/chat");
   });
 
-  test("a message names with @ as tags, is sent with Enter, and opens its chat", async ({ page }) => {
+  test("a message names with @ as tags, stays at the bottom, and the answer streams under it", async ({ page }) => {
     const editor = page.getByRole("textbox", { name: "Message Richie" });
     await editor.click();
     await page.keyboard.type("ask @cod");
@@ -19,15 +19,16 @@ test.describe("the chat", () => {
     await expect(editor.getByText("mathis.martin@outlook.com")).toBeVisible();
     await page.keyboard.press("Enter");
 
-    await expect(page).toHaveURL(/\/chat\/[\w-]+$/);
-    const sent = page.locator(".rounded-br-md").last();
+    const thread = page.getByRole("list", { name: "Messages with Richie" });
+    const sent = thread.getByRole("listitem").filter({ hasText: "mathis.martin@outlook.com" });
+    await expect(sent).toBeInViewport();
     await expect(sent).toContainText("codex");
-    await expect(sent).toContainText("mathis.martin@outlook.com");
-    await expect(page.getByText("It's in hand; I'll come back here when it's done.")).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Chats" }).getByRole("link").first()).toContainText("ask @codex");
+    const answer = page.getByText("It's in hand; I'll come back here when it's done.");
+    await expect(answer).toBeInViewport();
+    await expect(sent).toBeInViewport(); // the view stayed at the bottom
   });
 
-  test("Stop ends the answer where it is, and the chat says so", async ({ page }) => {
+  test("Stop ends the answer where it is, and the thread says so", async ({ page }) => {
     const editor = page.getByRole("textbox", { name: "Message Richie" });
     await editor.click();
     await page.keyboard.type("what can you do?");
@@ -37,6 +38,6 @@ test.describe("the chat", () => {
     await expect(page.getByText("Here is what I can do")).toBeVisible();
     await stop.click();
     await expect(page.getByText("Stopped")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Record a voice message" })).toBeVisible();
   });
 });

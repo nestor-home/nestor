@@ -9,7 +9,6 @@ import {
   CircleDashed,
   Ear,
   FoldVertical,
-  Heading,
   Megaphone,
   MessageSquareText,
   Search,
@@ -32,7 +31,6 @@ export const OTHER = "var(--rule-strong)";
 export const PURPOSE_ICON: Record<CallPurpose, LucideIcon> = {
   turn: MessageSquareText,
   notification: Megaphone,
-  title: Heading,
   alert: BellRing,
   consolidation: BookMarked,
   compaction: FoldVertical,

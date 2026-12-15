@@ -38,8 +38,8 @@ the right place. Every word it says is in a journal you can read.
 ## What it does
 
 - **One assistant, every channel.** Satellites in each room (a speaker, a Reachy Mini, a browser, a
-  terminal), the admin's chat and messaging apps (Telegram, WhatsApp, Signal, Discord, Slack, Matrix…)
-  reach the same agent, with the same memory. Satellites can type, talk, film, or all three.
+  terminal), one thread with it in the admin and messaging apps (Telegram, WhatsApp, Signal, Discord, Slack,
+  Matrix…) reach the same agent, with the same memory. Satellites can type, talk, film, or all three.
 - **Native Home Assistant.** Presence, rooms and devices come from Home Assistant, and Nestor acts
   through its MCP server. Locks, alarms and garage doors are sensitive: asked on a satellite they are done at
   once, asked from an account they wait for the person's confirmation. Some can be kept off satellites entirely.

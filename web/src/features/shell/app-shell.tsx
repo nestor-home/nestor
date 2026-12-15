@@ -5,6 +5,7 @@ import { AgentFigure } from "@/components/agent-figure";
 import { Count } from "@/components/page";
 import { Kbd } from "@/components/status";
 import { AgentPresenceProvider, useAgentPresence } from "@/features/agent/presence";
+import { useChatUnread, useWatchChatUnread } from "@/features/chat/unread";
 import { RestartBanner } from "@/features/config/restart";
 import { UpdateAvailable } from "@/features/system/updates";
 import { useIsMobile, useRail } from "@/hooks/use-mobile";
@@ -25,7 +26,8 @@ import { useGoKeys } from "./use-go-keys";
 export function AppShell() {
   const t = useT();
   const me = useMe();
-  // the chat fills the window and scrolls its own messages, as messaging apps do
+  // the thread fills the window and scrolls its own messages, as messaging apps do; on a phone it has the whole
+  // screen, the bars gone (its head leads back)
   const bleed = useRouterState({ select: (s) => s.location.pathname.startsWith("/chat") });
   useAccountLocale(me.locale);
   const palette = useCommandPalette();
@@ -33,6 +35,7 @@ export function AppShell() {
   const search = () => palette.setOpen(() => true);
   const mobile = useIsMobile();
   const rail = useRail();
+  useWatchChatUnread();
 
   return (
     <AttentionProvider>
@@ -43,14 +46,14 @@ export function AppShell() {
         >
           {t("shell-skip")}
         </a>
-        {mobile ? <TopBar onSearch={search} /> : <Rail onSearch={search} rail={rail} />}
+        {!mobile ? <Rail onSearch={search} rail={rail} /> : bleed ? null : <TopBar onSearch={search} />}
         <main
           id="content"
           data-rail={rail.wide ? "wide" : "narrow"}
           className={cn(
             "min-w-0 md:pl-[3.75rem] md:wide:pl-60 md:transition-[padding] md:duration-200",
             bleed
-              ? "flex h-[calc(100svh-3.5rem-4rem-env(safe-area-inset-bottom))] flex-col overflow-hidden md:h-svh"
+              ? "flex h-dvh flex-col overflow-hidden"
               : "px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-8 md:pr-10 md:pb-16 md:pl-[calc(3.75rem+2.5rem)] md:wide:pl-[calc(15rem+3rem)]",
           )}
         >
@@ -63,7 +66,7 @@ export function AppShell() {
             </div>
           )}
         </main>
-        {mobile ? <TabBar /> : null}
+        {mobile && !bleed ? <TabBar /> : null}
         <CommandPalette open={palette.open} onOpenChange={(open) => palette.setOpen(() => open)} />
       </AgentPresenceProvider>
     </AttentionProvider>
@@ -75,7 +78,10 @@ function useSpaces() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const { spaces, settings } = visibleSpaces(me.scopes);
   const { items } = useAttention();
-  return { spaces, settings, path, waiting: items.length };
+  const unread = useChatUnread();
+  /** what waits in a space: the thread's unread messages, what asks for attention today */
+  const badge = (space: Space) => (space.to === "/chat" ? unread : space.to === "/" ? items.length : 0);
+  return { spaces, settings, path, badge };
 }
 
 /**
@@ -84,7 +90,7 @@ function useSpaces() {
  */
 function Rail({ onSearch, rail }: { onSearch: () => void; rail: ReturnType<typeof useRail> }) {
   const t = useT();
-  const { spaces, settings, path, waiting } = useSpaces();
+  const { spaces, settings, path, badge } = useSpaces();
   const { toggle, roomy } = rail;
   // `[` folds and unfolds it, as ⌘B does, unless one is typing
   useEffect(() => {
@@ -142,7 +148,7 @@ function Rail({ onSearch, rail }: { onSearch: () => void; rail: ReturnType<typeo
       </button>
       <nav aria-label={t("shell-sections")} className="flex min-h-0 flex-1 flex-col gap-0.5">
         {spaces.map((s) => (
-          <RailLink key={s.to} space={s} here={inSpace(s, path)} badge={s.to === "/" ? waiting : 0} />
+          <RailLink key={s.to} space={s} here={inSpace(s, path)} badge={badge(s)} />
         ))}
         {settings ? (
           <div className="mt-auto grid">
@@ -160,22 +166,40 @@ function Rail({ onSearch, rail }: { onSearch: () => void; rail: ReturnType<typeo
   );
 }
 
+/** A space's name: the thread with the agent is named after it. */
+function useSpaceName(): (space: Space) => string {
+  const t = useT();
+  const me = useMe();
+  return (space) => t(space.label, { assistant: me.assistant });
+}
+
+/** A space's mark: its icon, or the agent's figure for the thread with it. */
+function SpaceMark({ space, className }: { space: Space; className: string }) {
+  if (space.figure) return <AgentFigure state="idle" size="xs" className={cn(className, "grid place-items-center")} />;
+  return <space.icon className={className} aria-hidden="true" />;
+}
+
 /** A space in the rail: its icon, its name from `lg`, and what waits there. */
 function RailLink({ space, here, badge }: { space: Space; here: boolean; badge: number }) {
   const t = useT();
+  const name = useSpaceName()(space);
   return (
     <Link
       to={space.to}
-      title={t(space.label)}
+      title={name}
       aria-current={here ? "page" : undefined}
-      aria-label={badge ? t("shell-space-waiting", { space: t(space.label), count: badge }) : undefined}
+      aria-label={
+        badge
+          ? t(space.figure ? "shell-space-unread" : "shell-space-waiting", { space: name, count: badge })
+          : undefined
+      }
       className={cn(
         "group relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors narrow:justify-center narrow:px-0",
         here ? "bg-paper-raised font-medium text-ink shadow-(--lift)" : "text-ink-muted hover:bg-ink/6 hover:text-ink",
       )}
     >
-      <space.icon className={cn("size-4.5 shrink-0", here ? "text-ember" : "")} aria-hidden="true" />
-      <span className="narrow:sr-only">{t(space.label)}</span>
+      <SpaceMark space={space} className={cn("size-4.5 shrink-0", here ? "text-ember" : "")} />
+      <span className="narrow:sr-only">{name}</span>
       {badge ? (
         <Count n={badge} tone="ember" className="ml-auto narrow:absolute narrow:-top-1 narrow:-right-1" />
       ) : null}
@@ -186,11 +210,16 @@ function RailLink({ space, here, badge }: { space: Space; here: boolean; badge: 
 /** A space in the phone's tab bar: its icon over its name. */
 function SpaceLink({ space, here, badge }: { space: Space; here: boolean; badge: number }) {
   const t = useT();
+  const name = useSpaceName()(space);
   return (
     <Link
       to={space.to}
       aria-current={here ? "page" : undefined}
-      aria-label={badge ? t("shell-space-waiting", { space: t(space.label), count: badge }) : undefined}
+      aria-label={
+        badge
+          ? t(space.figure ? "shell-space-unread" : "shell-space-waiting", { space: name, count: badge })
+          : undefined
+      }
       className={cn(
         "group relative grid justify-items-center gap-1 rounded-xl px-1 py-2 text-micro leading-tight font-medium transition-colors",
         here ? "text-ink" : "text-ink-muted hover:text-ink",
@@ -202,10 +231,10 @@ function SpaceLink({ space, here, badge }: { space: Space; here: boolean; badge:
           here ? "bg-ember-soft text-ember" : "group-hover:bg-ink/6",
         )}
       >
-        <space.icon className="size-5" aria-hidden="true" />
+        <SpaceMark space={space} className="size-5" />
         {badge ? <Count n={badge} tone="ember" className="absolute -top-1 -right-1" /> : null}
       </span>
-      {t(space.label)}
+      <span className="max-w-full truncate">{name}</span>
     </Link>
   );
 }
@@ -287,7 +316,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
 /** On a phone: the spaces under the thumb. */
 function TabBar() {
   const t = useT();
-  const { spaces, settings, path, waiting } = useSpaces();
+  const { spaces, settings, path, badge } = useSpaces();
   const all = settings ? [...spaces, settings] : spaces;
   return (
     <nav
@@ -295,7 +324,7 @@ function TabBar() {
       className="rail fixed inset-x-0 bottom-0 z-40 flex justify-around px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]"
     >
       {all.map((s) => (
-        <SpaceLink key={s.to} space={s} here={inSpace(s, path)} badge={s.to === "/" ? waiting : 0} />
+        <SpaceLink key={s.to} space={s} here={inSpace(s, path)} badge={badge(s)} />
       ))}
     </nav>
   );

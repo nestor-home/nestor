@@ -327,7 +327,7 @@
 
   /* the chat's answers: Markdown at the reading size, code and tables in the admin's own materials */
   .chat-markdown > * + * {
-    margin-top: 0.85em;
+    margin-top: 0.6em;
   }
 
   .chat-markdown :where(h1, h2, h3, h4) {
@@ -379,6 +379,30 @@
     }
   }
 
+  /* the agent writing: its three dots rise in turn */
+  @keyframes chat-typing {
+    0%,
+    60%,
+    100% {
+      transform: translateY(0);
+      opacity: 0.45;
+    }
+    30% {
+      transform: translateY(-3px);
+      opacity: 1;
+    }
+  }
+
+  .chat-typing {
+    animation: chat-typing 1.2s var(--ease) infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chat-typing {
+      animation: none;
+    }
+  }
+
   /* the composer's editor: plain paragraphs, the placeholder while it is empty */
   .chat-editor p {
     margin: 0;
@@ -391,4 +415,51 @@
     pointer-events: none;
     color: var(--ink-faint);
   }
+}
+
+/* the agent's answers in the thread, over Streamdown's own utilities: headings at the bubble's reading size, wide
+   tables and code scrolling in their own box rather than widening the bubble */
+.chat-markdown {
+  overflow-wrap: break-word;
+}
+
+.chat-markdown > :first-child {
+  margin-top: 0;
+}
+
+.chat-markdown [data-streamdown="list-item"] {
+  padding-block: 0.1em;
+}
+
+.chat-markdown [data-streamdown="unordered-list"],
+.chat-markdown [data-streamdown="ordered-list"] {
+  padding-inline-start: 0.25em;
+}
+
+.chat-markdown [data-streamdown^="heading-"] {
+  margin: 0.9em 0 0.25em;
+  font-size: 1em;
+}
+
+.chat-markdown [data-streamdown="heading-1"] {
+  font-size: 1.15em;
+}
+
+.chat-markdown [data-streamdown="heading-2"] {
+  font-size: 1.07em;
+}
+
+.chat-markdown [data-streamdown="table-wrapper"],
+.chat-markdown pre {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chat-markdown [data-streamdown="table-wrapper"] {
+  margin-block: 0.6em;
+  padding: 0.25rem;
+}
+
+.chat-markdown pre {
+  overflow-x: auto;
 }

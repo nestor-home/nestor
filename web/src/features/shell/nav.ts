@@ -33,8 +33,10 @@ export interface Destination {
     | "/config"
     | "/system"
     | "/usage";
-  label: string; // a message id of shell.ftl
+  label: string; // a message id of shell.ftl, given the assistant's name
   icon: LucideIcon;
+  /** drawn with the agent's figure in the rail rather than its icon: the thread with it */
+  figure?: true;
   any: Permission[];
   key: string;
 }
@@ -70,8 +72,17 @@ const INSTALLATION: Destination[] = [
 ];
 
 export const SPACES: Space[] = [
+  {
+    to: "/chat",
+    label: "space-chat",
+    icon: MessageCircle,
+    figure: true,
+    any: ["chat:write"],
+    key: "k",
+    holds: [],
+    covers: [],
+  },
   { to: "/", label: "space-today", icon: Sun, any: ["journal:read"], key: "h", holds: [JOURNAL], covers: ["/journal"] },
-  { to: "/chat", label: "space-chat", icon: MessageCircle, any: ["chat:write"], key: "k", holds: [], covers: [] },
   {
     to: "/activity",
     label: "space-activity",

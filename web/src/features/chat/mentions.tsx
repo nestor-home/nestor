@@ -118,26 +118,35 @@ function MentionMark({ mention }: { mention: Mention }) {
   );
 }
 
-/** A message's words, each name it holds that `mentions` knows shown as a tag. */
-export function MentionText({ text, mentions }: { text: string; mentions: Mention[] }): ReactNode {
+/** A message's words, each name it holds that `mentions` knows shown as a tag; `onAccent` inside an ember bubble. */
+export function MentionText({
+  text,
+  mentions,
+  onAccent,
+}: {
+  text: string;
+  mentions: Mention[];
+  onAccent?: boolean;
+}): ReactNode {
   if (!mentions.length || !text.includes("@")) return text;
   return text.split(NAMED).map((part, i) => {
     const mention = part.startsWith("@") ? find(mentions, part.slice(1)) : undefined;
     // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text
-    return mention ? <MentionTag key={i} mention={mention} /> : part;
+    return mention ? <MentionTag key={i} mention={mention} onAccent={onAccent} /> : part;
   });
 }
 
-/** A mention as a tag: its sign and its name, tinted with its vendor's colour (the ember otherwise). */
-export function MentionTag({ mention }: { mention: Mention }) {
+/** A mention as a tag: its sign and its name, tinted with its vendor's colour (the ember otherwise), on paper over
+ * an ember bubble. */
+export function MentionTag({ mention, onAccent }: { mention: Mention; onAccent?: boolean }) {
   const brand = vendorOf(mention);
   const colour = (brand && brandColour(brand)) ?? "var(--ember)";
   return (
     <span
       className="mx-0.5 inline-flex max-w-56 translate-y-[-1px] items-center gap-1 rounded-md border px-1.5 py-px align-middle text-[0.85em] font-medium text-ink"
       style={{
-        backgroundColor: `color-mix(in oklab, ${colour} 14%, transparent)`,
-        borderColor: `color-mix(in oklab, ${colour} 32%, transparent)`,
+        backgroundColor: onAccent ? "var(--paper-raised)" : `color-mix(in oklab, ${colour} 14%, transparent)`,
+        borderColor: onAccent ? "transparent" : `color-mix(in oklab, ${colour} 32%, transparent)`,
       }}
     >
       <MentionMark mention={mention} />

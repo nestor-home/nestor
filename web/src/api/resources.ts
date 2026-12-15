@@ -310,11 +310,13 @@ export const api = {
     done(client.POST("/api/v1/alerts/{alert_id}/cancel", { params: { path: { alert_id: id } } })),
   messages: () => unwrap(client.GET("/api/v1/messages")),
 
-  // the admin's chat (the answer's stream is read in `features/chat/live.ts`)
-  chats: () => unwrap(client.GET("/api/v1/chats")),
-  mentions: () => unwrap(client.GET("/api/v1/chats/mentions")),
-  chat: (chat: Id) => unwrap(client.GET("/api/v1/chats/{chat}", { params: { path: { chat } } })),
-  stopChat: (chat: Id) => done(client.POST("/api/v1/chats/{chat}/stop", { params: { path: { chat } } })),
+  // the thread with the agent (the answer's stream is read in `features/chat/live.ts`)
+  chat: (before: number | null, limit?: number) =>
+    unwrap(client.GET("/api/v1/chat", { params: { query: { before, limit } } })),
+  chatUnread: () => unwrap(client.GET("/api/v1/chat/unread")),
+  markChatSeen: (position: number) => unwrap(client.POST("/api/v1/chat/seen", { body: { position } })),
+  mentions: () => unwrap(client.GET("/api/v1/chat/mentions")),
+  stopChat: () => done(client.POST("/api/v1/chat/stop")),
   confirmations: () => unwrap(client.GET("/api/v1/confirmations")),
   answerConfirmation: (id: Id, approved: boolean) =>
     unwrap(

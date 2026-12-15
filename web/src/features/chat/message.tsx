@@ -1,61 +1,71 @@
 /**
- * The pieces of a chat, after the primitives of agentic chat interfaces (AI Elements): a person's message in a
- * bubble, the assistant's answer as Markdown that renders while it streams, each tool call as a small raised piece
- * that opens on its arguments and result, a note when Nestor comes back by itself, and the files of a message.
+ * The pieces of the thread, as a messaging app draws them: bubbles (the person's on the right in ember, the agent's on
+ * the left on paper, shaped by their neighbours), the agent's words as Markdown rendered while they stream, its dots
+ * while it works (with what it is at), the time between two moments, and the files of a message.
  */
-import { AlertCircle, Check, ChevronRight, Copy, FileText, Wrench } from "lucide-react";
+import { AlertCircle, Check, Copy, FileText } from "lucide-react";
 import { memo, type ReactNode, useMemo } from "react";
 import { Streamdown, type StreamdownTranslations } from "streamdown";
-import type { ChatFile, ChatTool, Mention } from "@/api";
+import type { ChatFile } from "@/api";
 import { useCopy } from "@/components/copy-field";
 import { IconTile } from "@/components/marks";
-import { Status, type StatusTone } from "@/components/status";
-import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { attachmentUrl } from "@/features/journal/attachments";
 import { useT } from "@/i18n";
-import { duration, fileSize } from "@/lib/time";
+import { stamp } from "@/lib/dates";
+import { fileSize } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { MentionText } from "./mentions";
 
 /** How what has just been written comes in: rising a little, fading in; still under reduced motion. */
 export const ARRIVES = "animate-in fade-in-0 slide-in-from-bottom-2 duration-300 ease-out motion-reduce:animate-none";
 
-export function PersonMessage({
-  text,
-  files,
-  mentions,
-  pending,
+export type Side = "me" | "agent";
+
+/**
+ * A bubble: round, but flat on its own side where it touches a bubble of the same side above (`joinsAbove`) or below
+ * (`joinsBelow`), so that several short messages read as one turn.
+ */
+export function Bubble({
+  side,
+  joinsAbove,
+  joinsBelow,
+  tone = "plain",
+  className,
+  children,
 }: {
-  text: string;
-  files: ReactNode;
-  mentions: Mention[];
-  pending?: boolean;
+  side: Side;
+  joinsAbove: boolean;
+  joinsBelow: boolean;
+  tone?: "plain" | "failed";
+  className?: string;
+  children: ReactNode;
 }) {
   return (
     <div
       className={cn(
-        "ml-auto flex max-w-[85%] flex-col items-end gap-2 transition-opacity duration-300",
-        pending && cn(ARRIVES, "opacity-70"),
+        "min-w-0 max-w-full rounded-[1.25rem] px-3.5 py-2 text-body leading-normal",
+        side === "me"
+          ? "bg-ember text-on-ember"
+          : tone === "failed"
+            ? "bg-brick-soft text-brick"
+            : "bg-paper-raised text-ink shadow-[0_0_0_1px_var(--rule)]",
+        side === "me" && joinsAbove && "rounded-tr-md",
+        side === "me" && joinsBelow && "rounded-br-md",
+        side === "agent" && joinsAbove && "rounded-tl-md",
+        side === "agent" && joinsBelow && "rounded-bl-md",
+        className,
       )}
     >
-      {files}
-      {text ? (
-        <div className="min-w-0 rounded-3xl rounded-br-md bg-paper-sunken px-4 py-2.5 text-lead leading-relaxed whitespace-pre-wrap text-ink">
-          <MentionText text={text} mentions={mentions} />
-        </div>
-      ) : null}
+      {children}
     </div>
   );
 }
 
-/** The assistant's words: Markdown, rendered as it streams (an unclosed list or code block shows as it will be). */
+/** The agent's words: Markdown, rendered as it streams (an unclosed list or code block shows as it will be). */
 export const Answer = memo(function Answer({ text, streaming }: { text: string; streaming?: boolean }) {
   const translations = useTranslations();
   return (
     <Streamdown
-      className="chat-markdown min-w-0 text-lead leading-7 text-ink"
+      className="chat-markdown min-w-0"
       isAnimating={streaming}
       animated={streaming ? { animation: "fadeIn", duration: 220 } : false}
       caret={streaming ? "block" : undefined}
@@ -93,113 +103,133 @@ function useTranslations(): Partial<StreamdownTranslations> {
   );
 }
 
-/** Copy, and when the answer was stopped, say so; shown under a finished answer. */
-export function AnswerActions({ text, interrupted }: { text: string; interrupted: boolean }) {
+/** Copy an answer: beside its bubble, shown on hover or focus where there is a pointer. */
+export function CopyAnswer({ text }: { text: string }) {
   const t = useT();
   const { copied, copy } = useCopy(text);
+  const label = t(copied ? "action-copied" : "action-copy");
   return (
-    <div className="flex items-center gap-1 text-ink-faint opacity-100 transition-opacity md:opacity-0 md:group-hover/answer:opacity-100 md:group-focus-within/answer:opacity-100">
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => void copy()}
-              aria-label={t(copied ? "action-copied" : "action-copy")}
-            />
-          }
-        >
-          {copied ? <Check /> : <Copy />}
-        </TooltipTrigger>
-        <TooltipContent>{t(copied ? "action-copied" : "action-copy")}</TooltipContent>
-      </Tooltip>
-      {interrupted ? <span className="text-meta text-ink-muted">{t("chat-stopped")}</span> : null}
-    </div>
+    <button
+      type="button"
+      onClick={() => void copy()}
+      aria-label={label}
+      title={label}
+      className="grid size-8 shrink-0 place-items-center self-end rounded-full text-ink-faint opacity-0 transition-opacity group-hover/bubble:opacity-100 hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ember max-md:hidden"
+    >
+      {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+    </button>
   );
 }
 
-const TOOL_TONE: Record<ChatTool["state"], StatusTone> = {
-  running: "accent",
-  done: "ok",
-  failed: "error",
-  background: "pending",
-};
-
-/** A tool call: its name and how it stands; opened, what it was given and what came back. */
-export function ToolCall({ tool }: { tool: ChatTool }) {
-  const t = useT();
-  const args = Object.keys(tool.arguments).length ? JSON.stringify(tool.arguments, null, 2) : null;
+/** A thing said under a bubble, on its side: "Stopped". */
+export function Aside({ side, children }: { side: Side; children: ReactNode }) {
   return (
-    <Collapsible className="group/tool surface w-full min-w-0 text-body">
-      <CollapsibleTrigger className="flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-ember">
-        <IconTile icon={Wrench} size="sm" />
-        <span className="min-w-0 flex-1 truncate font-mono text-meta text-ink">{tool.name}</span>
-        <Status tone={TOOL_TONE[tool.state]} className="shrink-0">
-          {tool.state === "done" && tool.duration_s !== null
-            ? t("chat-tool-done-in", { duration: duration(tool.duration_s) })
-            : t(`chat-tool-${tool.state}`)}
-        </Status>
-        <ChevronRight
-          className="size-4 shrink-0 text-ink-faint transition-transform in-data-panel-open:rotate-90"
-          aria-hidden="true"
-        />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
-        <div className="grid gap-3 px-3 pb-3">
-          {args ? <ToolBlock label={t("chat-tool-arguments")}>{args}</ToolBlock> : null}
-          {tool.output !== null ? (
-            <ToolBlock label={t("chat-tool-result")}>{tool.output || t("chat-tool-empty")}</ToolBlock>
-          ) : (
-            <p className="text-ink-muted">{t("chat-tool-waiting")}</p>
-          )}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-function ToolBlock({ label, children }: { label: string; children: string }) {
-  return (
-    <div className="grid gap-1.5">
-      <p className="caption">{label}</p>
-      <pre className="min-w-0 max-h-64 overflow-auto rounded-lg bg-paper-sunken px-3 py-2 font-mono text-meta leading-relaxed whitespace-pre-wrap text-ink">
-        {children}
-      </pre>
-    </div>
-  );
-}
-
-/** What Nestor brought in by itself (a task's result, a reminder), before its answer. */
-export function Note({ text, assistant }: { text: string; assistant: string }) {
-  const t = useT();
-  return (
-    <div className="flex items-center gap-3 text-meta text-ink-muted" role="note">
-      <span className="h-px flex-1 bg-rule" aria-hidden="true" />
-      <span className="flex items-center gap-1.5">
-        <span className="size-1.5 rounded-full bg-ember" aria-hidden="true" />
-        {t("chat-note", { assistant, about: text })}
-      </span>
-      <span className="h-px flex-1 bg-rule" aria-hidden="true" />
-    </div>
-  );
-}
-
-export function Failed({ text }: { text: string }) {
-  return (
-    <p className="flex items-start gap-2 text-body text-brick">
-      <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      {text}
+    <p
+      className={cn(
+        "flex items-center gap-1.5 px-2 pt-1 text-micro text-ink-muted",
+        side === "me" ? "justify-end" : "justify-start",
+      )}
+    >
+      {children}
     </p>
   );
 }
 
-/** The files of a message: pictures shown, recordings playable with what was said, other files to download. */
-export function Files({ files, align = "start" }: { files: ChatFile[]; align?: "start" | "end" }) {
+/** The time a thread picks up again, between two moments. */
+export function Stamp({ at }: { at: string }) {
+  return (
+    <p className="pt-4 pb-1 text-center text-micro font-medium text-ink-faint first-letter:uppercase">
+      <time dateTime={at}>{stamp(at)}</time>
+    </p>
+  );
+}
+
+/** Above the first message not read yet, once, as the thread opens. */
+export function UnreadDivider() {
+  const t = useT();
+  return (
+    <p className="flex items-center gap-3 pt-4 pb-1 text-micro font-medium text-ember">
+      <span className="h-px flex-1 bg-ember/40" aria-hidden="true" />
+      {t("chat-unread")}
+      <span className="h-px flex-1 bg-ember/40" aria-hidden="true" />
+    </p>
+  );
+}
+
+/** What the agent is at between two messages: the tool it uses, as a sign, and the public site it reads. */
+export interface Doing {
+  tool: string;
+  site: string | null;
+}
+
+/** A sign for each kind of tool, by its name: the first that matches; anything else is work in general. */
+const SIGNS: [RegExp, string][] = [
+  [/search/, "🔎"],
+  [/read_page|page|fetch|browse|url/, "🌐"],
+  [/weather|forecast/, "🌤️"],
+  [/place|route|map|travel|direction/, "🗺️"],
+  [/^intent__|hass|home|light|climate|device|scene|script/, "🏠"],
+  [/calendar|event|agenda/, "📅"],
+  [/mail|inbox|gmail|outlook/, "✉️"],
+  [/todo|list|note/, "📝"],
+  [/alert|remind|schedule/, "⏰"],
+  [/remember|recall|memory/, "🧠"],
+  [/task|delegate|executor/, "🧑‍💻"],
+  [/image|draw|paint/, "🎨"],
+  [/look|camera|photo/, "📷"],
+  [/message|send|tell/, "💬"],
+  [/contact|people|person/, "👤"],
+];
+
+export function signOf(tool: string): string {
+  const name = tool.toLowerCase();
+  return SIGNS.find(([pattern]) => pattern.test(name))?.[1] ?? "⚙️";
+}
+
+/** The agent writing: three dots in its bubble, still under reduced motion, and what it is at, when it uses a tool. */
+export function Typing({ label, doing }: { label: string; doing: Doing | null }) {
+  return (
+    <Bubble side="agent" joinsAbove={false} joinsBelow={false} className="w-fit max-w-full px-4 py-2">
+      <span className="flex min-h-6 min-w-0 items-center gap-2" role="status" aria-label={label}>
+        <span className="flex shrink-0 items-center gap-1" aria-hidden="true">
+          {[0, 1, 2].map((dot) => (
+            <span
+              key={dot}
+              className="chat-typing size-2 rounded-full bg-ink-faint"
+              style={{ animationDelay: `${dot * 160}ms` }}
+            />
+          ))}
+        </span>
+        {doing ? (
+          <span
+            key={`${doing.tool} ${doing.site}`}
+            className={cn("flex min-w-0 items-center gap-1.5 text-meta text-ink-muted", ARRIVES)}
+            aria-hidden="true"
+          >
+            <span className="text-body leading-none">{signOf(doing.tool)}</span>
+            {doing.site ? <span className="min-w-0 truncate">{doing.site}</span> : null}
+          </span>
+        ) : null}
+      </span>
+    </Bubble>
+  );
+}
+
+export function FailedText({ text }: { text: string }) {
+  return (
+    <span className="flex items-start gap-2">
+      <AlertCircle className="mt-1 size-4 shrink-0" aria-hidden="true" />
+      <span className="min-w-0">{text}</span>
+    </span>
+  );
+}
+
+/** The files of a message, on its side: pictures shown, recordings playable with what was said, files to download. */
+export function Files({ files, side }: { files: ChatFile[]; side: Side }) {
   const t = useT();
   if (!files.length) return null;
   return (
-    <ul className={cn("flex max-w-full flex-wrap gap-2", align === "end" && "justify-end")}>
+    <ul className={cn("flex max-w-full flex-wrap gap-2", side === "me" && "justify-end")}>
       {files.map((file) => {
         const url = attachmentUrl(file.position, file.index);
         const name = file.name ?? t(`chat-file-${file.kind}`);
@@ -211,7 +241,7 @@ export function Files({ files, align = "start" }: { files: ChatFile[]; align?: "
                   src={url}
                   alt={name}
                   loading="lazy"
-                  className="max-h-64 max-w-full rounded-(--radius-surface) object-contain shadow-(--lift)"
+                  className="max-h-72 max-w-full rounded-[1.375rem] object-contain shadow-[0_0_0_1px_var(--rule)]"
                 />
               </a>
             ) : file.kind === "voice" || file.kind === "audio" ? (
@@ -220,7 +250,7 @@ export function Files({ files, align = "start" }: { files: ChatFile[]; align?: "
               <a
                 href={url}
                 download={file.name ?? true}
-                className="surface flex max-w-xs items-center gap-3 p-2.5 pr-4 text-ink"
+                className="flex max-w-xs items-center gap-3 rounded-[1.375rem] bg-paper-raised p-2.5 pr-4 text-ink shadow-[0_0_0_1px_var(--rule)] transition-shadow hover:shadow-[0_0_0_1px_var(--rule-strong)]"
               >
                 <IconTile icon={FileText} size="sm" />
                 <span className="min-w-0">
@@ -239,7 +269,7 @@ export function Files({ files, align = "start" }: { files: ChatFile[]; align?: "
 function Recording({ url, name, transcript }: { url: string; name: string | null; transcript: string | null }) {
   const t = useT();
   return (
-    <div className="surface grid w-80 max-w-full gap-1.5 p-2.5">
+    <div className="grid w-80 max-w-full gap-1.5 rounded-[1.375rem] bg-paper-raised p-2.5 shadow-[0_0_0_1px_var(--rule)]">
       {name ? <p className="truncate px-1 text-meta font-medium text-ink">{name}</p> : null}
       <audio controls preload="metadata" src={url} className="h-9 w-full">
         <track kind="captions" />
@@ -247,7 +277,7 @@ function Recording({ url, name, transcript }: { url: string; name: string | null
       {transcript ? (
         <details className="px-1 text-body text-ink-muted">
           <summary className="cursor-pointer select-none">{t("chat-transcript")}</summary>
-          <p className="min-w-0 mt-1">{transcript}</p>
+          <p className="mt-1 min-w-0">{transcript}</p>
         </details>
       ) : null}
     </div>

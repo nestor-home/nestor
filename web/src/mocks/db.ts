@@ -24,7 +24,7 @@ import type {
   Voice,
   WakeWord,
 } from "@/api";
-import { chats, type MockChat } from "./chats";
+import { type MockThread, thread } from "./chats";
 import type { ConfigDb } from "./config";
 import * as config from "./config";
 import { day } from "./day";
@@ -75,11 +75,11 @@ export interface Db {
   updates: Updates;
   config: ConfigDb;
   voices: Record<string, Omit<Voice, "manageable">>; // by person; absent: never recorded
-  chats: MockChat[]; // the signed-in person's
+  thread: MockThread; // the signed-in person's
 }
 
 /** Bumped when the shape changes; the stress fixture keeps its own copy. */
-const KEY = () => (stressed() ? "nestor.mock.db.v28.stress" : "nestor.mock.db.v28");
+const KEY = () => (stressed() ? "nestor.mock.db.v29.stress" : "nestor.mock.db.v29");
 
 export function fresh(): Db {
   const settings = config.fresh();
@@ -128,7 +128,7 @@ export function fresh(): Db {
     updates: fixtures.updates(),
     config: settings,
     voices: fixtures.voices(),
-    chats: chats(),
+    thread: thread(),
   };
   if (stressed()) stress(state);
   return state;

@@ -78,6 +78,8 @@ export function PersonFrame({ id, children }: { id: string; children: ReactNode 
                 <KindMark kind={person.reach} className="size-3.5" label={false} />
                 {t("people-reached-on", { channel: kindName(person.reach) })}
               </span>
+            ) : person.account ? (
+              <span>{t("people-reached-admin")}</span>
             ) : null}
           </>
         }
@@ -131,7 +133,10 @@ function AdminAccess({ person: p }: { person: Person }) {
             ? t("people-has-account")
             : t("people-no-account")
       }
-      aside={account ? <OpenArrow /> : null}
+      aside={
+        // with no channel first, the person is written to in the admin, on their thread
+        !p.reach && p.account ? <Tag tone="accent">{t("people-reach-first")}</Tag> : account ? <OpenArrow /> : null
+      }
     />
   );
 }
@@ -183,7 +188,9 @@ export function PersonOverview({ person: p }: { person: Person }) {
           </li>
         </ul>
         {p.reach ? null : (
-          <p className="mt-3 text-body text-ink-muted">{t("people-reached-origin", { assistant: me.assistant })}</p>
+          <p className="mt-3 text-body text-ink-muted">
+            {t(p.account ? "people-reached-admin-note" : "people-reached-origin", { assistant: me.assistant })}
+          </p>
         )}
       </Section>
 

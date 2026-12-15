@@ -2,7 +2,7 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { setCsrfToken } from "./client";
 import { api } from "./resources";
-import type { Id, JournalFilters, MemoryQuery, UsageDimension, UsageQuery } from "./types";
+import type { ChatThread, Id, JournalFilters, MemoryQuery, UsageDimension, UsageQuery } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -47,9 +47,10 @@ export const keys = {
   allMemories: ["memories"] as const,
   memories: (query: MemoryQuery) => ["memories", query] as const,
   retired: ["memories", "retired"] as const,
-  chats: ["chats"] as const,
-  chat: (id: Id) => ["chats", id] as const,
-  mentions: ["chats", "mentions"] as const,
+  chat: ["chat", "thread"] as const,
+  chatUnread: ["chat", "unread"] as const,
+  chatSession: ["chat", "session"] as const,
+  mentions: ["chat", "mentions"] as const,
   usage: (part: string, query: object) => ["usage", part, query] as const,
   usagePrices: ["usage", "prices"] as const,
 };
@@ -157,9 +158,25 @@ export const taskQuery = (id: Id) =>
   });
 export const alertsQuery = queryOptions({ queryKey: keys.alerts, queryFn: api.alerts, refetchInterval: 60_000 });
 export const alertQuery = (id: Id) => queryOptions({ queryKey: keys.alert(id), queryFn: () => api.alert(id) });
-export const chatsQuery = queryOptions({ queryKey: keys.chats, queryFn: api.chats, retry: false });
+/** The thread, a page at a time from the newest: the next page is the one before (`before`), none at its start. */
+export const chatQuery = infiniteQueryOptions({
+  queryKey: keys.chat,
+  queryFn: ({ pageParam }) => api.chat(pageParam),
+  initialPageParam: null as number | null,
+  getNextPageParam: (page) => page.before,
+  staleTime: Number.POSITIVE_INFINITY, // the page joins what is new to it (`merged`), never reads every page again
+  retry: false,
+});
+/** Which session the thread is in the journal: what tells the live items of the thread from the others. */
+export const chatSessionQuery = queryOptions({
+  queryKey: keys.chatSession,
+  queryFn: () => api.chat(null, 1),
+  select: (thread: ChatThread) => thread.session,
+  staleTime: Number.POSITIVE_INFINITY,
+  retry: false,
+});
+export const chatUnreadQuery = queryOptions({ queryKey: keys.chatUnread, queryFn: api.chatUnread, retry: false });
 export const mentionsQuery = queryOptions({ queryKey: keys.mentions, queryFn: api.mentions, staleTime: 300_000 });
-export const chatQuery = (id: Id) => queryOptions({ queryKey: keys.chat(id), queryFn: () => api.chat(id) });
 
 export const messagesQuery = queryOptions({ queryKey: keys.messages, queryFn: api.messages, refetchInterval: 60_000 });
 export const confirmationsQuery = queryOptions({

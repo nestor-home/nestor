@@ -46,11 +46,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
           {destinations(me.scopes).map((item) => (
             <CommandItem
               key={item.to}
-              value={`section ${t(item.label)}`}
+              value={`section ${t(item.label, { assistant: me.assistant })}`}
               onSelect={() => go(() => void navigate({ to: item.to }))}
             >
               <item.icon aria-hidden="true" />
-              {t(item.label)}
+              {t(item.label, { assistant: me.assistant })}
               <CommandShortcut>g {item.key}</CommandShortcut>
             </CommandItem>
           ))}

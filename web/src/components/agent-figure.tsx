@@ -8,9 +8,10 @@ import "@nestor-home/character/nestor.css";
 import { Nestor } from "@nestor-home/character/react";
 
 export type FigureState = NestorState;
-export type FigureSize = "xs" | "sm" | "md" | "lg" | "hero";
+export type FigureSize = "xs" | "sm" | "md" | "head" | "head-lg" | "lg" | "hero";
 
-const PX: Record<FigureSize, number> = { xs: 16, sm: 28, md: 44, lg: 120, hero: 220 };
+// `head` and `head-lg`: at the top of the thread, as a contact's face in a messaging app
+const PX: Record<FigureSize, number> = { xs: 16, sm: 28, md: 44, head: 72, "head-lg": 88, lg: 120, hero: 220 };
 
 export interface FigureProps {
   state: FigureState;

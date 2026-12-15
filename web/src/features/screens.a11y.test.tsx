@@ -12,8 +12,7 @@ beforeEach(() => microphone.reset());
 const SCREENS: [string, string | RegExp][] = [
   ["/", /Hello|Good evening|Good night|Good morning/],
   ["/journal", "Journal"],
-  ["/chat", /^Write to/],
-  ["/chat/c-dinner", /Turn on the kitchen lights/],
+  ["/chat", "Richie"],
   ["/journal?conversation=conv-s-elec", "Journal"],
   ["/people/lea", "Léa"],
   ["/people/mathis", "Mathis"],
