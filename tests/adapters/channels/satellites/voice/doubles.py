@@ -160,7 +160,6 @@ class TimedReply(Reply):
         if not provisional:
             self._released.set()
         self.confirmed = not provisional
-        self.dropped = False
         self.heard: str | None = None
 
     async def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
@@ -182,14 +181,10 @@ class TimedReply(Reply):
             await self.drop()
         self.heard = heard
 
-    async def confirm(self) -> None:
-        assert not self.dropped, "a dropped reply is never confirmed"
-        self.confirmed = True
+    async def _on_confirm(self) -> None:
         self._released.set()
 
-    async def drop(self) -> None:
-        assert not self.confirmed, "a confirmed reply is interrupted, not dropped"
-        self.dropped = True
+    async def _on_drop(self) -> None:
         self._released.set()
 
 

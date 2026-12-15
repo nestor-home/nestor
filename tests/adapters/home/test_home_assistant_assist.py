@@ -3,6 +3,7 @@ acting, then acted on, only when nothing the household guards is touched; what A
 and the rest go on to the model."""
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -55,7 +56,7 @@ async def home() -> AsyncIterator[FakeHomeAssistant]:
 @pytest.fixture
 async def commands(home: FakeHomeAssistant) -> AsyncIterator[HomeAssistantCommands]:
     settings = HomeAssistantSettings(url=home.url, token=TOKEN)
-    presence = home.source(PresenceMapping(people={}), covers=settings.sensitive.covers)
+    presence = home.source(PresenceMapping(people={}), covers=settings.covers)
     await presence.start()
     commands = HomeAssistantCommands(home.url, TOKEN, AssistSettings(timeout_s=1.0), presence.guarded)
     yield commands
@@ -90,7 +91,7 @@ async def test_a_request_assist_recognises_is_done_there_and_says_what_it_acted_
     home.answers[SALON] = said("action_done", "Lumière allumée", success=[{"id": "light.salon"}], failed=[])
     found = await commands.recognise(SALON, "fr")
     assert home.processed == [], "recognised, not done: the request may not be complete yet"
-    assert found == Recognised(SALON, "fr", LIGHT)
+    assert isinstance(found, Recognised) and (found.text, found.language, found.done) == (SALON, "fr", LIGHT)
     assert await commands.act(found) == LocalAnswer(Handled.ACTED, "Lumière allumée", LIGHT)
     home.intents["Mets un minuteur de 5 minutes"] = matched("HassStartTimer")  # acts on no entity
     home.answers["Mets un minuteur de 5 minutes"] = said("action_done", "Minuteur lancé")
@@ -98,6 +99,18 @@ async def test_a_request_assist_recognises_is_done_there_and_says_what_it_acted_
         Handled.ACTED, "Minuteur lancé", "HassStartTimer"
     )
     assert home.processed == [SALON, "Mets un minuteur de 5 minutes"]
+
+
+async def test_acting_has_only_the_time_recognising_left(
+    home: FakeHomeAssistant, commands: HomeAssistantCommands
+) -> None:
+    """One timeout for both, so that a slow Home Assistant never makes the turn wait twice for it."""
+    home.intents[SALON] = matched("HassTurnOn", "light.salon")
+    home.answers[SALON] = said("action_done", "Lumière allumée", success=[{"id": "light.salon"}], failed=[])
+    found = await commands.recognise(SALON, "fr")
+    assert isinstance(found, Recognised) and 0 < found.within_s < 1.0, "recognising took some of it"
+    out_of_time = await commands.act(replace(found, within_s=0.0))
+    assert out_of_time == LocalAnswer(Handled.FAILED, done=LIGHT), "asked to act, then out of time: it may have"
 
 
 @pytest.mark.parametrize(

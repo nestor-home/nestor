@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from nestor.core import Component, ContractError, Model, ModelType, PersonId
+from nestor.core.i18n import Locale
 from nestor.modules.channels.types import (
     LONGEST_SILENCE_S,
     SENDS,
@@ -66,6 +67,9 @@ class Reply(ABC):
     A written channel sends each of `answers()` as soon as it is complete. A voice channel speaks
     `speech()` as it comes and, if the user cuts in, calls `interrupt` with what was actually heard
     so that the assistant remembers only that part.
+
+    A provisional reply (`Assistant.respond`) starts unconfirmed (`confirmed` false): `confirm` and `drop` keep where
+    it stands, and call `_on_confirm` and `_on_drop` for what an implementation does then.
     """
 
     @abstractmethod
@@ -76,22 +80,44 @@ class Reply(ABC):
     async def interrupt(self, heard: str) -> None:
         """Stop the answer; `heard` is the part the user received before cutting in."""
 
+    confirmed: bool = True  # an ordinary reply is; a provisional one once `confirm` is called
+    dropped: bool = False  # a provisional reply `drop` was called on
+
     async def continued(self, message: InboundMessage) -> "Reply | None":
         """The person was not done: `message` goes on with what this answers, of which nothing was heard yet. The
         answer stops, leaving nothing of itself in the conversation, and the reply to both takes its place, in the same
-        turn. `None` when it cannot (it already acted): the channel then interrupts it and answers `message` alone. The
-        reply to both is provisional when this one was and is not confirmed yet."""
+        turn. `None` when it cannot (it already acted): the channel then interrupts it and answers `message` alone. Only
+        for a confirmed reply: a provisional one is dropped instead."""
         return None
 
     async def confirm(self) -> None:
         """The message a provisional reply answers is complete (`Assistant.respond`): it goes on as an ordinary reply,
         heard at once, with what it wrote so far. Nothing to do for an ordinary reply; twice is once."""
-        return
+        if self.confirmed:
+            return
+        if self.dropped:
+            raise ContractError("a dropped reply cannot be confirmed")
+        self.confirmed = True
+        await self._on_confirm()
 
     async def drop(self) -> None:
         """The message a provisional reply answers was not complete after all, or not what the person said: it stops,
-        leaving nothing in the conversation (only what its model calls cost is recorded). Only before `confirm`."""
-        raise ContractError("only a provisional reply that is not confirmed can be dropped")
+        leaving nothing in the conversation (only what its model calls cost is recorded). Only before `confirm`; twice
+        is once."""
+        if self.confirmed:
+            raise ContractError("a confirmed reply is interrupted, not dropped")
+        if self.dropped:
+            return
+        self.dropped = True
+        await self._on_drop()
+
+    async def _on_confirm(self) -> None:
+        """What a provisional reply does once confirmed: let out what it held back."""
+        return
+
+    async def _on_drop(self) -> None:
+        """What a provisional reply does once dropped: stop."""
+        return
 
     async def answers(self) -> AsyncIterator[Answer | Signal]:
         """Each complete message with its attachments, as soon as it ends, and the signals where they happen."""
@@ -280,14 +306,18 @@ class TranscriptionModel(Model, ABC):
     How it streams (a realtime pipeline, its frames and timings) is the voice adapter's business: an implementation
     also gives that adapter what it runs. The core transcribes recordings (a voice message) through `transcribe`.
 
-    It is built with the household's languages (`Services.languages`, its own first) and hears speech among them, never
-    among all it knows; one that cannot keep to them says so in its plugin's card.
+    It is built with the household's languages (`Services.languages`, its own first, `languages`) and hears speech
+    among them, never among all it knows; one that cannot keep to them has none, and says so in its plugin's card.
 
     Contract (checked by `nestor.testing.channels.TranscriptionModelContract`): `transcribe` returns what was said,
     stripped, empty when nothing was; a provider failure raises `ProviderError`, never a vendor exception.
     """
 
     type = ModelType.TRANSCRIPTION
+    languages: tuple[Locale, ...]
+
+    def __init__(self, languages: tuple[Locale, ...] = ()) -> None:
+        self.languages = languages
 
     @abstractmethod
     async def transcribe(self, audio: bytes, media_type: str) -> str:

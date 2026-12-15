@@ -12755,7 +12755,7 @@
           "$defs": {
             "AssistSettings": {
               "additionalProperties": false,
-              "description": "How Home Assistant's own agent is asked first. Where is the agent's: wherever the turn's surface shows an action\ndone without a word, whether the request was said or typed.",
+              "description": "How Home Assistant's own agent is asked first: `timeout_s` for recognising and acting together. Where is the\nagent's: wherever the turn's surface shows an action done without a word, whether the request was said or typed.",
               "properties": {
                 "timeout_s": {
                   "default": 3.0,
@@ -12778,7 +12778,7 @@
                     "suggest_values": null,
                     "variants": null,
                     "title": "Timeout (s)",
-                    "help": "Past it, the model answers."
+                    "help": "To recognise the command and carry it out. Past it, the model answers."
                   }
                 }
               },

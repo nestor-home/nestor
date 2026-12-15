@@ -19,10 +19,7 @@ SAMPLE_RATE = 16000  # the audio a transcription service hears
 
 
 class PipecatTranscription(TranscriptionModel):
-    """A transcription model the voice pipeline runs. `languages` are the household's (`Services.languages`), its own
-    first: what it listens for. One that cannot keep to them leaves them out."""
-
-    languages: tuple[Locale, ...] = ()
+    """A transcription model the voice pipeline runs, listening for its `languages`."""
 
     @property
     def sole_language(self) -> str | None:

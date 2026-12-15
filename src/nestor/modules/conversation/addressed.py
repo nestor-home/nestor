@@ -26,16 +26,13 @@ class AddressedCheck:
 
     def __init__(self, model: LanguageModel, *, assistant: str, wait_s: float) -> None:
         self.model, self.assistant, self.wait_s = model, assistant, wait_s
+        self._instructions = Message(role=Role.SYSTEM, content=INSTRUCTIONS.format(name=assistant))
 
     async def addressed(self, heard: str, last: str | None) -> bool:
         """False only when the model clearly says no in time; a failure, a delay or another answer is a yes."""
         said = f'"{last}"' if last else "(nothing yet)"
-        request = ModelRequest(
-            messages=(
-                Message(role=Role.SYSTEM, content=INSTRUCTIONS.format(name=self.assistant)),
-                Message(role=Role.USER, content=f'{self.assistant}\'s last line: {said}\nJust heard: "{heard}"'),
-            )
-        )
+        asked = Message.user(f'{self.assistant}\'s last line: {said}\nJust heard: "{heard}"')
+        request = ModelRequest(messages=(self._instructions, asked))
         try:
             answer = await asyncio.wait_for(text_answer(self.model, request), self.wait_s)
         except (ProviderError, TimeoutError) as error:

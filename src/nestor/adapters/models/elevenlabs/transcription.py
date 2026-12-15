@@ -35,9 +35,9 @@ class ElevenLabsTranscription(PipecatTranscription):
         file_model: str,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        super().__init__(languages)
         self.name = name
         self._api_key, self._model, self._file_model = api_key, model, file_model
-        self.languages = languages
         self._api = elevenlabs_api(api_key, transport=transport)
 
     async def close(self) -> None:

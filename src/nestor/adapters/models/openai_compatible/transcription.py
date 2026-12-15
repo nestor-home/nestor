@@ -37,8 +37,8 @@ class OpenAICompatibleTranscription(PipecatTranscription):
         timeout_s: float = 60.0,
         provider: str = "openai-compatible-transcription",
     ) -> None:
+        super().__init__(languages)
         self._base_url, self._api_key, self._model = base_url.rstrip("/"), api_key, model
-        self.languages = languages
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else None
         self._api = HttpApi(provider, self._base_url, headers=headers, secret=api_key, timeout_s=timeout_s)
         self._provider = provider

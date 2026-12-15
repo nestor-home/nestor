@@ -52,8 +52,8 @@ type Guarded = Callable[[str], bool]  # entity id → acting on it is sensitive 
 
 
 class AssistSettings(BaseModel):
-    """How Home Assistant's own agent is asked first. Where is the agent's: wherever the turn's surface shows an action
-    done without a word, whether the request was said or typed."""
+    """How Home Assistant's own agent is asked first: `timeout_s` for recognising and acting together. Where is the
+    agent's: wherever the turn's surface shows an action done without a word, whether the request was said or typed."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     timeout_s: PositiveFloat = Field(default=3.0, json_schema_extra={"advanced": True})
@@ -69,9 +69,11 @@ class HomeAssistantCommands(LocalCommands):
         self._lock = asyncio.Lock()
 
     async def recognise(self, text: str, language: str) -> Recognised | Passed:
+        clock = asyncio.get_running_loop().time
+        deadline = clock() + self._settings.timeout_s  # for acting too
         async with self._lock:  # one request at a time on the session, which a failure closes
             try:
-                async with asyncio.timeout(self._settings.timeout_s):
+                async with asyncio.timeout_at(deadline):
                     found = await (await self._open()).ask(MATCH, sentences=[text], language=language)
             except (TimeoutError, SessionLost, AuthenticationRejected) as error:
                 await self._unreachable(error)
@@ -86,13 +88,14 @@ class HomeAssistantCommands(LocalCommands):
         targets = _targets(matched)
         if targets is None or any(self._guarded(entity) for entity in targets):
             return Passed.GUARDED
-        return Recognised(text, language, f"{intent} {', '.join(targets)}".strip())
+        done = f"{intent} {', '.join(targets)}".strip()
+        return Recognised(text, language, done, within_s=max(deadline - clock(), 0.0))
 
     async def act(self, recognised: Recognised) -> LocalAnswer | Passed:
         asked = False  # past that, what it did is unknown, not nothing
         async with self._lock:
             try:
-                async with asyncio.timeout(self._settings.timeout_s):
+                async with asyncio.timeout(recognised.within_s):
                     session = await self._open()
                     asked = True
                     answer = await session.command(

@@ -151,8 +151,8 @@ class McpToolProvider(ToolProvider):
     servers' tools apart. A tool's annotations only tell reading from
     writing: MCP holds any tool that writes destructive unless it says otherwise, and Home Assistant marks turning on
     a light so, so the hint cannot tell what needs a person's go-ahead. What does is the household's to say: `risks`
-    sets a tool's risk by its name, `sensitive` makes some calls of a tool sensitive by what they act on (a lock, the
-    garage), where the tool also drives lights, and `never_from_satellites` restricted. `on_demand`: its tools are kept
+    sets a tool's risk by its name, `sensitive` raises some calls of a tool by what they act on (a lock, the garage) to
+    each rule's risk, sensitive or restricted, where the tool also drives lights. `on_demand`: its tools are kept
     aside until the agent looks for them (`ToolProvider.on_demand`).
     """
 
@@ -170,7 +170,6 @@ class McpToolProvider(ToolProvider):
         exclude: Sequence[str] = (),
         risks: Mapping[str, Risk] | None = None,
         sensitive: Sequence[SensitiveWhen] = (),
-        never_from_satellites: Sequence[SensitiveWhen] = (),
         retry_after_s: float = 30.0,
         negotiation: Negotiation = "auto",
         on_demand: bool = False,
@@ -182,7 +181,7 @@ class McpToolProvider(ToolProvider):
         self._include = None if include is None else frozenset(include)
         self._exclude = frozenset(exclude)
         self._risks = dict(risks or {})
-        self._sensitive, self._restricted = tuple(sensitive), tuple(never_from_satellites)
+        self._sensitive = tuple(sensitive)
         self._negotiation: Negotiation = negotiation
         self._session: _Session | None = None
         self._lock = asyncio.Lock()
@@ -382,14 +381,13 @@ class McpToolProvider(ToolProvider):
             taken.add(name)
             spec = ToolSpec(name, remote.description or remote.title or remote.name, dict(remote.input_schema))
             risk = self._risk(remote)
-            sensitive = [r for r in self._sensitive if r.applies_to(remote.name, risk)]
-            restricted = [r for r in self._restricted if r.applies_to(remote.name, risk)]
+            rules = [r for r in self._sensitive if r.applies_to(remote.name, risk)]
             tools.append(
                 Tool(
                     spec=spec,
                     run=self._runner(remote.name),
                     risk=risk,
-                    assess=_assessed(risk, sensitive, restricted) if sensitive or restricted else None,
+                    assess=_assessed(risk, rules) if rules else None,
                     timeout_s=self._timeout_s,
                 )
             )
@@ -507,14 +505,10 @@ def _reason(error: BaseException) -> str:
     return f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
 
 
-def _assessed(
-    risk: Risk, sensitive: Sequence[SensitiveWhen], restricted: Sequence[SensitiveWhen]
-) -> Callable[[Mapping[str, object]], Risk]:
-    """A call's risk: restricted or sensitive when a rule matches what it acts on, never below the tool's own."""
+def _assessed(risk: Risk, rules: Sequence[SensitiveWhen]) -> Callable[[Mapping[str, object]], Risk]:
+    """A call's risk: the highest of the rules matching what it acts on, never below the tool's own."""
 
     def assess(arguments: Mapping[str, object]) -> Risk:
-        if risk is Risk.RESTRICTED or any(rule.matches(arguments) for rule in restricted):
-            return Risk.RESTRICTED
-        return Risk.SENSITIVE if any(rule.matches(arguments) for rule in sensitive) else risk
+        return max((risk, *(rule.risk for rule in rules if rule.matches(arguments))))
 
     return assess

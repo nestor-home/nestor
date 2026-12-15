@@ -45,6 +45,7 @@ class SherpaOnnxTranscription(PipecatTranscription):
     ) -> None:
         if model not in TRANSCRIPTIONS:
             raise ContractError(f"{provider}: {model!r} is not in the catalogue ({', '.join(TRANSCRIPTIONS)})")
+        super().__init__()  # it finds the language by itself
         self._model, self._catalogued = model, TRANSCRIPTIONS[model]
         self._threads, self._release, self._provider = threads, release, provider
         self._folder = data_dir / TRANSCRIPTION_FOLDER

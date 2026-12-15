@@ -10,7 +10,7 @@ import pytest
 
 from nestor.cli import main
 from nestor.core import ContractError
-from nestor.init import LANGUAGES, Setup, initialise, local_timezone
+from nestor.init import Setup, initialise, local_timezone
 from nestor.modules.accounts import Account, Role
 from nestor.runtime.app import open_accounts
 from nestor.runtime.config import NestorConfig, load_config
@@ -107,12 +107,6 @@ def test_a_hosted_model_with_its_key_left_empty_fails_the_check_naming_the_varia
     assert "model 'main' (openai-compatible-language): api_key: openrouter.ai requires an API key" in err
     assert f"MODEL_API_KEY is empty (in {tmp_path / '.env'} or the environment), used by models.main.api_key" in err
     assert "TELEGRAM_BOT_TOKEN" not in err, "only the variables behind the error are named"
-
-
-def test_every_language_nestor_speaks_can_be_chosen() -> None:
-    from nestor.adapters.i18n import FluentLocalizer, catalogue_dirs
-
-    assert set(FluentLocalizer(catalogue_dirs(["nestor"])).locales) == set(LANGUAGES)
 
 
 @pytest.mark.parametrize(

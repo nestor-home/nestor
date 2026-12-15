@@ -1,6 +1,6 @@
 """Values of the dialogue, shared by every channel."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
@@ -44,11 +44,13 @@ class LocalAnswer:
 @dataclass(frozen=True, slots=True)
 class Recognised:
     """An action the home system's own assistant understood, nothing done yet: the words and the language to do it
-    with, and what it would act on (`done`, for the model, in English)."""
+    with, what it would act on (`done`, for the model, in English), and how long doing it may take (`within_s`: what
+    recognising it left of the time the home system is given for both)."""
 
     text: str
     language: str
     done: str
+    within_s: float = field(compare=False)
 
 
 class ReplyPhase(StrEnum):

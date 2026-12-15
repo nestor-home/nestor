@@ -22,6 +22,7 @@ from pydantic import Field, PositiveInt
 from nestor.modules.channels import Attachment, AttachmentKind
 from nestor.modules.cognition import Executor, Outcome
 from nestor.modules.cognition.model import json_object
+from nestor.modules.cognition.tools import Risk
 from nestor.runtime.plugins import AdapterSettings
 
 INSTRUCTIONS = (
@@ -69,7 +70,9 @@ class ExecutorSettings(AdapterSettings):
     def apply[E: Executor](self, executor: E, name: str) -> E:
         """`executor`, named and set as these settings say."""
         executor.name = name  # two setups of one kind are two executors
-        executor.sensitive, executor.never_from_satellites = self.sensitive, self.never_from_satellites
+        executor.risk = (
+            Risk.RESTRICTED if self.never_from_satellites else Risk.SENSITIVE if self.sensitive else Risk.WRITE
+        )
         executor.archive_after_days = self.archive_after_days
         return executor
 

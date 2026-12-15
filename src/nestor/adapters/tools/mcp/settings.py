@@ -2,6 +2,8 @@
 (`McpServerSettings`), or as the server of a home's actions (`home.mcp`, `McpSettings`). Its words are the same
 wherever it is embedded (`messages`)."""
 
+from collections.abc import Sequence
+
 from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, SecretStr
 
 from nestor.adapters.tools.mcp.provider import BearerToken, McpToolProvider, McpTransport, Negotiation
@@ -18,8 +20,8 @@ class SensitiveCalls(BaseModel):
     tool: str | None = None  # its name on the server (`delete_issue`); none: every tool that acts
     arguments: dict[str, list[str]]  # `{device_class: [garage, gate], domain: [lock], name: [porte]}`
 
-    def rule(self) -> SensitiveWhen:
-        return SensitiveWhen(self.tool, {key: tuple(values) for key, values in self.arguments.items()})
+    def rule(self, risk: Risk) -> SensitiveWhen:
+        return SensitiveWhen(self.tool, {key: tuple(values) for key, values in self.arguments.items()}, risk)
 
 
 class McpSettings(AdapterSettings):
@@ -37,6 +39,13 @@ class McpSettings(AdapterSettings):
     retry_after_s: PositiveFloat = 30.0  # least delay between two reconnection attempts
     negotiation: Negotiation = "auto"  # `legacy` skips the 2026-07-28 discovery probe
 
+    def rules(self) -> list[SensitiveWhen]:
+        """The household's rules over the server's calls, each with the risk it gives the calls it matches."""
+        return [
+            *(calls.rule(Risk.SENSITIVE) for calls in self.sensitive),
+            *(calls.rule(Risk.RESTRICTED) for calls in self.never_from_satellites),
+        ]
+
 
 class McpServerSettings(McpSettings):
     """A server of the `tools` section: its tools are kept aside until the agent looks for them (`find_tools`), unless
@@ -49,8 +58,11 @@ def build(settings: McpServerSettings, name: str, services: Services) -> McpTool
     return provider(settings, name, on_demand=not settings.always)
 
 
-def provider(settings: McpSettings, name: str, *, on_demand: bool = False) -> McpToolProvider:
-    """The provider of a server, its tools offered `on_demand` or always."""
+def provider(
+    settings: McpSettings, name: str, *, on_demand: bool = False, rules: Sequence[SensitiveWhen] = ()
+) -> McpToolProvider:
+    """The provider of a server, its tools offered `on_demand` or always; `rules`, the household's beyond its own
+    (a home's targets, whichever server acts for it)."""
     return McpToolProvider(
         settings.url,
         name=name,
@@ -61,8 +73,7 @@ def provider(settings: McpSettings, name: str, *, on_demand: bool = False) -> Mc
         include=settings.include,
         exclude=settings.exclude,
         risks=settings.risks,
-        sensitive=[calls.rule() for calls in settings.sensitive],
-        never_from_satellites=[calls.rule() for calls in settings.never_from_satellites],
+        sensitive=[*settings.rules(), *rules],
         retry_after_s=settings.retry_after_s,
         negotiation=settings.negotiation,
         on_demand=on_demand,

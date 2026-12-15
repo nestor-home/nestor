@@ -21,6 +21,7 @@ from nestor.modules.cognition.delegation import (
     TurnStarted,
     TurnStatus,
 )
+from nestor.modules.cognition.tools import Risk
 from nestor.modules.journal import Journal
 
 
@@ -54,11 +55,11 @@ class ScriptedExecutor(Executor):
         error: str | None = None,
         asks: str | None = None,
         confirms_stop: bool = True,
-        sensitive: bool = False,
+        risk: Risk = Risk.WRITE,
     ):
         self._result, self._duration_s, self._error, self._asks = result, duration_s, error, asks
         self._confirms_stop = confirms_stop
-        self.sensitive = sensitive
+        self.risk = risk
         self.assignments: list[Assignment] = []  # what it was given, capability and access included
         self.steered: list[tuple[str, str]] = []  # (session, instruction) taken while a turn worked
         self.stopped = 0

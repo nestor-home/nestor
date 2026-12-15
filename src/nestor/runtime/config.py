@@ -132,8 +132,8 @@ class PersonaConfig(Section):
 
     @property
     def locale(self) -> Locale:
-        """The household's language: the first it speaks."""
-        return self.languages[0]
+        """The household's language (`Persona.locale`)."""
+        return self.to_persona().locale
 
     def to_persona(self, *, version: str | None = None) -> Persona:
         """The persona, running on `version` of Nestor when it is told."""

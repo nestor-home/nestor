@@ -13,13 +13,15 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from nestor.adapters.channels.satellites.settings import VOICE_REQUIREMENT
+from nestor.adapters.i18n.fluent import catalogue_dirs
 from nestor.core import ContractError, PersonId
 from nestor.modules.accounts import MIN_LENGTH, Role, normalise_login
 from nestor.modules.household import Person
 from nestor.runtime.app import database_path, open_accounts
 from nestor.runtime.config import ADMIN_PORT, ENV_FILE
 
-LANGUAGES = ("en", "fr")  # those the admin is written in
+# those the admin is written in: its catalogues
+LANGUAGES = tuple(sorted(d.name for folder in catalogue_dirs(["nestor"]) for d in folder.iterdir() if d.is_dir()))
 OPENROUTER = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
 

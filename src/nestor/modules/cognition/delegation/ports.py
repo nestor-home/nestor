@@ -13,6 +13,7 @@ from nestor.modules.cognition.delegation.types import (
     Outcome,
     Progress,
 )
+from nestor.modules.cognition.tools import Risk
 
 
 class SessionLost(ProviderError):
@@ -23,9 +24,9 @@ class Executor(Component, ABC):
     """Runs one turn of a task to its end and reports progress.
 
     `description` says what this executor can really do; the central agent's persona is built from it, so the
-    assistant never promises more than what is plugged in. `sensitive`: it acts with real power (a server, a
-    network): starting or directing its tasks in a turn nobody opened (an alert) asks the person to confirm in
-    writing. `never_from_satellites`: never started or directed from a shared device of the home.
+    assistant never promises more than what is plugged in. `risk`, that of starting or directing its tasks: sensitive
+    when it acts with real power (a server, a network), so that in a turn nobody opened (an alert) the person confirms
+    in writing; restricted when never from a shared device of the home.
     `archive_after_days`: a task left ready that long is put away (`None`: never).
 
     Contract (checked by `nestor.testing.cognition.ExecutorContract`):
@@ -43,8 +44,7 @@ class Executor(Component, ABC):
 
     description: str = ""
     nestor_tools: NestorTools = NestorTools.NONE  # how it reaches Nestor's MCP server while it works
-    sensitive: bool = False
-    never_from_satellites: bool = False
+    risk: Risk = Risk.WRITE
     archive_after_days: int | None = 30
 
     def setup(self, access: NestorAccess) -> str | None:

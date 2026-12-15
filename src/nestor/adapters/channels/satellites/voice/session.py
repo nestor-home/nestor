@@ -130,6 +130,5 @@ class VoiceSession:
     async def _log_latency(self, _observer: UserBotLatencyObserver, breakdown: LatencyBreakdown) -> None:
         if breakdown.measured_from is not MeasuredFrom.USER_SILENCE:
             return  # an announcement, timed from when the device connected: no one waited for it
-        ahead = "answered ahead, from the first pause" if self._bridge.anticipated else "answered once the turn ended"
         lines = "\n".join(breakdown.turn_contribution_lines())
-        logger.info("voice: turn latency in %s (%s)\n%s", self.address, ahead, lines)
+        logger.info("voice: turn latency in %s\n%s", self.address, lines)

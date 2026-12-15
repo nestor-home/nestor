@@ -36,10 +36,10 @@ from nestor.adapters.home.home_assistant.home import HomeAssistant
 from nestor.adapters.home.home_assistant.installation import PresenceMapping
 from nestor.adapters.home.home_assistant.presence import HomeAssistantPresence
 from nestor.adapters.tools.mcp.provider import McpToolProvider
-from nestor.adapters.tools.mcp.settings import McpSettings, SensitiveCalls
+from nestor.adapters.tools.mcp.settings import McpSettings
 from nestor.adapters.tools.mcp.settings import provider as mcp_provider
 from nestor.core import ContractError, PersonId
-from nestor.modules.cognition.tools import SensitiveWhen
+from nestor.modules.cognition.tools import Risk, SensitiveWhen
 from nestor.modules.system.selfmap import Card, Need
 from nestor.runtime import AdapterSettings, Family, Plugin, RequiredSecret, Services
 from nestor.runtime.editing import Suggest
@@ -58,18 +58,11 @@ class Targets(BaseModel):
     device_classes: tuple[str, ...] = ()
     names: tuple[str, ...] = ()
 
-    def calls(self) -> list[SensitiveCalls]:
-        """The calls they name, as a rule of the home's server; none when nothing is named."""
-        arguments = {key: list(values) for key, values in self._targets().items() if values}
-        return [SensitiveCalls(arguments=arguments)] if arguments else []
-
-    def covers(self, domain: str, device_class: str | None, name: str) -> bool:
-        """Whether acting on this entity is one of them, by the same rule as its calls."""
-        rule = SensitiveWhen(None, self._targets())
-        return rule.matches({"domain": domain, "device_class": device_class, "name": name})
-
-    def _targets(self) -> dict[str, tuple[str, ...]]:
-        return {"domain": self.domains, "device_class": self.device_classes, "name": self.names}
+    def rule(self, risk: Risk) -> SensitiveWhen | None:
+        """The calls they name, whatever the tool, as a rule giving them `risk`; none when nothing is named."""
+        named = {"domain": self.domains, "device_class": self.device_classes, "name": self.names}
+        arguments = {key: values for key, values in named.items() if values}
+        return SensitiveWhen(None, arguments, risk) if arguments else None
 
 
 class SensitiveTargets(Targets):
@@ -132,9 +125,16 @@ class HomeAssistantSettings(AdapterSettings):
             )
         return self
 
+    def rules(self) -> list[SensitiveWhen]:
+        """The household's targets as rules over the home's calls, whichever server acts for it."""
+        rules = (self.sensitive.rule(Risk.SENSITIVE), self.never_from_satellites.rule(Risk.RESTRICTED))
+        return [rule for rule in rules if rule is not None]
+
     def covers(self, domain: str, device_class: str | None, name: str) -> bool:
-        """Whether acting on this entity is sensitive, or restricted: never on Assist's quick path."""
-        return any(t.covers(domain, device_class, name) for t in (self.sensitive, self.never_from_satellites))
+        """Whether acting on this entity is sensitive, or restricted, by the same rules as its calls: never on Assist's
+        quick path."""
+        entity = {"domain": domain, "device_class": device_class, "name": name}
+        return any(rule.matches(entity) for rule in self.rules())
 
     @property
     def local(self) -> AssistSettings | None:
@@ -180,11 +180,7 @@ def _actions(settings: HomeAssistantSettings, name: str) -> McpToolProvider | No
         timeout_s=settings.tool_timeout_s,
         negotiation="legacy",  # Home Assistant's server answers the classic handshake only
     )
-    guarded = {
-        "sensitive": [*server.sensitive, *settings.sensitive.calls()],
-        "never_from_satellites": [*server.never_from_satellites, *settings.never_from_satellites.calls()],
-    }
-    return mcp_provider(server.model_copy(update=guarded), name)
+    return mcp_provider(server, name, rules=settings.rules())
 
 
 plugin = Plugin(

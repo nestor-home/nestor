@@ -17,6 +17,7 @@ from pipecat.frames.frames import (
     TranscriptionFrame,
     TTSTextFrame,
     UserStartedSpeakingFrame,
+    UserStoppedSpeakingFrame,
     UserTurnResponseCancelFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
@@ -63,9 +64,12 @@ async def woken(
         await wake.wake(Wake.MANUAL)
     gate = WakeGate(wake, listen_s=60, idle_s=60, question_s=60)
     played = PlayedText(gate.played)
-    return AssistantBridge(
-        assistant, address=ROOM, device=DEVICE, played=played, gate=gate, quiet_s=quiet_s, signal=signal
-    ), wake
+    language = HeardLanguage(lambda code: None)
+    bridge = AssistantBridge(
+        assistant, address=ROOM, device=DEVICE, played=played, gate=gate, language=language, quiet_s=quiet_s,
+        signal=signal,
+    )  # fmt: skip
+    return bridge, wake
 
 
 async def test_a_turn_says_the_household_language_most_of_its_words_were_heard_in() -> None:
@@ -77,17 +81,29 @@ async def test_a_turn_says_the_household_language_most_of_its_words_were_heard_i
     played = PlayedText(gate.played)
     language = HeardLanguage(lambda code: among(code, HOUSEHOLD))
     bridge = AssistantBridge(assistant, address=ROOM, device=DEVICE, played=played, gate=gate, language=language)
-    heard = [
+    first = [
         TranscriptionFrame("Hey Richie", "user", "2026-12-15T12:00:00", language=Language.EN),
         TranscriptionFrame("allume la lumière du salon", "user", "2026-12-15T12:00:01", language=Language.FR),
         TranscriptionFrame("bitte", "user", "2026-12-15T12:00:02", language=Language.DE),  # not the household's
+        UserStoppedSpeakingFrame(),
+        turn("Allume la lumière du salon"),
+        SleepFrame(0.1),
+    ]
+    unsent = [  # a turn that reaches nobody still ends: its words are not the next one's
+        TranscriptionFrame("euh bon alors voilà", "user", "2026-12-15T12:00:05", language=Language.FR),
+        UserStoppedSpeakingFrame(),
+        turn("   "),
+        SleepFrame(0.1),
+    ]
+    then = [
+        TranscriptionFrame("turn it off", "user", "2026-12-15T12:00:09", language=Language.EN),
+        UserStoppedSpeakingFrame(),
+        turn("Turn it off"),
     ]
     pipeline = Pipeline([language, bridge, played])
-    await run_test(
-        pipeline, frames_to_send=[*heard, turn("Allume la lumière du salon"), turn("Merci"), SleepFrame(0.2)]
-    )
+    await run_test(pipeline, frames_to_send=[*first, *unsent, *then, SleepFrame(0.2)])
 
-    assert [m.language for m in assistant.messages] == ["fr-FR", None], "the next turn, said in none: none"
+    assert [m.language for m in assistant.messages] == ["fr-FR", "en-GB"]
 
 
 async def run(bridge: AssistantBridge, frames: Sequence[Frame]) -> list[Frame]:
@@ -153,7 +169,6 @@ async def test_a_turn_answered_from_its_pause_goes_out_once_it_ends_with_the_ans
     assert reply.confirmed and not reply.dropped
     assert spoken(down) == ANSWER
     assert before(down, LLMContextUserTurnFrame, LLMFullResponseStartFrame), "nothing of it before the turn ended"
-    assert bridge.anticipated
 
 
 @pytest.mark.parametrize("withdrawn_by", [UserTurnResponseCancelFrame, InterruptionFrame, UserStartedSpeakingFrame])
@@ -171,6 +186,10 @@ async def test_an_answer_started_at_a_pause_and_withdrawn_is_dropped_and_the_tur
     first, second = assistant.replies
     assert first.dropped and second.confirmed
     assert spoken(down) == "Réponse à Allume le salon."
+    responses = [type(f) for f in down if isinstance(f, LLMFullResponseStartFrame | LLMFullResponseEndFrame)]
+    assert responses == [LLMFullResponseStartFrame, LLMFullResponseEndFrame], (
+        "nothing of the dropped one, not even empty"
+    )
 
 
 LEA = Heard(space="s", voiceprint=(1.0,), duration_s=1.0, person=PersonId("lea"), score=0.9, margin=0.8)
@@ -192,7 +211,7 @@ async def test_an_answer_withdrawn_while_who_spoke_is_told_never_starts() -> Non
     gate = WakeGate(wake, listen_s=60, idle_s=60, question_s=60)
     bridge = AssistantBridge(
         assistant, address=ROOM, device=DEVICE, played=PlayedText(gate.played), gate=gate,
-        listener=_SlowToTell(assistant, ROOM),
+        language=HeardLanguage(lambda code: None), listener=_SlowToTell(assistant, ROOM),
     )  # fmt: skip
     frames = [turn("Allume le", speculation=True), SleepFrame(0.05), UserTurnResponseCancelFrame(), SleepFrame(0.3)]
     await run(bridge, [*frames, ended("Allume le salon"), turn("Allume le salon"), SleepFrame(0.5)])
@@ -260,19 +279,29 @@ class _Going(Reply):
 
     async def continued(self, message: InboundMessage) -> Reply:
         self._went_on.append(message.text)
-        return _Going(f"{self.text} {message.text}", went_on=self._went_on)
+        return type(self)(f"{self.text} {message.text}", went_on=self._went_on)
+
+
+class _Talking(_Going):
+    """Starts speaking at once, and goes on slowly."""
+
+    async def __aiter__(self) -> AsyncIterator[str]:
+        yield "Réponse"
+        await asyncio.sleep(1)
+        yield f" à {self.text}."
 
 
 class _Patient(Assistant):
-    def __init__(self) -> None:
+    def __init__(self, reply: type[_Going] = _Going) -> None:
         self.went_on: list[str] = []
         self.replies: list[_Going] = []
+        self._reply = reply
 
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
         return None
 
     def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
-        self.replies.append(_Going(message.text, went_on=self.went_on))
+        self.replies.append(self._reply(message.text, went_on=self.went_on))
         return self.replies[-1]
 
 
@@ -305,7 +334,7 @@ async def test_words_after_a_reply_nothing_of_which_was_heard_go_on_with_it_even
 
 
 async def test_once_part_of_the_reply_was_heard_the_next_words_open_their_own_turn() -> None:
-    assistant = _Patient()
+    assistant = _Patient(_Talking)
     await run(
         await bridge_for(assistant),
         [
@@ -361,6 +390,22 @@ async def test_a_failing_assistant_still_closes_its_response_shows_the_failure_a
     kinds = [type(f) for f in down if isinstance(f, LLMFullResponseStartFrame | LLMTextFrame | LLMFullResponseEndFrame)]
     assert kinds == [LLMFullResponseStartFrame, LLMTextFrame, LLMFullResponseEndFrame]
     assert any(isinstance(f, UserStartedSpeakingFrame) for f in down)
+
+
+class _Silent(Reply):
+    """Keeps silent: what was heard was not said to it."""
+
+    async def __aiter__(self) -> AsyncIterator[str]:
+        return
+        yield
+
+    async def interrupt(self, heard: str) -> None: ...
+
+
+async def test_a_reply_saying_nothing_is_still_one_response_so_the_device_hears_it_ended() -> None:
+    down = await run(await bridge_for(_FailingAssistant(_Silent)), [turn("et toi alors"), SleepFrame(0.1)])
+    kinds = [type(f) for f in down if isinstance(f, LLMFullResponseStartFrame | LLMTextFrame | LLMFullResponseEndFrame)]
+    assert kinds == [LLMFullResponseStartFrame, LLMFullResponseEndFrame]
 
 
 async def test_an_assistant_failing_to_take_an_interruption_does_not_break_the_session() -> None:

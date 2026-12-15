@@ -559,15 +559,24 @@ async def test_the_plugin_builds_a_provider_from_its_configuration(served_home: 
 async def test_some_calls_of_a_tool_are_sensitive_by_what_they_act_on(served_home: Served, tmp_path: Any) -> None:
     """Home Assistant's `HassTurnOn` drives lights and the garage alike: the household says which calls matter."""
     sensitive = [{"tool": "turn_on", "arguments": {"device_class": ["garage", "gate"], "name": ["porte"]}}]
-    raw = {"url": served_home.url(), "token": TOKEN, "include": ["turn_on"], "sensitive": sensitive}
-    provider = plugin.create(
-        raw, "home", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
-    )
-    async with provider:
+    never = [{"arguments": {"name": ["entrée"]}}]
+    raw = {
+        "url": served_home.url(),
+        "token": TOKEN,
+        "include": ["turn_on"],
+        "sensitive": sensitive,
+        "never_from_satellites": never,
+    }
+    services = Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
+    async with plugin.create(raw, "home", services) as provider:
         [tool] = provider.tools()
     assert tool.risk_of({"name": "Salon", "device_class": "light"}) is tool.risk is Risk.WRITE
     assert tool.risk_of({"name": "Garage", "device_class": ["Garage"]}) is Risk.SENSITIVE
-    assert tool.risk_of({"name": "Porte d'entrée"}) is Risk.SENSITIVE  # by its name, when the call gives no class
+    assert tool.risk_of({"name": "Porte du jardin"}) is Risk.SENSITIVE  # by its name, when the call gives no class
+    assert tool.risk_of({"name": "Porte d'entrée"}) is Risk.RESTRICTED, "two rules match: the higher one holds"
+    async with plugin.create({**raw, "risks": {"turn_on": "restricted"}}, "home", services) as provider:
+        [tool] = provider.tools()
+    assert tool.risk_of({"name": "Garage", "device_class": "garage"}) is Risk.RESTRICTED, "never below the tool's own"
 
 
 # --- live ------------------------------------------------------------------------------------

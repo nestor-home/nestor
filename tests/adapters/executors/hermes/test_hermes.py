@@ -15,6 +15,7 @@ from nestor.adapters.executors.hermes import HermesExecutor, HermesSettings, plu
 from nestor.core import ContractError, ProviderError
 from nestor.core.i18n import Locale
 from nestor.modules.cognition.delegation import Assignment, NestorAccess, NestorTools, Progress, TurnStatus
+from nestor.modules.cognition.tools import Risk
 from nestor.runtime import Services
 from nestor.testing.cognition import RemoteExecutorContract
 from nestor.testing.i18n import EchoLocalizer
@@ -449,6 +450,25 @@ async def test_the_plugin_builds_an_executor_described_by_its_configuration(tmp_
     )
     assert isinstance(executor, HermesExecutor) and executor.description == "search the web"
     assert API_KEY not in repr(HermesSettings.model_validate(raw))
+
+
+@pytest.mark.parametrize(
+    ("settings", "risk"),
+    [
+        ({}, Risk.WRITE),
+        ({"sensitive": True}, Risk.SENSITIVE),
+        ({"never_from_satellites": True}, Risk.RESTRICTED),  # refused on a satellite, sensitive elsewhere
+        ({"sensitive": True, "never_from_satellites": True}, Risk.RESTRICTED),
+    ],
+)
+def test_the_household_says_how_much_starting_its_tasks_risks(
+    settings: dict[str, bool], risk: Risk, tmp_path: Any
+) -> None:
+    raw = {"base_url": BASE_URL, "api_key": API_KEY, "model": "Richie", "description": "search the web", **settings}
+    executor = plugin.create(
+        raw, "hermes", Services(data_dir=tmp_path, localizer=EchoLocalizer(), languages=(Locale("fr-FR"),))
+    )
+    assert isinstance(executor, HermesExecutor) and executor.risk is risk
 
 
 @pytest.mark.live

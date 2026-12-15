@@ -43,16 +43,12 @@ class VoiceListener(FrameProcessor):
         hearing = self._hearing
         if hearing is None:
             return None
-        try:
-            return await asyncio.wait_for(asyncio.shield(hearing), wait_s)
-        except asyncio.CancelledError:
-            if (current := asyncio.current_task()) is not None and current.cancelling():
-                raise
-            return None  # replaced by a recognition of more speech, or a new turn started
-        except TimeoutError:
+        done, _ = await asyncio.wait({hearing}, timeout=wait_s)
+        if not done or hearing.cancelled():  # too slow, or replaced by a recognition of more speech or a new turn
             return None
-        except Exception:  # recognition is a bonus: the turn goes on without it
+        if hearing.exception() is not None:  # recognition is a bonus: the turn goes on without it
             return None
+        return hearing.result()
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)

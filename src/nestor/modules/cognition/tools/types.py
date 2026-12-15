@@ -23,7 +23,7 @@ class Made:
     seen: tuple[Attachment, ...] = ()
 
 
-class Risk(StrEnum):
+class Risk(StrEnum):  # how much a call may do, each level more than the one before: ordered
     READ = "read"  # observes only
     WRITE = "write"  # changes something that can be undone (a light, a note)
     # unlocks, disarms, opens the garage, sends for someone: done at once when asked on a shared device of the home,
@@ -32,9 +32,28 @@ class Risk(StrEnum):
     RESTRICTED = "restricted"  # never from a shared device of the home; elsewhere, sensitive
 
     @property
+    def level(self) -> int:
+        return _LEVELS.index(self)
+
+    def __lt__(self, other: object) -> bool:
+        return self.level < other.level if isinstance(other, Risk) else NotImplemented
+
+    def __le__(self, other: object) -> bool:
+        return self.level <= other.level if isinstance(other, Risk) else NotImplemented
+
+    def __gt__(self, other: object) -> bool:
+        return self.level > other.level if isinstance(other, Risk) else NotImplemented
+
+    def __ge__(self, other: object) -> bool:
+        return self.level >= other.level if isinstance(other, Risk) else NotImplemented
+
+    @property
     def guarded(self) -> bool:
         """Whether a call of this risk may not run at once: sensitive, or more."""
-        return self in (Risk.SENSITIVE, Risk.RESTRICTED)
+        return self >= Risk.SENSITIVE
+
+
+_LEVELS = tuple(Risk)
 
 
 _NOBODY = Speaker.unknown()
@@ -75,14 +94,15 @@ class ToolContext:
 
 @dataclass(frozen=True, slots=True)
 class SensitiveWhen:
-    """The calls of a tool that are sensitive for what they act on: one of the `arguments`' values appears in the
-    call's argument of that name, ignoring case (`garage` in `device_class`, `lock` in `domain`, `porte` in a
-    `name`). A rule written by the household for its own devices: a home server's tools cover lights and locks
-    alike. `tool` `None`: every tool of the server that acts (a home's rule for its doors, whichever tool opens
+    """The calls of a tool that are sensitive, or `risk` (restricted), for what they act on: one of the `arguments`'
+    values appears in the call's argument of that name, ignoring case (`garage` in `device_class`, `lock` in `domain`,
+    `porte` in a `name`). A rule written by the household for its own devices: a home server's tools cover lights and
+    locks alike. `tool` `None`: every tool of the server that acts (a home's rule for its doors, whichever tool opens
     them)."""
 
     tool: str | None
     arguments: Mapping[str, tuple[str, ...]]
+    risk: Risk = Risk.SENSITIVE
 
     def applies_to(self, tool: str, risk: Risk) -> bool:
         """Whether it judges this tool's calls: the tool it names, or any with `tool` `None`. A rule never makes a

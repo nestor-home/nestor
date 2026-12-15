@@ -6,7 +6,7 @@ import contextlib
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
 
-from nestor.core import ContractError, PersonId, ProviderError, Unit, Usage, report
+from nestor.core import PersonId, ProviderError, Unit, Usage, report
 from nestor.modules.channels import (
     Address,
     Assistant,
@@ -51,7 +51,6 @@ class ScriptedReply(Reply):
         if not provisional:
             self._released.set()
         self.confirmed = not provisional
-        self.dropped = False
         self.heard: str | None = None
 
     async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
@@ -73,16 +72,10 @@ class ScriptedReply(Reply):
             await self.drop()
         self.heard = heard
 
-    async def confirm(self) -> None:
-        if self.dropped:
-            raise ContractError("a dropped reply cannot be confirmed")
-        self.confirmed = True
+    async def _on_confirm(self) -> None:
         self._released.set()
 
-    async def drop(self) -> None:
-        if self.confirmed:
-            raise ContractError("a confirmed reply is interrupted, not dropped")
-        self.dropped = True
+    async def _on_drop(self) -> None:
         self._released.set()
 
 
@@ -202,6 +195,7 @@ class ScriptedTranscription(TranscriptionModel):
     name = "scripted"
 
     def __init__(self, *, failing: bool = False) -> None:
+        super().__init__()
         self.failing = failing
 
     async def transcribe(self, audio: bytes, media_type: str) -> str:

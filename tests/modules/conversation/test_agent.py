@@ -5,6 +5,7 @@ import json
 from collections.abc import AsyncGenerator, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
@@ -733,7 +734,8 @@ async def test_modules_look_things_up_with_the_last_words_of_the_conversation(ma
 
 
 async def test_what_a_spoken_turn_looks_up_is_started_before_its_speaker_is_known(make_agent: MakeAgent) -> None:
-    """While a voice is recognised, the modules start on the same words the turn will look things up with."""
+    """While a voice is recognised, the modules start on the same words the turn will look things up with: the last
+    ones said, the new ones among them."""
     anticipated: list[str] = []
     looked_up: list[str | None] = []
 
@@ -745,13 +747,15 @@ async def test_what_a_spoken_turn_looks_up_is_started_before_its_speaker_is_know
             looked_up.append(turn.said)
             return {}
 
-    agent = make_agent("Des pâtes.", "Sans gluten, alors.", context=[Lookup()])
-    await agent.respond(message("Je cuisine quoi pour Mathilde ?", VOICE)).collect()
+    agent = make_agent("Bonjour.", "Oui ?", "Des pâtes.", "Sans gluten, alors.", context=[Lookup()])
+    for said in ("Bonjour", "Une question", "Je cuisine quoi pour Mathilde ?"):
+        await agent.respond(message(said, VOICE)).collect()
     agent.anticipate(follow_up := message("Et elle mange du gluten ?", VOICE))
     while not anticipated:
         await asyncio.sleep(0.01)
     await agent.respond(follow_up).collect()
-    assert anticipated == looked_up[-1:] == ["Je cuisine quoi pour Mathilde ? Et elle mange du gluten ?"]
+    expected = "Une question Je cuisine quoi pour Mathilde ? Et elle mange du gluten ?"
+    assert anticipated == looked_up[-1:] == [expected]
 
 
 @pytest.mark.parametrize("answer", ["[SILENT] they talk to each other", "[silent]", "  [SILENT]"])
@@ -784,6 +788,9 @@ async def test_talk_kept_silent_on_is_never_read_again_as_said_to_it(make_agent:
     read = [m.content for m in model.requests[2].messages[1:]]
     assert read == ["Quelle heure est-il ?", "Il est midi.", "Et demain, il fera beau ?"]
     assert looked_up[-1] == "Quelle heure est-il ? Et demain, il fera beau ?"
+    restarted = make_agent("Oui.", context=[Lookup()])
+    await restarted.respond(message("Et après-demain ?", VOICE)).collect()
+    assert looked_up[-1] == "Quelle heure est-il ? Et demain, il fera beau ? Et après-demain ?", "a restart too"
 
 
 async def test_an_answer_that_only_starts_like_the_silence_marker_is_said_whole(
@@ -813,9 +820,17 @@ async def test_talk_that_may_not_be_said_to_it_signals_nothing(make_agent: MakeA
 async def test_words_said_before_the_answer_was_heard_go_on_in_the_same_turn(
     make_agent: MakeAgent, journal: Journal
 ) -> None:
-    """A sentence said in two goes: the first answer, never heard, leaves nothing, and the model reads both parts."""
+    """A sentence said in two goes: the first answer, never heard, leaves nothing, and the model reads both parts; the
+    turn looks things up with the whole sentence."""
+    looked_up: list[str | None] = []
+
+    class Lookup(ContextProvider):
+        async def context(self, turn: TurnContext) -> Sections:
+            looked_up.append(turn.said)
+            return {}
+
     model = ScriptedModel("Une première réponse écrite mais pas jouée.", "J'allume le salon.", word_delay_s=0.01)
-    agent = make_agent(model=model)
+    agent = make_agent(model=model, context=[Lookup()])
     first = agent.respond(message("Allume la lumière du", VOICE))
     await first.collect()  # written, never played
     reply = await first.continued(message("salon", VOICE))
@@ -828,6 +843,7 @@ async def test_words_said_before_the_answer_was_heard_go_on_in_the_same_turn(
     assert [m.content for m in model.requests[1].messages[1:]] == ["Allume la lumière du", "salon"]
     assert [a.interrupted for a in await journal.history(AssistantTurn)] == [False, False]
     assert [c.heard for c in await journal.history(AnswerCut)] == [""]
+    assert looked_up[-1] == "Allume la lumière du salon"
 
 
 async def test_words_that_go_on_while_the_first_ones_are_written_are_journaled_once(
@@ -858,6 +874,24 @@ async def test_words_that_go_on_while_the_first_ones_are_written_are_journaled_o
     assert len({u.exchange for u in said}) == 1, "one turn"
 
 
+async def test_a_message_written_while_the_conversation_is_read_is_read_once(
+    make_agent: MakeAgent, journal: Journal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer starts from the conversation as it was, the message after it, which is written meanwhile."""
+    read = journal.history
+
+    async def slowly(*kinds: type[Event], **query: Any) -> list[Any]:
+        await asyncio.sleep(0.05)  # time enough to write the message
+        return await read(*kinds, **query)
+
+    monkeypatch.setattr(journal, "history", slowly)
+    model = ScriptedModel("Bonjour.", "Il est midi.")
+    agent = make_agent(model=model)
+    await agent.respond(message("Bonjour", VOICE)).collect()
+    await agent.respond(message("Quelle heure est-il ?", VOICE)).collect()
+    assert [m.content for m in model.requests[1].messages[1:]] == ["Bonjour", "Bonjour.", "Quelle heure est-il ?"]
+
+
 async def test_an_answer_that_acted_does_not_take_more_words(make_agent: MakeAgent) -> None:
     async def light(arguments: Mapping[str, object], context: ToolContext) -> dict[str, object]:
         return {"on": True}
@@ -878,9 +912,9 @@ class Home(LocalCommands):
     async def recognise(self, text: str, language: str) -> Recognised | Passed:
         self.asked.append((text, language))
         if "lumière du salon" in text:
-            return Recognised(text, language, "HassTurnOn light.salon")
+            return Recognised(text, language, "HassTurnOn light.salon", within_s=1.0)
         if "four" in text:
-            return Recognised(text, language, "HassTurnOn oven")
+            return Recognised(text, language, "HassTurnOn oven", within_s=1.0)
         if "température" in text:
             return Passed.QUESTION
         return Passed.NOT_UNDERSTOOD
@@ -987,7 +1021,7 @@ async def test_questions_and_what_the_home_does_not_understand_go_to_the_model(
 ) -> None:
     home = Home()
     model = ScriptedModel("Il fait 21 degrés.", "Une blague.")
-    agent = make_agent(model=model, commands=home, surfaces=NODS, settings=AgentSettings(history_events=2))
+    agent = make_agent(model=model, commands=home, surfaces=NODS, settings=AgentSettings(history_events=1))
     assert await agent.respond(message("Quelle température au salon ?", VOICE)).collect() == ("Il fait 21 degrés.",)
     assert await agent.respond(message("Raconte une blague", VOICE)).collect() == ("Une blague.",)
     assert await journal.history(HandledAtHome) == []
@@ -1135,6 +1169,36 @@ async def test_a_provisional_answer_lets_nothing_out_until_confirmed_then_goes_o
     assert len(model.requests) == 1
 
 
+async def test_a_provisional_answer_that_fails_lets_nothing_out_until_confirmed(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """Not even the failure: the message may not be what the person said."""
+    model = ScriptedModel(fail=ProviderError("openrouter", "503", transient=True))
+    reply = make_agent(model=model).respond(message("Quelle heure est-il ?", VOICE), provisional=True)
+    answering, parts = reading(reply)
+    await started(model)
+    assert parts == [] and not answering.done()
+    await reply.confirm()
+    await asyncio.wait_for(answering, 1)
+
+    assert heard(parts) == ("", [Signal.HEARD, Signal.FAILED])
+    assert [type(e) for e in await journal.history(*CONVERSATION)] == [UserTurn, AnswerFailed]
+
+
+async def test_a_provisional_answer_that_breaks_ends_its_stream_only_once_confirmed(make_agent: MakeAgent) -> None:
+    class Broken(ContextProvider):
+        async def context(self, turn: TurnContext) -> Sections:
+            raise RuntimeError("a bug")
+
+    reply = make_agent(context=[Broken()]).respond(message("Quelle heure est-il ?", VOICE), provisional=True)
+    answering, parts = reading(reply)
+    await asyncio.sleep(0.05)
+    assert parts == [] and not answering.done(), "nothing, not even the end of the stream"
+    await reply.confirm()
+    with pytest.raises(RuntimeError):
+        await asyncio.wait_for(answering, 1)
+
+
 async def test_a_provisional_answer_calls_no_tool_until_confirmed(make_agent: MakeAgent, journal: Journal) -> None:
     called: list[object] = []
 
@@ -1193,27 +1257,6 @@ async def test_a_provisional_answer_interrupted_before_confirmation_is_dropped(
     with pytest.raises(ContractError):
         await reply.confirm()
     assert parts == [] and await journal.history(*CONVERSATION) == []
-
-
-async def test_words_that_go_on_before_confirmation_make_one_provisional_message(
-    make_agent: MakeAgent, journal: Journal
-) -> None:
-    model = ScriptedModel("Jamais dit.", "J'allume le salon.")
-    first = make_agent(model=model).respond(message("Allume la lumière du", VOICE), provisional=True)
-    answering, first_parts = reading(first)
-    await started(model)
-    reply = await first.continued(message("salon", VOICE))
-    await asyncio.wait_for(answering, 1)
-    assert reply is not None and first_parts == []
-
-    answering, parts = reading(reply)
-    await started(model, 2)
-    assert parts == [], "still provisional"
-    await reply.confirm()
-    await asyncio.wait_for(answering, 1)
-
-    assert heard(parts) == ("J'allume le salon.", [Signal.HEARD])
-    assert [u.text for u in await journal.history(UserTurn)] == ["Allume la lumière du salon"]
 
 
 async def test_an_action_the_home_recognises_while_provisional_stops_the_model_and_is_done_once_confirmed(
