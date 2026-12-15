@@ -30,6 +30,7 @@ import { useLiveItems } from "@/features/shell/live";
 import { visibleSpaces } from "@/features/shell/nav";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
+import { useViewingThread } from "@/lib/push";
 import { useMe } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { AgentSheet } from "./agent-sheet";
@@ -97,6 +98,7 @@ export function ChatThread() {
   });
 
   useSeen(messages.at(-1)?.position ?? 0, newest?.seen ?? 0, scroller.isAtBottom);
+  useViewingThread();
   const older = useOlder(scroller.scrollRef, thread);
 
   const onSend = async (body: ChatMessageIn): Promise<boolean> => {
