@@ -57,7 +57,6 @@ def test_a_single_model_takes_every_role() -> None:
     assert set(roles.values()) == {"haiku"} and set(roles) == {
         "spoken",
         "written",
-        "titles",
         "alerts",
         "consolidation",
     }
@@ -70,14 +69,12 @@ def test_roles_take_the_models_named_and_fall_back_on_each_other() -> None:
     assert roles("agent: {spoken: haiku, written: local}\n") == {
         "spoken": "haiku",
         "written": "local",
-        "titles": "local",
         "alerts": "local",
         "consolidation": "local",
-    }, "the titles, the alerts and the consolidation take the written model by default"
+    }, "the alerts and the consolidation take the written model by default"
     assert roles("agent: {spoken: haiku}\nmemory: {consolidation: local}\n") == {
         "spoken": "haiku",
         "written": "haiku",
-        "titles": "haiku",
         "alerts": "haiku",
         "consolidation": "local",
     }, "the written one takes the spoken one, and a role named takes its model"

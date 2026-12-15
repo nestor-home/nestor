@@ -119,10 +119,3 @@ class AnswerAttached(Event, event_type="conversation.turn.attached"):
     answer: str  # id of the AssistantTurn
     files: tuple[Attached, ...]
     exchange: Exchange | None = None
-
-
-class ConversationTitled(Event, event_type="conversation.titled"):
-    """A conversation got its title, written from its first exchange: what lists show for it."""
-
-    conversation_id: str
-    title: str

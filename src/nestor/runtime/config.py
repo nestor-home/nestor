@@ -325,7 +325,6 @@ class AgentConfig(Section):
 
     spoken: str | None = Field(default=None, json_schema_extra=LANGUAGE_MODEL)  # the voice: first words fast
     written: str | None = Field(default=None, json_schema_extra=LANGUAGE_MODEL)  # writing allows a few seconds
-    titles: str | None = Field(default=None, json_schema_extra=LANGUAGE_MODEL)  # titles conversations: a small one
     transcription: str | None = Field(default=None, json_schema_extra=TRANSCRIPTION_MODEL)
     speech: str | None = Field(default=None, json_schema_extra=SPEECH_MODEL)
     images: str | None = Field(default=None, json_schema_extra=IMAGE_MODEL)
@@ -464,7 +463,6 @@ class NestorConfig(Section):
             {
                 "spoken": value.spoken,
                 "written": value.written,
-                "titles": value.titles,
                 "transcription": value.transcription,
                 "speech": value.speech,
                 "images": value.images,
@@ -492,7 +490,7 @@ class NestorConfig(Section):
         return value
 
     def roles(self, answering: Collection[str]) -> dict[str, str]:
-        """The key of the model each role uses, defaults applied: `spoken`, `written`, `titles`, `alerts`,
+        """The key of the model each role uses, defaults applied: `spoken`, `written`, `alerts`,
         `consolidation`.
         `answering` are the models that answer (not those that embed): with a single one, every role takes it. A model
         that is only some model's fallback does not count: it answers when that one fails."""
@@ -511,7 +509,6 @@ class NestorConfig(Section):
         return {
             "spoken": self.agent.spoken or written,
             "written": written,
-            "titles": self.agent.titles or written,
             "alerts": self.alerts.model or written,
             "consolidation": self.memory.consolidation or written,
         }

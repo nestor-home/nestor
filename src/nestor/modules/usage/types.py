@@ -15,7 +15,6 @@ class CallPurpose(StrEnum):
 
     TURN = "turn"  # answering a person, whatever it takes (transcribing their voice, a picture they asked for)
     NOTIFICATION = "notification"  # telling someone of a task, an alert, a message
-    TITLE = "title"  # naming a conversation
     ALERT = "alert"  # sorting what came in for the alerts
     CONSOLIDATION = "consolidation"  # summing up a conversation that ended into memory
     INDEXING = "indexing"  # embedding memories and episodes to find them by meaning

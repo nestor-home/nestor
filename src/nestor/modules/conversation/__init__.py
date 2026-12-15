@@ -12,7 +12,6 @@ from nestor.modules.conversation.events import (
     AnswerFailed,
     AnswerWithheld,
     AssistantTurn,
-    ConversationTitled,
     HandledAtHome,
     NotificationTurn,
     PassedByHome,
@@ -41,7 +40,6 @@ from nestor.modules.conversation.service import (
     Silence,
 )
 from nestor.modules.conversation.speakers import Speakers
-from nestor.modules.conversation.titles import ConversationTitles
 from nestor.modules.conversation.types import (
     SILENT,
     About,
@@ -72,8 +70,6 @@ __all__ = [
     "Attached",
     "Attachments",
     "ContextProvider",
-    "ConversationTitled",
-    "ConversationTitles",
     "Conversations",
     "DocumentReader",
     "Draft",

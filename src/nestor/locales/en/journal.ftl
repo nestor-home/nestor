@@ -31,7 +31,6 @@ journal-passed-by-home = { $reason ->
 journal-answer-failed = { $assistant } could not answer: no model answered
 journal-answer-cut = Answer interrupted
 journal-model-fell-back = { $model } failed: { $fallback } takes over
-journal-conversation-titled = Conversation titled “{ $title }”
 journal-answer-voiced = { $assistant } answered with a voice message
 journal-answer-files = { $count ->
     [one] { $assistant } sent a file with its answer

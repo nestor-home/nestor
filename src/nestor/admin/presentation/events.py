@@ -60,7 +60,6 @@ from nestor.modules.conversation import (
     AnswerWithheld,
     AssistantTurn,
     Attached,
-    ConversationTitled,
     HandledAtHome,
     NotificationTurn,
     PassedByHome,
@@ -174,7 +173,6 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         AnswerWithheld,
         HandledAtHome,
         PassedByHome,
-        ConversationTitled,
         ModelFellBack,
     ),
     Kind.DELIVERY: (
@@ -365,7 +363,6 @@ class EventDescriber:
                 channels=[e.address],
                 tone=Tone.WARNING,
             ),
-            ConversationTitled: lambda e: self._line(e, Message.of("journal-conversation-titled", title=e.title)),
             UsageRecorded: lambda e: self._line(
                 e,
                 Message.of(

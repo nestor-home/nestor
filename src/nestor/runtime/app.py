@@ -49,7 +49,6 @@ from nestor.modules.conversation import (
     Agent,
     AgentSettings,
     Attachments,
-    ConversationTitles,
     Mentions,
     ModelChoice,
     RunningNotes,
@@ -471,13 +470,6 @@ class Nestor:
             if config.memory.upkeep_at is not None
             else None
         )
-        self.titles = ConversationTitles(
-            self.journal,
-            model("agent.titles", roles["titles"]),
-            [c.channel_id for c in self.channels if c.titled],
-            assistant=config.persona.name,
-            language=config.persona.locale,
-        )
         self.activity = ActivityMonitor(
             self.journal, self.agent.replies, self.tasks, quiet_hours=quiet_hours, timezone=config.persona.timezone
         )
@@ -558,7 +550,6 @@ class Nestor:
             *self.sources,
             self.alerts,
             self.activity,
-            self.titles,
             self.consolidator,
             *([self.upkeep] if self.upkeep else []),
             *updates,

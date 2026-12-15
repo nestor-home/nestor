@@ -218,7 +218,6 @@ class Channel(Component, ABC):
     sends: frozenset[AttachmentKind] = frozenset()  # the attachments it can deliver
     signals: frozenset[Signal] = frozenset()  # what it shows of a reply without a word
     style: str = ""  # how to write for this channel (e.g. expression tags the voice understands)
-    titled: bool = False  # its conversations are listed by their title (a chat's history): they get one
 
     def __init__(self, channel_id: str, *, conversation_ends_after_s: float | None = None) -> None:
         if conversation_ends_after_s is not None and not 0 < conversation_ends_after_s <= LONGEST_SILENCE_S:

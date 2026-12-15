@@ -30,7 +30,6 @@ journal-passed-by-home = { $reason ->
 journal-answer-failed = { $assistant } n'a pas pu répondre : aucun modèle n'a répondu
 journal-answer-cut = Réponse interrompue
 journal-model-fell-back = { $model } a échoué : { $fallback } prend le relais
-journal-conversation-titled = Conversation intitulée « { $title } »
 journal-answer-voiced = { $assistant } a répondu par un message vocal
 journal-answer-files = { $count ->
     [one] { $assistant } a joint un fichier à sa réponse

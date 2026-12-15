@@ -148,7 +148,6 @@ class Harness:
         replies: tuple[Reply, ...] = (),
         word_delay_s: float = 0.0,
         chat: bool = False,
-        titles: tuple[str, ...] = (),
         front_dir: Path | None = None,
         heartbeat_s: float = 15.0,
         quiet_hours: str | None = None,
@@ -160,7 +159,6 @@ class Harness:
     ) -> None:
         self.confirms_stop, self.replies, self.word_delay_s, self.chat = confirms_stop, replies, word_delay_s, chat
         self.down = ProviderError("scripted", "HTTP 503: Service Unavailable", transient=True) if down else None
-        self.titles = titles  # what the model that titles conversations answers, in turn
         self.provider = FakeProvider()
         self.mail = ScriptedConnector()
         self.mail.info = replace(
@@ -231,11 +229,6 @@ class Harness:
                 "models: {main: {type: language, provider: scripted}, ears: {type: speaker, provider: tagged-voices}}"
                 "\nvoices: {embedder: ears}",
             )
-        if chat:  # its conversations are titled, by a model of their own: never the replies scripted
-            text = text.replace(
-                "models: {main:",
-                "agent: {written: main, titles: titler}\nmodels: {titler: {type: language, provider: titles}, main:",
-            )
         if chat:
             text = text.replace(
                 "channels: [{kind: memory, name: telegram}", "channels: [{kind: memory, name: telegram}, {kind: web}"
@@ -274,14 +267,6 @@ class Harness:
                     "scripted",
                     NoSettings,
                     lambda s, n, x: ScriptedModel(*self.replies, word_delay_s=self.word_delay_s, fail=self.down),
-                    serves=LanguageModel,
-                    card=DOUBLE,
-                ),
-                Plugin(
-                    Family.MODEL,
-                    "titles",
-                    NoSettings,
-                    lambda s, n, x: ScriptedModel(*self.titles),
                     serves=LanguageModel,
                     card=DOUBLE,
                 ),
