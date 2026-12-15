@@ -194,11 +194,14 @@ class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
 
 
 def user_turns(settings: TurnSettings) -> LLMUserAggregator:
-    """The Pipecat user aggregator: it pushes a speculative `LLMContextFrame` at each pause of a turn, and one per
-    finished turn that no speculation answered; it broadcasts an interruption when a turn starts."""
-    stop = AnticipatedTurnStop(
-        turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=settings.incomplete_stop_s)),
-        timeout_s=settings.speculation_s,
+    """The Pipecat user aggregator: it pushes a speculative `LLMContextFrame` at each pause of a turn (unless the
+    settings say not to anticipate), and one per finished turn that no speculation answered; it broadcasts an
+    interruption when a turn starts."""
+    analyzer = LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=settings.incomplete_stop_s))
+    stop = (
+        AnticipatedTurnStop(turn_analyzer=analyzer, timeout_s=settings.speculation_s)
+        if settings.anticipate
+        else TurnAnalyzerUserTurnStopStrategy(turn_analyzer=analyzer)
     )
     return LLMUserAggregator(
         LLMContext(),

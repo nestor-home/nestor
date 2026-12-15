@@ -22,6 +22,7 @@ from pipecat.services.stt_service import STTService
 from pipecat.services.tts_service import TTSService
 from pipecat.utils.time import time_now_iso8601
 
+from nestor.adapters.channels.satellites.voice.replay import ReplayTransport, ScenarioClock
 from nestor.adapters.channels.satellites.voice.speech import Speech
 from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.adapters.models.pipecat.eager import EagerSentenceFlush
@@ -33,8 +34,6 @@ from nestor.modules.journal import Journal
 from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Meaning, Satellite, Wake, wire
 from nestor.testing.journal import MemoryEventLog
 from nestor.testing.satellites import SOFTWARE
-
-from .replay import ReplayTransport, ScenarioClock
 
 
 class ScriptedSTT(STTService):

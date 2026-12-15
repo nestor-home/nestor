@@ -7,6 +7,7 @@ from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.tests.utils import SleepFrame, run_test
 
 from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, HeardLanguage, PlayedText
+from nestor.adapters.channels.satellites.voice.replay import ScenarioClock
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.adapters.models.pipecat.eager import ResponseWatcher, SentenceFlushFrame
 from nestor.core import PersonId
@@ -14,7 +15,6 @@ from nestor.modules.channels import Address, Assistant, InboundMessage, MessageE
 from nestor.modules.satellites import Wake
 
 from .doubles import FakeLink, ToneTTS
-from .replay import ScenarioClock
 
 
 class _ThinkingAloud(Reply):

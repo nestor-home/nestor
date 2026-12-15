@@ -1,0 +1,16 @@
+bench-replies-description = combien de temps après la fin de la parole la réponse commence, sur des enregistrements rejoués à la voix : latence, réponses commencées d'avance, appels au modèle
+bench-replies-no-header = le jeu doit commencer par {"{"}"dataset": "replies", "version": <nombre>, "audio": <dossier>{"}"}
+bench-replies-bad-case = cas { $case } : un fichier WAV à côté du jeu et un genre (plain ou pauses) sont requis
+bench-replies-no-live-transcription = le modèle de transcription de la variante doit être un modèle que la voix fait tourner en direct
+bench-replies-latency-p50 = premiers mots après la fin de la parole, médiane
+bench-replies-latency-p90 = premiers mots après la fin de la parole, 90e centile
+bench-replies-latency-plain-p50 = premiers mots après une phrase dite d'une traite, médiane
+bench-replies-latency-pauses-p50 = premiers mots après une phrase avec une pause, médiane
+bench-replies-answered-ahead = tours servis par la réponse commencée à la pause
+bench-replies-calls-per-turn = appels au modèle par tour
+bench-replies-cut = tours finis au milieu de la phrase, répondus avant sa fin
+bench-replies-unanswered = tours sans réponse
+bench-replies-silent = Sans réponse
+bench-replies-silent-detail = aucun mot après « { $said } »
+bench-replies-cut = Coupée en deux
+bench-replies-cut-detail = répondu avant la fin de « { $said } »

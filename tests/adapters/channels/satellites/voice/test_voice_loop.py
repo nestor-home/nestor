@@ -17,6 +17,7 @@ import pytest
 from nestor.adapters.channels.satellites.link import SatelliteLink
 from nestor.adapters.channels.satellites.voice.audio import SatelliteVoice
 from nestor.adapters.channels.satellites.voice.closing import ConversationClosing
+from nestor.adapters.channels.satellites.voice.replay import ReplayTransport, Utterance
 from nestor.adapters.channels.satellites.voice.session import SessionSettings
 from nestor.core import ContractError, PersonId, ProviderError
 from nestor.modules.behavior import Behavior
@@ -41,7 +42,6 @@ from nestor.modules.satellites import (
 
 from .audio import needs_recordings, needs_say, recording, say
 from .doubles import FakeAssistant, FakeLink, FakeSpeech, ScriptedSTT, ToneTTS
-from .replay import ReplayTransport, Utterance
 
 ROOM = Address("satellites", "salon")
 # A short first sentence, as the persona asks: the voice starts as soon as it is complete.

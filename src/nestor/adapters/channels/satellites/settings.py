@@ -30,6 +30,7 @@ class TurnSettings:
     stop_timeout_s: float = 5.0  # a turn that no strategy ends is ended after this silence
     long_speech_s: float = 1.2  # speech this long over the assistant cuts it off, even mistranscribed
     speculation_s: float = 5.0  # an answer started at a pause that the turn neither confirms nor withdraws is dropped
+    anticipate: bool = True  # answer from the first pause (`AnticipatedTurnStop`), or only once the turn ends
 
 
 class VoiceSettings(BaseModel):

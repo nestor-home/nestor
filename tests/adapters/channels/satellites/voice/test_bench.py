@@ -1,5 +1,5 @@
-"""The `turns` bench replays recordings through the voice's own end of turn: a complete sentence ends shortly after
-its speech, one left hanging waits for Smart Turn's longer silence, and a dataset it cannot read is refused."""
+"""The voice's benches. `turns` replays recordings through the voice's own end of turn: a complete sentence ends shortly
+after its speech, one left hanging waits for Smart Turn's longer silence. Both refuse a dataset they cannot read."""
 
 import json
 import shutil
@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from nestor.adapters.channels.satellites.voice.bench import Turns
+from nestor.adapters.channels.satellites.voice.bench.replies import Replies
+from nestor.adapters.channels.satellites.voice.bench.turns import Turns
 from nestor.bench import BenchError
 from nestor.bench.recording import Cache
 from nestor.bench.runner import Plan, read_dataset, run_suite
@@ -58,3 +59,14 @@ def test_a_case_without_its_recording_or_its_kind_is_refused(tmp_path: Path) -> 
         with pytest.raises(BenchError) as refused:
             read_dataset(Turns(), cases)
         assert refused.value.message.id == "bench-turns-bad-case"
+
+
+def test_a_replies_case_without_its_recording_or_its_kind_is_refused(tmp_path: Path) -> None:
+    cases = tmp_path / "cases.jsonl"
+    header = {"dataset": "replies", "version": 1, "audio": "."}
+    (tmp_path / "a.wav").write_bytes(b"")
+    for case in ({"id": "a", "file": "a.wav", "kind": "reading"}, {"id": "b", "file": "b.wav", "kind": "plain"}):
+        cases.write_text(f"{json.dumps(header)}\n{json.dumps(case)}\n")
+        with pytest.raises(BenchError) as refused:
+            read_dataset(Replies(), cases)
+        assert refused.value.message.id == "bench-replies-bad-case"
