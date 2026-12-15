@@ -12,5 +12,5 @@ bench-replies-cut = tours finis au milieu de la phrase, répondus avant sa fin
 bench-replies-unanswered = tours sans réponse
 bench-replies-silent = Sans réponse
 bench-replies-silent-detail = aucun mot après « { $said } »
-bench-replies-cut = Coupée en deux
-bench-replies-cut-detail = répondu avant la fin de « { $said } »
+bench-replies-split = Coupée en deux
+bench-replies-split-detail = répondu avant la fin de « { $said } »

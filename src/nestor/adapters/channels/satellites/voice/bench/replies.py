@@ -170,7 +170,7 @@ class Replies(Suite[None, ReplyKnobs]):
                 metric("unanswered", len(silent), Unit.COUNT),
             ),
             findings=(
-                *(finding("bench-replies-cut", r) for r in cut),
+                *(finding("bench-replies-split", r) for r in cut),
                 *(finding("bench-replies-silent", r) for r in silent),
             ),
         )
