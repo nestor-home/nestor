@@ -98,8 +98,11 @@ tools:                             # no key needed
 #   url: ${{HOME_ASSISTANT_URL}}
 #   token: ${{HOME_ASSISTANT_TOKEN}}
 #   people: {{{person_id}: person.{person_id}}}
-#   # confirmed by the person first, by default: locks, the alarm, garage, gate and doors
+#   # sensitive, by default: locks, the alarm, garage, gate and doors. Asked on a satellite, done at once;
+#   # on one's account or for an alert, confirmed by the person first
 #   # sensitive: {{domains: [lock, alarm_control_panel], device_classes: [garage, gate, door], names: [porte]}}
+#   # never done from a satellite, asked for from one's account only: none by default
+#   # never_from_satellites: {{domains: [alarm_control_panel]}}
 
 # voices:                           # who speaks to a satellite, from their voice: pip install 'nestor-home[voice-id]'
 #   embedder: voices               # under models: {{type: speaker, provider: sherpa-onnx}} (CAM++ by default)

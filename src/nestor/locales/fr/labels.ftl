@@ -65,6 +65,7 @@ tool-risk = { $risk ->
     [read] lecture
     [write] écriture
     [sensitive] sensible
+    [restricted] réservé
    *[other] { $risk }
 }
 auth-kind = { $auth ->

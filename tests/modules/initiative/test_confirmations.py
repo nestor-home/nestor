@@ -1,6 +1,7 @@
-"""Sensitive actions and someone's own data, whoever asks: asked in the conversation on one's account and confirmed by
-a later answer only, in writing when asked aloud on a satellite; someone's own data serves them only, and what a
-voice nobody recognised asked for is written to them rather than said in the room."""
+"""Sensitive actions and someone's own data, whoever asks: done at once when asked on a satellite, unless restricted,
+which is refused there; asked in the conversation on one's account and confirmed by a later answer only; in writing
+for an alert; someone's own data serves them only, and what a voice nobody recognised asked for is written to them
+rather than said in the room."""
 
 import asyncio
 import json
@@ -20,11 +21,9 @@ from nestor.modules.identity import Identified, Speaker
 from nestor.modules.initiative import (
     Courier,
     DeliveryFailed,
-    DeliveryPolicy,
     DeliveryWithheld,
     MessageBook,
     MessageRequested,
-    QuietHours,
 )
 from nestor.modules.initiative.confirmations import ConfirmationAnswered, ConfirmationRequested, Confirmations
 from nestor.modules.journal import Journal
@@ -34,7 +33,8 @@ from nestor.testing.cognition.model import Reply
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
 CHAT = Address("telegram", "42")
-SALON = Address("voice", "salon")
+WEB = Address("web", "mathis")  # another written conversation of his
+SALON = Address("voice", "salon")  # the satellite's: shared
 MATHIS = Person(id=PersonId("mathis"), name="Mathis", accounts=(Account.parse("telegram:42"),), reach=CHAT)
 MAMIE = Person(id=PersonId("mamie"), name="Mamie")  # no written channel
 
@@ -53,8 +53,8 @@ class Clock:
 
 
 class Home:
-    def __init__(self, *replies: Reply, journal: Journal | None = None, policy: DeliveryPolicy | None = None) -> None:
-        """`journal`: another home's, to start again on what it wrote (a restart); `policy`: the courier's."""
+    def __init__(self, *replies: Reply, journal: Journal | None = None) -> None:
+        """`journal`: another home's, to start again on what it wrote (a restart)."""
         self.journal = journal or Journal(MemoryEventLog())
         self.household = Household([MATHIS, MAMIE])
         self.opened: list[Mapping[str, object]] = []
@@ -67,9 +67,16 @@ class Home:
         async def mail(arguments: Mapping[str, object], context: ToolContext) -> str:
             return "Facture EDF : 82 €"
 
+        async def send(arguments: Mapping[str, object], context: ToolContext) -> str:
+            self.opened.append({**arguments, "by": context.person, "at": str(context.address)})
+            return "envoyé"
+
         garage_rule = SensitiveWhen("turn_on", {"device_class": ("garage",)})
+        alarm_rule = SensitiveWhen("turn_on", {"domain": ("alarm_control_panel",)})
 
         def device(arguments: Mapping[str, object]) -> Risk:
+            if alarm_rule.matches(arguments):
+                return Risk.RESTRICTED
             return Risk.SENSITIVE if garage_rule.matches(arguments) else Risk.WRITE
 
         self.book = MessageBook(self.journal)
@@ -80,6 +87,12 @@ class Home:
                 Tool(spec=ToolSpec("turn_on", "Turn a device on.", {"type": "object"}), run=garage, assess=device),
                 Tool(
                     spec=ToolSpec("read_mail", "Read the latest mail.", {"type": "object"}), run=mail, owner=MATHIS.id
+                ),
+                Tool(
+                    spec=ToolSpec("send_mail", "Send a mail.", {"type": "object"}),
+                    run=send,
+                    risk=Risk.SENSITIVE,
+                    owner=MATHIS.id,
                 ),
             ],
             [self.confirmations],
@@ -95,8 +108,8 @@ class Home:
             toolbox=self.toolbox,
             context=[self.confirmations],
         )
-        self.voice, self.telegram = Satellite("voice"), InMemoryChannel("telegram")
-        self.courier = Courier(self.journal, self.agent, [self.voice, self.telegram], policy=policy)
+        self.voice, self.telegram, self.web = Satellite("voice"), InMemoryChannel("telegram"), InMemoryChannel("web")
+        self.courier = Courier(self.journal, self.agent, [self.voice, self.telegram, self.web])
 
         async def confirmed(call: ToolCall, context: ToolContext) -> str:
             return (await self.toolbox.call(call, context, confirmed=True)).output
@@ -121,9 +134,10 @@ class Home:
         live: bool = True,
         turn: str = "t",
     ) -> Any:
-        """`live`: in a conversation someone takes part in (in its `turn`), not an alert."""
+        """`live`: asked in a conversation someone takes part in (in its `turn`), not an alert; at `SALON`, on the
+        satellite there."""
         exchange = Exchange(conversation_id="c", turn_id=turn) if live else None
-        context = ToolContext(address=at, speaker=speaker, exchange=exchange)
+        context = ToolContext(address=at, speaker=speaker, exchange=exchange, asked=live, shared=at == SALON)
         output = (await self.toolbox.call(ToolCall("c", name, dict(arguments)), context)).output
         return json.loads(output) if output.startswith("{") else output
 
@@ -136,49 +150,71 @@ class Home:
 
 
 GARAGE = {"name": "Porte", "device_class": "garage"}
+ALARM = {"name": "Alarme", "domain": "alarm_control_panel"}  # restricted
 VOICE_OF_MATHIS = Speaker(MATHIS.id, Identified.VOICE, 0.9)
+ALERT: dict[str, Any] = {"speaker": Speaker.account(MATHIS.id), "at": WEB, "live": False}  # one for him, drafted
 
 
-async def test_a_sensitive_action_asked_aloud_is_confirmed_in_writing_then_runs_where_it_was_asked_as_theirs() -> None:
+@pytest.mark.parametrize(
+    ("tool", "arguments", "speaker", "at", "live", "outcome"),
+    [
+        ("turn_on", GARAGE, Speaker.unknown(), SALON, True, "ouvert"),
+        ("turn_on", GARAGE, Speaker.unknown(), SALON, False, "no written channel"),
+        ("send_mail", {"to": "Léa"}, VOICE_OF_MATHIS, SALON, True, "waiting for a confirmation in writing"),
+        ("turn_on", ALARM, VOICE_OF_MATHIS, SALON, True, "never done from a satellite"),
+        ("turn_on", ALARM, Speaker.unknown(), SALON, False, "never done from a satellite"),
+        ("turn_on", ALARM, Speaker.account(MATHIS.id), CHAT, True, "waiting for Mathis to confirm"),
+    ],
+    ids=[
+        "sensitive-asked-on-a-satellite",
+        "sensitive-in-an-alert-on-a-satellite",
+        "sensitive-on-someones-own-account-asked-on-a-satellite",
+        "restricted-asked-on-a-satellite",
+        "restricted-in-an-alert-on-a-satellite",
+        "restricted-on-ones-account",
+    ],
+)
+async def test_a_satellite_vouches_for_what_is_asked_there_whoever_speaks_but_never_for_what_is_restricted(
+    tool: str, arguments: dict[str, str], speaker: Speaker, at: Address, live: bool, outcome: str
+) -> None:
+    """The place, never a person: what acts on someone's own account still waits for them in writing."""
+    home = Home("Mathis, tu confirmes ?")
+    async with home:
+        said = await home.call(tool, arguments, speaker, at=at, live=live)
+        waiting = home.confirmations.pending()
+    assert outcome in json.dumps(said, ensure_ascii=False)
+    ran = outcome == "ouvert"
+    assert home.opened == ([{**arguments, "by": None, "at": str(SALON)}] if ran else [])
+    assert len(waiting) == (outcome.startswith("waiting")), "only one's account confirms"
+
+
+async def test_a_sensitive_action_an_alert_calls_for_is_confirmed_in_writing_then_runs_where_it_was_asked() -> None:
     def confirm(request: ModelRequest) -> ToolCall:
         found = request.messages[0].text.split("- [", 1)[1].split("]", 1)[0]  # the confirmation waiting
         return ToolCall("a1", "answer_confirmation", {"confirmation_id": found, "approve": True})
 
     home = Home("Mathis, tu confirmes l'ouverture du garage ?", confirm, "C'est ouvert.", "Le garage s'ouvre.")
     async with home:
-        waiting = await home.call("turn_on", GARAGE, VOICE_OF_MATHIS)
+        waiting = await home.call("turn_on", GARAGE, **ALERT)
         assert waiting["status"] == "waiting for a confirmation in writing" and home.opened == []
         assert await home.written(1) == ["Mathis, tu confirmes l'ouverture du garage ?"]
         answer = InboundMessage(address=CHAT, sender=Sender("42"), text="Oui vas-y")
         assert await home.agent.respond(answer).collect() == ("C'est ouvert.",)
-        assert (await home.written(2))[1] == "Le garage s'ouvre.", "nobody talks in the room any more: written"
-    assert home.opened == [{**GARAGE, "by": MATHIS.id, "at": str(SALON)}], "as theirs, in the room it was asked"
+        for _ in range(200):
+            if home.web.sent:
+                break
+            await asyncio.sleep(0.01)
+    assert [text for _, text in home.web.sent] == ["Le garage s'ouvre."], "told where it was asked"
+    assert home.opened == [{**GARAGE, "by": MATHIS.id, "at": str(WEB)}], "as theirs, where it was asked"
     assert home.voice.sent == []
     assert [e.approved for e in await home.journal.history(ConfirmationAnswered)] == [True]
-
-
-async def test_in_the_quiet_hours_what_a_confirmed_action_did_is_written_to_its_person() -> None:
-    """Nothing is said aloud at night: what it did reaches the person in writing, never nowhere."""
-
-    def confirm(request: ModelRequest) -> ToolCall:
-        found = request.messages[0].text.split("- [", 1)[1].split("]", 1)[0]
-        return ToolCall("a1", "answer_confirmation", {"confirmation_id": found, "approve": True})
-
-    night = DeliveryPolicy(quiet_hours=QuietHours.parse("00:00-23:59"))
-    home = Home("Tu confirmes le garage ?", confirm, "C'est ouvert.", "Le garage s'ouvre.", policy=night)
-    async with home:
-        await home.call("turn_on", GARAGE, VOICE_OF_MATHIS)
-        await home.written(1)
-        await home.agent.respond(InboundMessage(address=CHAT, sender=Sender("42"), text="Oui")).collect()
-        assert await home.written(2) == ["Tu confirmes le garage ?", "Le garage s'ouvre."]
-    assert home.voice.sent == [], "nothing said in the room at night"
 
 
 async def test_a_confirmation_to_ask_for_is_never_withheld() -> None:
     """The model may not decide that asking for a confirmation has nothing to tell: it stays undelivered, visibly."""
     home = Home(f"{SILENT} rien à dire", f"{SILENT} rien à dire")
     async with home:
-        await home.call("turn_on", GARAGE, VOICE_OF_MATHIS)
+        await home.call("turn_on", GARAGE, **ALERT)
         for _ in range(200):
             if await home.journal.history(DeliveryFailed):
                 break
@@ -190,8 +226,8 @@ async def test_a_confirmation_to_ask_for_is_never_withheld() -> None:
 async def test_a_light_is_not_confirmed_and_a_refusal_does_nothing() -> None:
     home = Home("Confirmes-tu ?")
     async with home:
-        light = await home.call("turn_on", {"name": "Salon", "device_class": "light"}, Speaker.unknown())
-        await home.call("turn_on", GARAGE, VOICE_OF_MATHIS)
+        light = await home.call("turn_on", {"name": "Salon", "device_class": "light"}, **ALERT)
+        await home.call("turn_on", GARAGE, **ALERT)
         [request] = await home.journal.history(ConfirmationRequested)
         refuse = {"confirmation_id": request.confirmation_id, "approve": False}
         refused = await home.call("answer_confirmation", refuse, Speaker.account(MATHIS.id), at=CHAT)
@@ -203,7 +239,7 @@ async def test_a_light_is_not_confirmed_and_a_refusal_does_nothing() -> None:
 async def test_only_the_person_asked_answers_on_their_account_before_it_expires() -> None:
     home = Home("Confirmes-tu ?")
     async with home:
-        await home.call("turn_on", GARAGE, VOICE_OF_MATHIS)
+        await home.call("turn_on", GARAGE, **ALERT)
         [request] = await home.journal.history(ConfirmationRequested)
         yes = {"confirmation_id": request.confirmation_id, "approve": True}
         aloud = await home.call("answer_confirmation", yes, VOICE_OF_MATHIS)
@@ -216,8 +252,8 @@ async def test_only_the_person_asked_answers_on_their_account_before_it_expires(
 async def test_a_confirmation_still_waiting_when_nestor_stops_is_answered_after_it_restarts() -> None:
     home = Home("Confirmes-tu ?", "Confirmes-tu ?")
     async with home:
-        await home.call("turn_on", GARAGE, VOICE_OF_MATHIS)
-        await home.call("turn_on", {**GARAGE, "name": "Portail"}, VOICE_OF_MATHIS)
+        await home.call("turn_on", GARAGE, **ALERT)
+        await home.call("turn_on", {**GARAGE, "name": "Portail"}, **ALERT)
         waiting, refused = await home.journal.history(ConfirmationRequested)
         no = {"confirmation_id": refused.confirmation_id, "approve": False}
         await home.call("answer_confirmation", no, Speaker.account(MATHIS.id), at=CHAT)
@@ -230,7 +266,7 @@ async def test_a_confirmation_still_waiting_when_nestor_stops_is_answered_after_
         again = await restarted.call(
             "answer_confirmation", {**no, "approve": True}, Speaker.account(MATHIS.id), at=CHAT
         )
-    assert done["status"] == "done" and restarted.opened == [{**GARAGE, "by": MATHIS.id, "at": str(SALON)}]
+    assert done["status"] == "done" and restarted.opened == [{**GARAGE, "by": MATHIS.id, "at": str(WEB)}]
     assert "nothing waits" in again["error"], "an answered confirmation stays answered"
 
 
@@ -247,7 +283,7 @@ async def test_on_ones_account_it_is_asked_there_and_only_a_later_answer_confirm
     assert asked["status"] == "waiting for Mathis to confirm" and answered["status"] == "done"
     assert home.opened == [{**GARAGE, "by": MATHIS.id, "at": str(CHAT)}] and home.telegram.sent == []
     spec = next(s for s in home.toolbox.specs() if s.name == "turn_on")
-    assert "the person confirms first" in spec.description and "confirmed" not in str(spec.parameters)
+    assert "may wait for the person's confirmation" in spec.description and "confirmed" not in str(spec.parameters)
 
 
 async def test_a_turn_nestor_opens_by_itself_neither_confirms_nor_approves_for_the_person() -> None:
@@ -263,12 +299,12 @@ async def test_a_turn_nestor_opens_by_itself_neither_confirms_nor_approves_for_t
     assert "a message of theirs" in drafted["error"]
 
 
-async def test_someone_nobody_knows_or_without_a_written_channel_cannot_open_the_garage() -> None:
+async def test_an_alert_for_nobody_known_or_without_a_written_channel_cannot_open_the_garage() -> None:
     home = Home()
     async with home:
-        nobody = await home.call("turn_on", GARAGE, Speaker.unknown())
-        mamie = await home.call("turn_on", GARAGE, Speaker(MAMIE.id, Identified.SAID))
-    assert "ask who is asking" in nobody["error"] and "no written channel" in mamie["error"]
+        nobody = await home.call("turn_on", GARAGE, Speaker.unknown(), at=WEB, live=False)
+        mamie = await home.call("turn_on", GARAGE, Speaker(MAMIE.id, Identified.SAID), at=WEB, live=False)
+    assert "nobody known has no written channel" in nobody["error"] and "Mamie has no written channel" in mamie["error"]
     assert home.opened == []
 
 

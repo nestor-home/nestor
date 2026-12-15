@@ -26,7 +26,15 @@ class Made:
 class Risk(StrEnum):
     READ = "read"  # observes only
     WRITE = "write"  # changes something that can be undone (a light, a note)
-    SENSITIVE = "sensitive"  # unlocks, disarms, opens the garage, sends for someone: confirmed by the person first
+    # unlocks, disarms, opens the garage, sends for someone: done at once when asked on a shared device of the home,
+    # confirmed by the person first on their own account or in a turn nobody opened (an alert)
+    SENSITIVE = "sensitive"
+    RESTRICTED = "restricted"  # never from a shared device of the home; elsewhere, sensitive
+
+    @property
+    def guarded(self) -> bool:
+        """Whether a call of this risk may not run at once: sensitive, or more."""
+        return self in (Risk.SENSITIVE, Risk.RESTRICTED)
 
 
 _NOBODY = Speaker.unknown()
@@ -37,8 +45,9 @@ class ToolContext:
     """Who asked, and in which conversation: `exchange` is the turn the call belongs to, for the events the tool
     writes; `drafted_in`, the conversation a notification is drafted in, which has no turn until it is delivered: the
     one open there, or the draft's own. `speaker` says how sure anyone is of who asked; `thread`, what a notification
-    that opened the turn continues, for what the tool starts that comes back later; `sees`, whether the model answering
-    looks at pictures (only then is a tool that `looks` offered)."""
+    that opened the turn continues, for what the tool starts that comes back later; `shared`, whether it is said
+    through a device anyone at home may use, which vouches for the place, so for what is asked there; `sees`, whether
+    the model answering looks at pictures (only then is a tool that `looks` offered)."""
 
     address: Address
     speaker: Speaker = _NOBODY
@@ -46,6 +55,7 @@ class ToolContext:
     drafted_in: str | None = None
     thread: str | None = None  # what the turn continues, when a notification opened it (`Notification.thread`)
     asked: bool = False  # a person opened the turn, rather than Nestor: what the call starts is theirs to hear of
+    shared: bool = False  # the turn's surface is a device anyone at home may use (`Surface.shared`): a satellite
     sees: bool = False
 
     @property
@@ -137,9 +147,9 @@ class Tool:
     a write, unlocking the door is sensitive). `owner` is the person whose own data it reads or acts on (their
     mailbox): it serves them only. `looks`: it brings pictures for the model to look at (`Made.seen`), so it is offered
     only to a model that sees images (`ToolContext.sees`). `account_vouches`: a sensitive call asked in a live
-    conversation on the person's own account needs nothing more; only one asked from a shared device, or in a turn
-    nobody takes part in, is confirmed in writing (handing work to an executor with real power). `connection`, the
-    connected account it acts on, by its id."""
+    conversation on the person's own account needs nothing more; one in a turn nobody opened is still confirmed in
+    writing (handing work to an executor with real power). `connection`, the connected account it acts on, by its
+    id."""
 
     spec: ToolSpec
     run: Callable[[Mapping[str, object], ToolContext], Awaitable[ToolOutput | Made]]
@@ -159,6 +169,8 @@ class Tool:
         return self.assess(arguments) if self.assess is not None else self.risk
 
     @property
-    def may_need_confirming(self) -> bool:
-        """Whether a call may wait for the person's confirmation: never when their account vouches for it."""
-        return (self.risk is Risk.SENSITIVE or self.assess is not None) and not self.account_vouches
+    def guarded(self) -> bool:
+        """Whether the model is told a call may not run at once (it waits for the person's confirmation, or is refused
+        on a shared device): not for a tool the person's account vouches for, whose calls run at once where they are
+        asked, and whose refusals say why."""
+        return (self.risk.guarded or self.assess is not None) and not self.account_vouches

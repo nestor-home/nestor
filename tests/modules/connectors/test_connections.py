@@ -184,7 +184,7 @@ async def test_writing_tools_wait_for_the_persons_consent_and_serve_their_owner_
     await setup.connect()
     toolbox = Toolbox(setup.journal, providers=[ConnectorTools(setup.connections)])
     [spec] = [s for s in toolbox.specs() if s.name == "mailbox_send"]
-    assert "the person confirms first" in spec.description
+    assert "may wait for the person's confirmation" in spec.description
 
     chatting = replace(CONTEXT, exchange=Exchange(conversation_id="c", turn_id="t"))  # in a live conversation
     asked = (await toolbox.call(ToolCall("c1", "mailbox_send", {"to": "maman"}), chatting)).output

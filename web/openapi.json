@@ -20521,7 +20521,8 @@
         "enum": [
           "read",
           "write",
-          "sensitive"
+          "sensitive",
+          "restricted"
         ],
         "title": "Risk"
       },

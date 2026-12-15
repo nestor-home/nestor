@@ -58,16 +58,19 @@ MAX_FILE_BYTES = 20_000_000
 
 class ExecutorSettings(AdapterSettings):
     """What every executor's settings hold beside its own: whether it acts with real power (`sensitive`: started or
-    directed from a shared device, the person confirms in writing), and how long a task it finished is kept at hand
+    directed by an alert, the person confirms in writing), whether a satellite may never start or direct its tasks
+    (`never_from_satellites`: asked for from one's account only), and how long a task it finished is kept at hand
     (`archive_after_days`; `null`: never archived)."""
 
     sensitive: bool = False
+    never_from_satellites: bool = False
     archive_after_days: PositiveInt | None = Field(default=30)
 
     def apply[E: Executor](self, executor: E, name: str) -> E:
         """`executor`, named and set as these settings say."""
         executor.name = name  # two setups of one kind are two executors
-        executor.sensitive, executor.archive_after_days = self.sensitive, self.archive_after_days
+        executor.sensitive, executor.never_from_satellites = self.sensitive, self.never_from_satellites
+        executor.archive_after_days = self.archive_after_days
         return executor
 
 

@@ -3933,7 +3933,7 @@ export interface components {
          * Risk
          * @enum {string}
          */
-        Risk: "read" | "write" | "sensitive";
+        Risk: "read" | "write" | "sensitive" | "restricted";
         /**
          * Role
          * @enum {string}
@@ -15727,7 +15727,7 @@ export const proofValues: ReadonlyArray<FlattenedDeepRequired<components>["schem
 export const purposeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Purpose"]> = ["view", "call"];
 export const retirementValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Retirement"]> = ["ended", "stale", "merged"];
 export const ringCauseValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["RingCause"]> = ["due", "event", "match"];
-export const riskValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Risk"]> = ["read", "write", "sensitive"];
+export const riskValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Risk"]> = ["read", "write", "sensitive", "restricted"];
 export const roleValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Role"]> = ["owner", "admin", "member", "guest"];
 export const scopeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Scope"]> = ["accounts.manage", "accounts.owners.manage", "household.read", "agent.read", "agent.chat", "household.connections.manage", "own.connections.manage", "satellites.manage", "system.read", "config.manage", "journal.read.all", "journal.read.own", "memory.manage.all", "memory.manage.own", "tasks.manage", "tasks.manage.own", "alerts.manage.all", "alerts.manage.own", "messages.read.all", "messages.read.own", "media.view", "media.view.all", "media.call", "media.call.all", "usage.read.all", "usage.read.own"];
 export const shapeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Shape"]> = ["one", "list", "named"];

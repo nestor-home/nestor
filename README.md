@@ -41,7 +41,8 @@ the right place. Every word it says is in a journal you can read.
   terminal), the admin's chat and messaging apps (Telegram, WhatsApp, Signal, Discord, Slack, Matrix…)
   reach the same agent, with the same memory. Satellites can type, talk, film, or all three.
 - **Native Home Assistant.** Presence, rooms and devices come from Home Assistant, and Nestor acts
-  through its MCP server. Locks, alarms and garage doors wait for a confirmation in writing.
+  through its MCP server. Locks, alarms and garage doors are sensitive: asked on a satellite they are done at
+  once, asked from an account they wait for the person's confirmation. Some can be kept off satellites entirely.
 - **It speaks first when it matters.** Alerts on your mail, a webhook or the clock, reminders and checks
   that stop once they found it, messages between members of the household. The courier says it aloud in your room or writes to you when you
   are out, respects quiet hours, and stays silent when a check finds nothing.

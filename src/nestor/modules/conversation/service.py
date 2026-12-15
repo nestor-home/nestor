@@ -512,6 +512,7 @@ class AgentReply(Reply):
             drafted_in=self._drafted_in,
             thread=opening.thread if isinstance(opening, Notification) else None,
             asked=not isinstance(opening, Notification),  # a person's message, not what Nestor brought by itself
+            shared=self._surface.shared,
             sees=self._agent.models.of(self._medium).vision,
         )
 

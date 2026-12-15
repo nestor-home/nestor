@@ -108,7 +108,7 @@ class HomeAssistantPresence(PresenceSource):
 
     Registries are read at each connection and again whenever one of them changes (a room renamed, a device moved,
     an entity exposed to Assist or no longer): the rooms and what the installation shows its assistant stay current.
-    `covers`: whether acting on an entity needs the person's go-ahead, to mark the devices that do.
+    `covers`: whether acting on an entity is sensitive or restricted, to mark the devices that are.
     """
 
     name = "home-assistant"
@@ -178,7 +178,7 @@ class HomeAssistantPresence(PresenceSource):
         )
 
     def guarded(self, entity_id: str) -> bool:
-        """Whether acting on the entity needs the person's go-ahead (`covers`); true while not connected: nothing says
+        """Whether acting on the entity is sensitive or restricted (`covers`); true while not connected: nothing says
         what it is."""
         return self._installation is None or self._installation.guarded(entity_id)
 

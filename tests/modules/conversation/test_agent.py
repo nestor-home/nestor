@@ -21,7 +21,7 @@ from nestor.modules.cognition.model import (
     ToolCallRequested,
     ToolSpec,
 )
-from nestor.modules.cognition.tools import Tool, ToolCalled, ToolCompleted, ToolContext, ToolFailed, ToolProvider
+from nestor.modules.cognition.tools import Risk, Tool, ToolCalled, ToolCompleted, ToolContext, ToolFailed, ToolProvider
 from nestor.modules.conversation import (
     SILENT,
     About,
@@ -146,6 +146,25 @@ async def test_the_agent_calls_tools_and_answers_with_their_result(make_agent: M
     called, completed = (await journal.history(ToolCalled))[0], (await journal.history(ToolCompleted))[0]
     assert (called.name, called.arguments, called.person) == ("light_on", {"room": "salon"}, "mathis")
     assert completed.ok and json.loads(completed.output) == {"room": "salon", "state": "on"}
+
+
+async def test_a_satellite_turn_is_said_on_a_shared_device_and_a_sensitive_action_runs_there_at_once(
+    make_agent: MakeAgent,
+) -> None:
+    opened: list[Address] = []
+
+    async def garage(arguments: Mapping[str, object], context: ToolContext) -> str:
+        opened.append(context.address)
+        return "ouvert"
+
+    sensitive = replace(tool("open_garage", garage), risk=Risk.SENSITIVE)
+    model = ScriptedModel(ToolCall("c1", "open_garage"), "C'est ouvert.", ToolCall("c2", "open_garage"), "Non.")
+    agent = make_agent(model=model, tools=[sensitive])
+
+    await agent.respond(message("Ouvre le garage", VOICE)).collect()
+    await agent.respond(message("Ouvre le garage")).collect()
+    assert opened == [VOICE], "on the satellite at once; on one's account it waits for a confirmation"
+    assert "confirmed" in model.requests[3].messages[-1].content
 
 
 class Seeing(ScriptedModel):

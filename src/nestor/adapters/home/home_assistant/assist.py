@@ -12,9 +12,9 @@ another language goes on to the model):
 2. Nothing matched: the model answers. A question (an intent that reads: `HassGetState`, `HassGetWeather`,
    `HassTimerStatus`…) is left to the model, nothing run. A match whose effect cannot be checked first (a sentence
    trigger of an automation, an intent of the installation's own, `intent_script`, which may run anything) or that
-   would act on an entity the household's `sensitive` rules cover (or one Nestor does not know) is left to the model
-   too, whose tool calls ask the person's go-ahead as for any action. Anyone in the room may otherwise act on the
-   home, as through the model.
+   would act on an entity the household's `sensitive` or `never_from_satellites` rules cover (or one Nestor does not
+   know) is left to the model too, whose tool calls follow the toolbox's rules as for any action. Anyone in the room
+   may otherwise act on the home, as through the model.
 3. `conversation/process` with `agent_id` `conversation.home_assistant`, its built-in agent: `action_done` (with the
    targets that `failed`), or `error` with a code (`failed_to_handle`: it understood and failed). A `query_answer`
    from an intent the name did not tell is left to the model as a question: answering did nothing.
@@ -47,7 +47,7 @@ OWN_INTENTS = "Hass"  # Home Assistant's own intents (`HassTurnOn`, `HassStartTi
 # `HassShoppingListLastItems`): an answer, which takes words
 QUESTIONS = re.compile(r"Get|Status$|LastItems$")
 
-type Guarded = Callable[[str], bool]  # entity id → acting on it needs the person's go-ahead, or it is unknown
+type Guarded = Callable[[str], bool]  # entity id → acting on it is sensitive or restricted, or it is unknown
 
 
 class AssistSettings(BaseModel):
@@ -59,8 +59,8 @@ class AssistSettings(BaseModel):
 
 
 class HomeAssistantCommands(LocalCommands):
-    """`guarded`: whether an entity needs the person's go-ahead before anything acts on it (the household's sensitive
-    targets), true for one it does not know."""
+    """`guarded`: whether acting on an entity is sensitive or restricted (the household's `sensitive` and
+    `never_from_satellites` targets), so left to the model; true for one it does not know."""
 
     def __init__(self, url: str, token: str, settings: AssistSettings, guarded: Guarded) -> None:
         self._url, self._token, self._settings, self._guarded = websocket_url(url), token, settings, guarded

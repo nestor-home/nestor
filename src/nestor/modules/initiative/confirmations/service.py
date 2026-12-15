@@ -2,10 +2,12 @@
 name tells who speaks; only their account vouches for them, and only their answer confirms.
 
 The request is journaled. Asked in their conversation on their account, the agent asks them there; asked aloud on a
-shared device, or in a turn nobody takes part in, it is written to them. Wherever they answer, the agent sees what
-waits and calls `answer_confirmation`, which takes only an answer given after the question: the model never confirms
-for them. Approved, the action runs as theirs where it was asked, and that place hears it is done when the answer came
-from elsewhere; refused or left unanswered past its delay, nothing happens. Only sensitive tools come here.
+shared device for what acts on their own account (their mail), or in a turn nobody takes part in, it is written to
+them. Anything else asked on a shared device runs there at once, or is refused there (`Toolbox`). Wherever they answer,
+the agent sees what waits and calls `answer_confirmation`, which takes only an answer given after the question: the
+model never confirms for them. Approved, the action runs as theirs where it was asked, and that place hears it is done
+when the answer came from elsewhere; refused or left unanswered past its delay, nothing happens. Only sensitive tools
+come here.
 """
 
 import asyncio
@@ -32,8 +34,9 @@ from nestor.modules.journal import Journal
 logger = logging.getLogger(__name__)
 
 HOW_TO_CONFIRM = (
-    "Sensitive actions wait for the person to confirm them; they show below when they do. Say exactly what will "
-    "happen and ask them; once they confirm or refuse it in a later message, call answer_confirmation with its id."
+    "A sensitive action may wait for the person to confirm it: its result says so, and it shows below while it waits. "
+    "Say exactly what will happen and ask them; once they confirm or refuse it in a later message, call "
+    "answer_confirmation with its id."
 )
 _FOUND = 4000  # characters of a private result written to its owner: the composer summarises it
 

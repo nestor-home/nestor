@@ -132,7 +132,7 @@ class Registries:
 
 class Installation:
     """The registries and the live states, kept current by `apply` (a state) and `relist` (the registries).
-    `covers`: whether acting on an entity needs the person's go-ahead (the household's sensitive targets)."""
+    `covers`: whether acting on an entity is sensitive or restricted (the household's targets)."""
 
     def __init__(
         self, mapping: PresenceMapping, registries: Registries, *, states: Iterable[State], covers: Covers
@@ -225,8 +225,8 @@ class Installation:
         return lay_out(self._shown.values(), self._owners, areas, self._covers, self._whereabouts_entities())
 
     def guarded(self, entity_id: str) -> bool:
-        """Whether acting on the entity needs the person's go-ahead (the household's sensitive targets), by the rule the
-        map and the actions' calls follow; true for one not shown to the assistant: nothing says what it is."""
+        """Whether acting on the entity is sensitive or restricted (the household's targets), by the rule the map and
+        the actions' calls follow; true for one not shown to the assistant: nothing says what it is."""
         shown = self._shown.get(entity_id)
         return shown is None or self._covers(shown.domain, shown.device_class, shown.name)
 

@@ -46,11 +46,15 @@ class Toolbox(Component):
     which the conversation receives as a notification. A result too long for a turn goes to `results`; the files a
     tool makes (`Made`) go to `blobs`, and with the answer.
 
-    It is also where who asked matters, the same for every tool:
-    - a sensitive call waits for the person who asks to confirm it (`InWriting.confirm`): in the conversation when it
-      is on their own account, in writing on that account when asked aloud on a shared device or in a turn nobody
-      takes part in (an alert); a tool whose call their account is enough for (`account_vouches`) runs at once in
-      such a conversation. The model never confirms anything itself: it asks, and the person answers;
+    It is also where who asked and where matters, the same for every tool:
+    - a sensitive call asked on a shared device of the home (a satellite) runs at once: the device vouches for the
+      place, whoever speaks, never for a person, so not for what acts on someone's own account (`owner`). Otherwise it
+      waits for the person to confirm it (`InWriting.confirm`): in the conversation when it is on their own account,
+      in writing on that account when asked aloud or in a turn nobody opened (an alert); a tool whose call their
+      account is enough for (`account_vouches`) runs at once in such a conversation. The model never confirms
+      anything itself: it asks, and the person answers;
+    - a restricted call is never made from a shared device: refused there, the person asks for it from their own
+      account; elsewhere it is sensitive;
     - a tool on someone's own data (`owner`) serves them only, and what it finds for a voice nobody recognised is
       written to them rather than said in the room.
 
@@ -213,7 +217,13 @@ class Toolbox(Component):
         if tool.owner is not None and context.person != tool.owner:
             who = "ask who is asking first" if context.person is None else f"only {tool.owner} may use it"
             raise ToolFailed(f"this belongs to {tool.owner}: {who}")
-        if tool.risk_of(arguments) is Risk.SENSITIVE and not confirmed and not (tool.account_vouches and context.live):
+        risk = tool.risk_of(arguments)
+        if risk is Risk.RESTRICTED and context.shared and not confirmed:
+            raise ToolFailed(
+                "this is never done from a satellite: the person asks for it from their own account, where they "
+                "confirm it"
+            )
+        if risk.guarded and not confirmed and not _vouched(tool, risk, context):
             return Made(await self._confirm(call, tool, context))
         try:
             async with asyncio.timeout(tool.timeout_s):
@@ -226,8 +236,6 @@ class Toolbox(Component):
         return made
 
     async def _confirm(self, call: ToolCall, tool: Tool, context: ToolContext) -> ToolOutput:
-        if context.person is None:
-            raise ToolFailed("this is sensitive: ask who is asking, then they confirm it on their account")
         if self.in_writing is None:
             raise ToolFailed("this is sensitive and cannot be confirmed from here: it needs the person's own account")
         return await self.in_writing.confirm(call, context, about=tool.spec.description)
@@ -293,11 +301,21 @@ class Toolbox(Component):
         }
 
 
+def _vouched(tool: Tool, risk: Risk, context: ToolContext) -> bool:
+    """Whether a guarded call runs without a confirmation: a sensitive one a person asked on a shared device of the
+    home, which vouches for the place but not for someone's own account, or one a live conversation on their own account
+    is enough for."""
+    at_home = risk is Risk.SENSITIVE and context.asked and context.shared and tool.owner is None
+    return at_home or (tool.account_vouches and context.live)
+
+
 def _spec(tool: Tool) -> ToolSpec:
-    """What the model sees of a tool: one that may need confirming says so."""
-    if not tool.may_need_confirming:
+    """What the model sees of a tool: one whose calls may not run at once says so, in words the same everywhere."""
+    if not tool.guarded:
         return tool.spec
-    description = f"{tool.spec.description} Sensitive: the person confirms first."
+    description = (
+        f"{tool.spec.description} Sensitive: may wait for the person's confirmation, or be refused on a satellite."
+    )
     return ToolSpec(tool.spec.name, description, tool.spec.parameters)
 
 
