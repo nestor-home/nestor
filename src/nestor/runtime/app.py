@@ -436,6 +436,9 @@ class Nestor:
                 spoken_tool_wait_s=config.agent.spoken_tool_wait_s,
                 written_tool_wait_s=config.agent.written_tool_wait_s,
                 addressed_wait_s=config.agent.addressed_wait_s,
+                history_events=config.agent.history_events,
+                compact_after_events=config.agent.compact_after_events,
+                compact_keeps_events=config.agent.compact_keeps_events,
             ),
         )
         initiative = config.initiative

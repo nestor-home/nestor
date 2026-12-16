@@ -566,6 +566,81 @@
             "title": "Tool result size (characters)",
             "help": "A longer result is stored aside: the model sees its start and end, and reads the rest when it needs it."
           }
+        },
+        "history_events": {
+          "default": 60,
+          "maximum": 1000,
+          "minimum": 10,
+          "title": "History Events",
+          "type": "integer",
+          "x-nestor": {
+            "field": "history_events",
+            "title_id": "config-agent-history_events",
+            "help_id": "config-agent-history_events-help",
+            "fallback_title_id": "config-field-history_events",
+            "secret": false,
+            "secret_values": false,
+            "advanced": true,
+            "group": "agent",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Conversation read per turn (events)",
+            "help": "The latest messages, tool calls and answers of the conversation the model reads at each turn."
+          }
+        },
+        "compact_after_events": {
+          "default": 40,
+          "maximum": 1000,
+          "minimum": 4,
+          "title": "Compact After Events",
+          "type": "integer",
+          "x-nestor": {
+            "field": "compact_after_events",
+            "title_id": "config-agent-compact_after_events",
+            "help_id": "config-agent-compact_after_events-help",
+            "fallback_title_id": "config-field-compact_after_events",
+            "secret": false,
+            "secret_values": false,
+            "advanced": true,
+            "group": "agent",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Summarize after (events)",
+            "help": "Past this many events since the last summary, the start of the conversation is summed up in the background. Below the conversation read per turn."
+          }
+        },
+        "compact_keeps_events": {
+          "default": 16,
+          "maximum": 1000,
+          "minimum": 2,
+          "title": "Compact Keeps Events",
+          "type": "integer",
+          "x-nestor": {
+            "field": "compact_keeps_events",
+            "title_id": "config-agent-compact_keeps_events",
+            "help_id": "config-agent-compact_keeps_events-help",
+            "fallback_title_id": "config-field-compact_keeps_events",
+            "secret": false,
+            "secret_values": false,
+            "advanced": true,
+            "group": "agent",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Kept word for word (events)",
+            "help": "The end of the conversation the summary leaves as it was, from a message of the person."
+          }
         }
       },
       "title": "AgentConfig",

@@ -162,6 +162,23 @@ def test_a_model_name_is_one_word() -> None:
         parse_config(VALID.replace("  haiku:", "  claude haiku:"), ENV)
 
 
+@pytest.mark.parametrize(
+    ("thresholds", "accepted"),
+    [
+        ("history_events: 120\n  compact_after_events: 80\n  compact_keeps_events: 30", True),
+        ("compact_after_events: 60", False),  # as many as a turn reads: what falls between is never summed up
+        ("compact_keeps_events: 40", False),  # kept as many as it waits for: nothing left to sum up
+    ],
+)
+def test_a_conversation_is_summed_up_before_a_turn_stops_reading_it(thresholds: str, accepted: bool) -> None:
+    text = f"{VALID}agent:\n  {thresholds}\n"
+    if accepted:
+        assert parse_config(text, ENV).agent.compact_after_events == 80
+    else:
+        with pytest.raises(ConfigError, match="compact_keeps_events < compact_after_events < history_events"):
+            parse_config(text, ENV)
+
+
 def test_a_household_that_says_nothing_is_english_speaking_on_utc() -> None:
     persona = parse_config(VALID + "admin: {}\n", ENV).persona
     assert (persona.languages, persona.timezone) == (("en",), "UTC")

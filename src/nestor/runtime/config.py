@@ -336,6 +336,18 @@ class AgentConfig(Section):
     written_tool_wait_s: float = Field(default=_AGENT.written_tool_wait_s, gt=0, le=600)
     # past this, a tool's result goes to the blob store and the turn keeps its start and end
     tool_result_chars: int = Field(default=RESULT_CHARS, ge=1000, le=200_000)
+    # the latest events of its conversation a turn reads; past `compact_after_events` since its last summary, the start
+    # of a conversation is summed up in the background, `compact_keeps_events` or so staying word for word
+    history_events: int = Field(default=_AGENT.history_events, ge=10, le=1000, json_schema_extra=ADVANCED)
+    compact_after_events: int = Field(default=_AGENT.compact_after_events, ge=4, le=1000, json_schema_extra=ADVANCED)
+    compact_keeps_events: int = Field(default=_AGENT.compact_keeps_events, ge=2, le=1000, json_schema_extra=ADVANCED)
+
+    @model_validator(mode="after")
+    def _compaction(self) -> "AgentConfig":
+        # a summary that keeps up must leave the turns after it within what a turn reads, or the middle falls off
+        if not self.compact_keeps_events < self.compact_after_events < self.history_events:
+            raise ValueError("compact_keeps_events < compact_after_events < history_events, or turns are left out")
+        return self
 
 
 class AlertsConfig(Section):
