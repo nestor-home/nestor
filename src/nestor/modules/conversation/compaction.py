@@ -17,7 +17,7 @@ import contextlib
 import logging
 from collections.abc import Sequence
 
-from nestor.core import Component, Event, ProviderError
+from nestor.core import Availability, Component, Event, ProviderError
 from nestor.modules.channels import Address
 from nestor.modules.cognition.model import LanguageModel, Message, ModelRequest, Role, text_answer
 from nestor.modules.conversation.conversations import Conversations
@@ -75,7 +75,8 @@ class Compaction(Component):
         self.conversations, self.model, self.household = conversations, model, household
         self.assistant, self.timezone = assistant, timezone
         self.settings = settings or AgentSettings()
-        self._failing = False  # the model failed last time: said once, and once again when it is back
+        # the model failing is said once, and once again when it is back
+        self._model = Availability(log, lambda: self.name, "long conversations are not summed up")
         self._worker: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
@@ -92,9 +93,9 @@ class Compaction(Component):
     async def compact(self, address: Address, conversation: str) -> ConversationCompacted | None:
         """Sum up the start of `conversation` if it grew past `compact_after_events` since its last summary; the
         summary written, if any."""
+        if not await self.conversations.grew(address, conversation, beyond=self.settings.compact_after_events):
+            return None  # most answers: a small read tells it did not grow enough
         earlier, events = await self.conversations.since_summary(address, conversation, limit=READ)
-        if len(events) <= self.settings.compact_after_events:
-            return None
         start = kept_from(events, self.settings.compact_keeps_events)
         if start is None:
             return None
@@ -147,12 +148,10 @@ class Compaction(Component):
         try:
             summary = (await text_answer(self.model, request)).strip()
         except ProviderError as error:
-            summary, why = "", str(error)
+            self._model.lost(error)
+            return ""
+        if not summary:
+            self._model.lost("the model wrote nothing")
         else:
-            why = "the model wrote nothing"
-        if not summary and not self._failing:
-            log.warning("long conversations are not summed up: %s", why)
-        elif summary and self._failing:
-            log.info("long conversations are summed up again")
-        self._failing = not summary
+            self._model.back()
         return summary

@@ -57,31 +57,41 @@ class SQLiteEventLog(EventLog):
         return await self.database.write(insert)
 
     async def read(self, query: LogQuery) -> list[Entry]:
-        where: list[str] = ["position > ?"]
-        params: list[object] = [query.after]
-        if query.before is not None:
-            where.append("position < ?")
-            params.append(query.before)
-        if query.types is not None:
-            where.append(f"type IN ({', '.join('?' * len(query.types))})")
-            params.extend(sorted(query.types))
-        if query.session is not None:
-            where.append("session = ?")
-            params.append(query.session)
-        if query.since is not None:
-            where.append("at >= ?")
-            params.append(time_key(query.since))
-        if query.until is not None:
-            where.append("at < ?")
-            params.append(time_key(query.until))
-        sql = f"SELECT {_COLUMNS} FROM events WHERE {' AND '.join(where)} ORDER BY position"
-        if query.newest_first:
-            sql += " DESC"
-        if query.limit is not None:
-            sql += " LIMIT ?"
-            params.append(query.limit)
+        sql, params = _select(_COLUMNS, query)
         rows = await self.database.read(lambda c: c.execute(sql, params).fetchall())
         return [Entry(row[0], _record(row)) for row in rows]
+
+    async def count(self, query: LogQuery) -> int:
+        sql, params = _select("1", query)
+        return await self.database.read(lambda c: c.execute(f"SELECT COUNT(*) FROM ({sql})", params).fetchone()[0])
+
+
+def _select(columns: str, query: LogQuery) -> tuple[str, list[object]]:
+    """The statement that selects `columns` of the entries `query` asks for, in its order and within its limit."""
+    where: list[str] = ["position > ?"]
+    params: list[object] = [query.after]
+    if query.before is not None:
+        where.append("position < ?")
+        params.append(query.before)
+    if query.types is not None:
+        where.append(f"type IN ({', '.join('?' * len(query.types))})")
+        params.extend(sorted(query.types))
+    if query.session is not None:
+        where.append("session = ?")
+        params.append(query.session)
+    if query.since is not None:
+        where.append("at >= ?")
+        params.append(time_key(query.since))
+    if query.until is not None:
+        where.append("at < ?")
+        params.append(time_key(query.until))
+    sql = f"SELECT {columns} FROM events WHERE {' AND '.join(where)} ORDER BY position"
+    if query.newest_first:
+        sql += " DESC"
+    if query.limit is not None:
+        sql += " LIMIT ?"
+        params.append(query.limit)
+    return sql, params
 
 
 def _record(row: tuple) -> Record:

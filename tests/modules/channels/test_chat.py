@@ -25,7 +25,7 @@ class Writing(Reply):
 async def test_stopping_counts_each_message_shown_whole_and_ends_the_answer() -> None:
     reply = Writing()
     over: list[LiveAnswer] = []
-    live = LiveAnswer(reply, over.append)
+    live = LiveAnswer(reply, over.append, said="m1")
     parts = live.parts()
     seen = [await anext(parts) for _ in range(3)]
 
@@ -47,5 +47,5 @@ class NoModel(Reply):
 
 
 async def test_an_answer_no_model_could_write_ends_as_failed_for_the_page() -> None:
-    live = LiveAnswer(NoModel(), lambda _: None)
+    live = LiveAnswer(NoModel(), lambda _: None, said="m1")
     assert [part async for part in live.parts()] == [Failed()]

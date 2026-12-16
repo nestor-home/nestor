@@ -4,7 +4,9 @@
  * and below (the bubbles of one turn read as one). What is still being written comes last, as it will be logged.
  */
 import type { ChatMessage, ChatMessageIn } from "@/api";
-import type { Doing, Side } from "./message";
+import { daysBefore } from "@/lib/dates";
+import type { Doing } from "./live";
+import type { Side } from "./message";
 
 /** A pause longer than this, or another day, and the thread shows the time again. */
 const PAUSE_MS = 60 * 60 * 1000;
@@ -46,9 +48,7 @@ function bubbled(entry: Entry): boolean {
 }
 
 function pause(before: string, after: string): boolean {
-  const a = new Date(before);
-  const b = new Date(after);
-  return b.getTime() - a.getTime() > PAUSE_MS || a.toDateString() !== b.toDateString();
+  return Date.parse(after) - Date.parse(before) > PAUSE_MS || daysBefore(before, new Date(after)) !== 0;
 }
 
 /** The rows of `entries`, oldest first; the unread line above the first of the agent's after position `seen`. */

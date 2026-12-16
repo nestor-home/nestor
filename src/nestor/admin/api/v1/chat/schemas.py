@@ -48,28 +48,26 @@ class ChatFileOut(AttachmentOut):
 
 class ChatMessageOut(BaseModel):
     position: int  # in the journal: what `before` and `POST /chat/seen` take
-    id: str
+    id: str  # what the answer's stream names it by (`said`, `end`) before it is logged
     at: datetime  # the page sets a time between two moments
     role: ChatRole
-    turn: str | None
-    text: str  # a note: what it is about, in the reader's language
+    text: str
     files: list[ChatFileOut]
     mentions: list[MentionOut]  # what a person's message names with `@`, as it was when written
     interrupted: bool  # stopped before its end
 
 
-class ChatThreadOut(BaseModel):
+class ChatUnreadOut(BaseModel):
     session: str  # the thread's session in the journal: its live entries name it
-    messages: list[ChatMessageOut]  # a page, oldest first; a turn is never split between two pages
-    before: int | None  # pass it as `before` for the page before this one; `None` at the thread's start
-    answering: bool  # an answer is being written: `GET /chat/answer` follows it
     seen: int  # the position read up to (`POST /chat/seen`)
     unread: int  # Nestor's messages on the web after `seen`, counted up to 100
 
 
-class ChatUnreadOut(BaseModel):
-    seen: int
-    unread: int  # Nestor's messages on the web after `seen`, counted up to 100
+class ChatThreadOut(BaseModel):
+    messages: list[ChatMessageOut]  # a page, oldest first; a turn is never split between two pages
+    before: int | None  # pass it as `before` for the page before this one; `None` at the thread's start
+    answering: bool  # an answer is being written: `GET /chat/answer` follows it
+    unread: ChatUnreadOut
 
 
 class ChatSeenIn(BaseModel):
@@ -102,11 +100,13 @@ class ChatMessageIn(BaseModel):
 
 
 class ChatStreamOut(BaseModel):
-    """One line of an answer's stream: `text` words of the message being written, `end` that message complete
-    (`last`: no other follows), `working` a tool Nestor began to use (`tool`, and `site`: the public host of the web
-    page it reads), `failed` the answer broke off, `done` the stream is over."""
+    """One line of an answer's stream: first `said`, the message it answers (`id`, the thread's message it becomes);
+    then `text` words of the message being written, `end` that message complete (`last`: no other follows; `id`, the
+    thread's message it becomes), `working` a tool Nestor began to use (`tool`, and `site`: the public site it reads),
+    `failed` the answer broke off, `done` the stream is over."""
 
-    type: Literal["text", "end", "working", "failed", "done"]
+    type: Literal["said", "text", "end", "working", "failed", "done"]
+    id: str | None = None
     text: str | None = None
     last: bool | None = None
     tool: str | None = None
@@ -117,8 +117,8 @@ class ChatStreamOut(BaseModel):
         match part:
             case Written(text):
                 return cls(type="text", text=text)
-            case Ended(last):
-                return cls(type="end", last=last)
+            case Ended(last, answer):
+                return cls(type="end", last=last, id=answer)
             case Working(tool, site):
                 return cls(type="working", tool=tool, site=site)
             case Failed():

@@ -30,9 +30,10 @@ class Written:
 
 @dataclass(frozen=True, slots=True)
 class Ended:
-    """The message is complete; `last`: no other follows in this answer."""
+    """The message is complete; `last`: no other follows in this answer; `answer`: the id it is logged under."""
 
     last: bool
+    answer: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,11 +45,11 @@ type Part = Written | Ended | Failed | Working  # `Working`: a tool the assistan
 
 
 class LiveAnswer:
-    """An answer being written in a thread. Every page that follows it gets all its parts from the start, then each
-    new one, until it is over."""
+    """An answer being written in a thread, to the message `said` (its id, which its turn is logged under). Every page
+    that follows it gets all its parts from the start, then each new one, until it is over."""
 
-    def __init__(self, reply: Reply, over: Callable[["LiveAnswer"], None]) -> None:
-        self._reply, self._on_over = reply, over
+    def __init__(self, reply: Reply, over: Callable[["LiveAnswer"], None], *, said: str) -> None:
+        self._reply, self._on_over, self.said = reply, over, said
         self._parts: list[Part] = []
         self._changed = asyncio.Event()
         self._over = False
@@ -98,7 +99,7 @@ class LiveAnswer:
                 if part is Signal.FAILED:
                     self._add(Failed())
                 elif isinstance(part, MessageEnd):
-                    self._add(Ended(part.last))
+                    self._add(Ended(part.last, part.answer))
                 elif isinstance(part, Working):
                     self._add(part)
                 elif isinstance(part, str):
@@ -147,6 +148,10 @@ class ChatChannel(Channel):
         """The address of `person`'s thread."""
         return Address(self.channel_id, person)
 
+    def person(self, address: Address) -> PersonId | None:
+        """Whose thread `address` is, when it is one of this channel's."""
+        return PersonId(address.conversation) if address.channel == self.channel_id else None
+
     def say(self, message: InboundMessage) -> LiveAnswer:
         """Hand `message` to the assistant; its answer is written in the background. Raises `ChatBusy` while the
         thread's previous answer is still being written, `ProviderError` when the channel is not served."""
@@ -154,7 +159,8 @@ class ChatChannel(Channel):
             raise ProviderError(self.name, "the chat is not served", transient=True)
         if message.address in self._live:
             raise ChatBusy(f"{message.address} is still answering")
-        live = self._live[message.address] = LiveAnswer(self._assistant.respond(message), self._forget(message.address))
+        reply = self._assistant.respond(message)
+        live = self._live[message.address] = LiveAnswer(reply, self._forget(message.address), said=message.id)
         return live
 
     def following(self, address: Address) -> LiveAnswer | None:

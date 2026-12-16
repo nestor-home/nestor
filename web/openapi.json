@@ -2742,7 +2742,7 @@
           "chat"
         ],
         "summary": "Get Chat Unread",
-        "description": "How far the caller read their thread and what Nestor wrote there since: what the sidebar counts.",
+        "description": "The thread's session, how far the caller read it and what Nestor wrote there since: what the sidebar counts.",
         "operationId": "getChatUnread",
         "responses": {
           "200": {
@@ -16580,17 +16580,6 @@
           "role": {
             "$ref": "#/components/schemas/ChatRole"
           },
-          "turn": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Turn"
-          },
           "text": {
             "type": "string",
             "title": "Text"
@@ -16620,7 +16609,6 @@
           "id",
           "at",
           "role",
-          "turn",
           "text",
           "files",
           "mentions",
@@ -16656,6 +16644,7 @@
           "type": {
             "type": "string",
             "enum": [
+              "said",
               "text",
               "end",
               "working",
@@ -16663,6 +16652,17 @@
               "done"
             ],
             "title": "Type"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           },
           "text": {
             "anyOf": [
@@ -16714,14 +16714,10 @@
           "type"
         ],
         "title": "ChatStreamOut",
-        "description": "One line of an answer's stream: `text` words of the message being written, `end` that message complete\n(`last`: no other follows), `working` a tool Nestor began to use (`tool`, and `site`: the public host of the web\npage it reads), `failed` the answer broke off, `done` the stream is over."
+        "description": "One line of an answer's stream: first `said`, the message it answers (`id`, the thread's message it becomes);\nthen `text` words of the message being written, `end` that message complete (`last`: no other follows; `id`, the\nthread's message it becomes), `working` a tool Nestor began to use (`tool`, and `site`: the public site it reads),\n`failed` the answer broke off, `done` the stream is over."
       },
       "ChatThreadOut": {
         "properties": {
-          "session": {
-            "type": "string",
-            "title": "Session"
-          },
           "messages": {
             "items": {
               "$ref": "#/components/schemas/ChatMessageOut"
@@ -16744,6 +16740,25 @@
             "type": "boolean",
             "title": "Answering"
           },
+          "unread": {
+            "$ref": "#/components/schemas/ChatUnreadOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "messages",
+          "before",
+          "answering",
+          "unread"
+        ],
+        "title": "ChatThreadOut"
+      },
+      "ChatUnreadOut": {
+        "properties": {
+          "session": {
+            "type": "string",
+            "title": "Session"
+          },
           "seen": {
             "type": "integer",
             "title": "Seen"
@@ -16756,27 +16771,6 @@
         "type": "object",
         "required": [
           "session",
-          "messages",
-          "before",
-          "answering",
-          "seen",
-          "unread"
-        ],
-        "title": "ChatThreadOut"
-      },
-      "ChatUnreadOut": {
-        "properties": {
-          "seen": {
-            "type": "integer",
-            "title": "Seen"
-          },
-          "unread": {
-            "type": "integer",
-            "title": "Unread"
-          }
-        },
-        "type": "object",
-        "required": [
           "seen",
           "unread"
         ],
@@ -20670,7 +20664,7 @@
           },
           "label": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 80,
             "title": "Label",
             "default": ""
           }

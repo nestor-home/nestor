@@ -2,7 +2,7 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { setCsrfToken } from "./client";
 import { api } from "./resources";
-import type { ChatThread, Id, JournalFilters, MemoryQuery, UsageDimension, UsageQuery } from "./types";
+import type { Id, JournalFilters, MemoryQuery, UsageDimension, UsageQuery } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -51,7 +51,6 @@ export const keys = {
   retired: ["memories", "retired"] as const,
   chat: ["chat", "thread"] as const,
   chatUnread: ["chat", "unread"] as const,
-  chatSession: ["chat", "session"] as const,
   mentions: ["chat", "mentions"] as const,
   usage: (part: string, query: object) => ["usage", part, query] as const,
   usagePrices: ["usage", "prices"] as const,
@@ -171,14 +170,8 @@ export const chatQuery = infiniteQueryOptions({
   staleTime: Number.POSITIVE_INFINITY, // the page joins what is new to it (`merged`), never reads every page again
   retry: false,
 });
-/** Which session the thread is in the journal: what tells the live items of the thread from the others. */
-export const chatSessionQuery = queryOptions({
-  queryKey: keys.chatSession,
-  queryFn: () => api.chat(null, 1),
-  select: (thread: ChatThread) => thread.session,
-  staleTime: Number.POSITIVE_INFINITY,
-  retry: false,
-});
+/** How far the thread was read and what the agent wrote since, with its session in the journal: what tells the live
+ * items of the thread from the others. */
 export const chatUnreadQuery = queryOptions({ queryKey: keys.chatUnread, queryFn: api.chatUnread, retry: false });
 export const mentionsQuery = queryOptions({ queryKey: keys.mentions, queryFn: api.mentions, staleTime: 300_000 });
 

@@ -17,20 +17,13 @@ export interface MockThread {
 let position = 90_000; // the thread's entries, past the day's journal: their files are served by position
 const next = () => ++position;
 
-function message(
-  role: ChatMessage["role"],
-  text: string,
-  at: string,
-  turn: string,
-  extra: Partial<ChatMessage> = {},
-): ChatMessage {
+function message(role: ChatMessage["role"], text: string, at: string, extra: Partial<ChatMessage> = {}): ChatMessage {
   const entry = next();
   return {
     position: entry,
     id: `ev-${entry}`,
     at,
     role,
-    turn,
     text,
     interrupted: false,
     ...extra,
@@ -56,10 +49,10 @@ const DAY = 24 * 60;
 
 /** Each moment of the thread, `n` minutes ago; a turn is a person's message and its answer, or what Nestor brought. */
 export function thread(): MockThread {
-  const said = (text: string, n: number, turn: string, extra: Partial<ChatMessage> = {}) =>
-    message("person", text, minutes(n), turn, extra);
-  const answered = (text: string, n: number, turn: string, extra: Partial<ChatMessage> = {}) =>
-    message("assistant", text, minutes(n), turn, extra);
+  const said = (text: string, n: number, extra: Partial<ChatMessage> = {}) =>
+    message("person", text, minutes(n), extra);
+  const answered = (text: string, n: number, extra: Partial<ChatMessage> = {}) =>
+    message("assistant", text, minutes(n), extra);
 
   // the first days: short questions, a few a day
   const early: [string, string, string, string][] = [
@@ -113,25 +106,23 @@ export function thread(): MockThread {
   ];
   const messages: ChatMessage[] = early.flatMap(([asked, demande, answer, réponse], i) => {
     const n = (26 - i) * DAY + 500;
-    return [said(fr(asked, demande), n, `t00-${i}`), answered(fr(answer, réponse), n, `t00-${i}`)];
+    return [said(fr(asked, demande), n), answered(fr(answer, réponse), n)];
   });
   messages.push(
-    said(fr("Hi Richie, can you read me here?", "Salut Richie, tu me lis ici ?"), 14 * DAY + 600, "t01"),
+    said(fr("Hi Richie, can you read me here?", "Salut Richie, tu me lis ici ?"), 14 * DAY + 600),
     answered(
       fr("Loud and clear. Write to me here whenever you like.", "Parfaitement. Écris-moi ici quand tu veux."),
       14 * DAY + 600,
-      "t01",
     ),
-    said(fr("Add milk to the shopping list", "Ajoute du lait à la liste de courses"), 13 * DAY + 300, "t02"),
-    answered(fr("Milk is on the list.", "Le lait est sur la liste."), 13 * DAY + 300, "t02"),
-    said(fr("When does the boiler service come?", "Quand passe l'entretien de la chaudière ?"), 13 * DAY + 120, "t03"),
+    said(fr("Add milk to the shopping list", "Ajoute du lait à la liste de courses"), 13 * DAY + 300),
+    answered(fr("Milk is on the list.", "Le lait est sur la liste."), 13 * DAY + 300),
+    said(fr("When does the boiler service come?", "Quand passe l'entretien de la chaudière ?"), 13 * DAY + 120),
     answered(
       fr(
         "Thursday, between 8 and 10. I'll remind you the day before.",
         "Jeudi, entre 8 h et 10 h. Je te le rappelle la veille.",
       ),
       13 * DAY + 120,
-      "t03",
     ),
     answered(
       fr(
@@ -139,16 +130,14 @@ export function thread(): MockThread {
         "L'entretien de la chaudière, c'est demain entre 8 h et 10 h.",
       ),
       12 * DAY + 700,
-      "t04",
     ),
-    said(fr("Turn off all the lights downstairs", "Éteins toutes les lumières en bas"), 11 * DAY + 90, "t05"),
-    answered(fr("Done, downstairs is dark.", "C'est fait, le rez-de-chaussée est éteint."), 11 * DAY + 90, "t05"),
-    said(fr("How long to the station by bike?", "Combien de temps jusqu'à la gare à vélo ?"), 10 * DAY + 400, "t06"),
-    answered(fr("About 14 minutes, 3.6 km.", "Environ 14 minutes, 3,6 km."), 10 * DAY + 400, "t06"),
+    said(fr("Turn off all the lights downstairs", "Éteins toutes les lumières en bas"), 11 * DAY + 90),
+    answered(fr("Done, downstairs is dark.", "C'est fait, le rez-de-chaussée est éteint."), 11 * DAY + 90),
+    said(fr("How long to the station by bike?", "Combien de temps jusqu'à la gare à vélo ?"), 10 * DAY + 400),
+    answered(fr("About 14 minutes, 3.6 km.", "Environ 14 minutes, 3,6 km."), 10 * DAY + 400),
     said(
       fr("What does this contract cover for water damage?", "Que couvre ce contrat pour un dégât des eaux ?"),
       9 * DAY + 500,
-      "t07",
       { files: [file("file", { name: "home-insurance-2026.pdf" })] },
     ),
     answered(
@@ -157,7 +146,6 @@ export function thread(): MockThread {
         "Hermes le lit ; je reviens ici avec la réponse.",
       ),
       9 * DAY + 500,
-      "t07",
     ),
     answered(
       fr(
@@ -165,7 +153,6 @@ export function thread(): MockThread {
         "Le dégât des eaux est couvert jusqu'à **15 000 €**, avec une franchise de 150 €.",
       ),
       9 * DAY + 460,
-      "t08",
     ),
     answered(
       fr(
@@ -173,24 +160,21 @@ export function thread(): MockThread {
         "Les fuites d'appareils sont incluses ; une fuite lente qu'on aurait pu voir ne l'est pas.",
       ),
       9 * DAY + 460,
-      "t08",
     ),
     said(
       fr("Remember that Odile's birthday is on 14 March.", "Retiens que l'anniversaire d'Odile est le 14 mars."),
       7 * DAY + 200,
-      "t09",
     ),
-    answered(fr("Noted: 14 March for Odile.", "C'est noté : le 14 mars pour Odile."), 7 * DAY + 200, "t09"),
-    said(fr("What's the weather tomorrow?", "Quel temps demain ?"), 6 * DAY + 100, "t10"),
+    answered(fr("Noted: 14 March for Odile.", "C'est noté : le 14 mars pour Odile."), 7 * DAY + 200),
+    said(fr("What's the weather tomorrow?", "Quel temps demain ?"), 6 * DAY + 100),
     answered(
       fr(
         "Sunny, 14° in the afternoon. A light jacket in the morning.",
         "Ensoleillé, 14° l'après-midi. Une veste légère le matin.",
       ),
       6 * DAY + 100,
-      "t10",
     ),
-    said("", 4 * DAY + 560, "t11", {
+    said("", 4 * DAY + 560, {
       files: [
         file("voice", {
           transcript: fr(
@@ -203,7 +187,6 @@ export function thread(): MockThread {
     answered(
       fr("Done: Sunday at ten, I'll remind you to call her.", "C'est noté : dimanche à dix heures, je te le rappelle."),
       4 * DAY + 560,
-      "t11",
       { files: [file("voice")] },
     ),
     said(
@@ -212,7 +195,6 @@ export function thread(): MockThread {
         "Demande à @claude-code de mettre à jour les dépendances du tableau de bord, puis ajoute un rappel pour vérifier sur @todo.",
       ),
       2 * DAY + 265,
-      "t13",
       { mentions: MENTIONS.filter((m) => m.handle === "claude-code" || m.handle === "todo") },
     ),
     answered(
@@ -221,7 +203,6 @@ export function thread(): MockThread {
         "Claude Code s'en occupe, et le rappel est dans ton To Do. Je poste le rapport ici.",
       ),
       2 * DAY + 265,
-      "t13",
     ),
     answered(
       fr(
@@ -229,10 +210,9 @@ export function thread(): MockThread {
         "C'est fait : **12 dépendances** à jour et les tests sont au vert. Voici le rapport et une capture du tableau de bord.",
       ),
       2 * DAY + 230,
-      "t14",
       { files: [file("file", { name: "report.md", media_type: "text/markdown", size: 3_412 }), file("image")] },
     ),
-    said(fr("Why are its leaves turning yellow?", "Pourquoi ses feuilles jaunissent ?"), DAY - 50, "t15", {
+    said(fr("Why are its leaves turning yellow?", "Pourquoi ses feuilles jaunissent ?"), DAY - 50, {
       files: [file("image", { name: "plant.png" })],
     }),
     answered(
@@ -241,7 +221,6 @@ export function thread(): MockThread {
         "On dirait un **pothos**. Des feuilles jaunes près de la base veulent souvent dire trop d'eau.",
       ),
       DAY - 50,
-      "t15",
     ),
     answered(
       fr(
@@ -249,7 +228,6 @@ export function thread(): MockThread {
         "Laisse sécher les 3 premiers centimètres de terre entre deux arrosages, et garde-le hors du soleil direct.",
       ),
       DAY - 50,
-      "t15",
     ),
     answered(
       fr(
@@ -257,7 +235,6 @@ export function thread(): MockThread {
         "Bonjour Mathis. Journée douce : 12° ce matin, 17° cet après-midi, pas de pluie.",
       ),
       630,
-      "t16",
     ),
     answered(
       fr(
@@ -265,7 +242,6 @@ export function thread(): MockThread {
         "À ton agenda : le dentiste à 11 h 30. Léa récupère Jules à l'école.",
       ),
       630,
-      "t16",
     ),
     said(
       fr(
@@ -273,7 +249,6 @@ export function thread(): MockThread {
         "Allume la cuisine et dis-moi ce qu'il reste pour le dîner.",
       ),
       42,
-      "t17",
     ),
     answered(
       fr(
@@ -281,27 +256,24 @@ export function thread(): MockThread {
         "La cuisine est allumée.\n\nAvec ce que tu as acheté mardi, tu pourrais faire :\n\n- **Une quiche poireaux et comté**, environ 45 minutes\n- **Une omelette aux poireaux**, prête en 15\n\n| Plat | Temps | Il manque |\n| --- | --- | --- |\n| Quiche | 45 min | la pâte |\n| Omelette | 15 min | rien |",
       ),
       42,
-      "t17",
     ),
   );
   const seen = messages.at(-1)?.position ?? 0; // read up to the dinner; what follows came after
   messages.push(
-    answered(fr("The dishwasher has finished.", "Le lave-vaisselle a terminé."), 20, "t18"),
+    answered(fr("The dishwasher has finished.", "Le lave-vaisselle a terminé."), 20),
     answered(
       fr(
         "The Samsung TV is down to **€1,199** at Boulanger, under the €1,250 you set.",
         "La télé Samsung est à **1 199 €** chez Boulanger, sous les 1 250 € que tu avais fixés.",
       ),
       8,
-      "t19",
     ),
   );
   return { messages, seen };
 }
 
-/** What a page starts with: the first message of a turn, so that no turn is split between two pages. */
-export const opensTurn = (messages: ChatMessage[], index: number) =>
-  index === 0 || messages[index]?.turn !== messages[index - 1]?.turn;
+/** What a page starts with: a person's message, which opens a turn, so that no turn is split between two pages. */
+export const opensTurn = (messages: ChatMessage[], index: number) => messages[index]?.role === "person";
 
 const mention = (
   kind: Mention["kind"],
@@ -413,11 +385,10 @@ export function addMessage(
   thread: MockThread,
   role: ChatMessage["role"],
   text: string,
-  turn: string,
   extra: Partial<ChatMessage> = {},
 ): ChatMessage {
   position = Math.max(position, thread.messages.at(-1)?.position ?? 0);
-  const added = message(role, text, new Date().toISOString(), turn, extra);
+  const added = message(role, text, new Date().toISOString(), extra);
   thread.messages.push(added);
   return added;
 }

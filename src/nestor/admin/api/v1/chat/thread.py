@@ -6,7 +6,7 @@ Read backwards by pages, a turn never split between two; how far it was read is 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from nestor.admin.api.v1.chat.schemas import ChatFileOut, ChatMessageOut, ChatRole, MentionOut
+from nestor.admin.api.v1.chat.schemas import ChatFileOut, ChatMessageOut, ChatRole, ChatUnreadOut, MentionOut
 from nestor.admin.presentation import Phrasebook
 from nestor.core import Event
 from nestor.core.i18n import Message
@@ -16,6 +16,7 @@ from nestor.modules.journal import Entry, EventLog, LogQuery
 
 OPENINGS = frozenset({UserTurn.event_type, NotificationTurn.event_type})  # what opens a turn
 TYPES = OPENINGS | {e.event_type for e in (AssistantTurn, AnswerAttached, AnswerFailed)}
+PAGE_MARGIN = 20  # entries read beyond a page's size, where the opening of its first turn usually is
 PAGE_SCAN = 2_000  # entries read at most for one page
 UNREAD_LIMIT = 100  # unread messages are counted up to it
 
@@ -29,33 +30,37 @@ class Thread:
     async def page(self, log: EventLog, *, before: int | None, limit: int) -> tuple[list[Entry], int | None]:
         """About `limit` of its entries before position `before`, oldest first, starting with a turn's opening; and the
         cursor of the page before, `None` at the thread's start. A turn longer than `PAGE_SCAN` entries is cut."""
-        read: list[Entry] = []  # oldest first
+        read: list[Entry] = []  # newest first
+        size = limit + PAGE_MARGIN
         while True:
             batch = await log.read(
                 LogQuery(
                     types=TYPES,
                     session=self.address.session,
-                    before=read[0].position if read else before,
+                    before=read[-1].position if read else before,
                     newest_first=True,
-                    limit=limit,
+                    limit=size,
                 )
             )
-            read = batch[::-1] + read
-            if len(batch) < limit:
-                return read, None
+            scanned = max(len(read), limit - 1)  # what was looked through already, and what is too new to open it
+            read += batch
             # the latest opening with at least `limit` from it: the turn it opens stays whole on this page
-            for start in (i for i in range(len(read) - 1, -1, -1) if read[i].type in OPENINGS):
-                if len(read) - start >= limit:
-                    return read[start:], read[start].position
+            start = next((i for i in range(scanned, len(read)) if read[i].type in OPENINGS), None)
+            # the thread's very first entry opens no page before it
+            if start is not None and (start < len(read) - 1 or len(batch) == size):
+                return read[start::-1], read[start].position
+            if len(batch) < size:
+                return read[::-1], None
             if len(read) >= PAGE_SCAN:
-                return read, read[0].position
+                return read[::-1], read[-1].position
+            size *= 2
 
-    async def unread(self, log: EventLog, seen: int) -> int:
-        """Nestor's messages in the thread after position `seen`, up to `UNREAD_LIMIT`."""
+    async def unread(self, log: EventLog, seen: int) -> ChatUnreadOut:
+        """How far it was read (`seen`), and Nestor's messages in it since, up to `UNREAD_LIMIT`."""
         query = LogQuery(
             types=frozenset({AssistantTurn.event_type}), session=self.address.session, after=seen, limit=UNREAD_LIMIT
         )
-        return len(await log.read(query))
+        return ChatUnreadOut(session=self.address.session, seen=seen, unread=await log.count(query))
 
     def messages(self, entries: Sequence[Entry], words: Phrasebook, assistant: str) -> list[ChatMessageOut]:
         """Its messages in the order they were written; `assistant` is its name. What Nestor brought by itself reads
@@ -93,13 +98,11 @@ def _message(
     mentions: list[MentionOut] | None = None,
     interrupted: bool = False,
 ) -> ChatMessageOut:
-    exchange = getattr(event, "exchange", None)
     return ChatMessageOut(
         position=entry.position,
         id=event.id,
         at=event.at,
         role=role,
-        turn=exchange.turn_id if exchange else None,
         text=text,
         files=files or [],
         mentions=mentions or [],

@@ -454,7 +454,7 @@ export interface paths {
         };
         /**
          * Get Chat Unread
-         * @description How far the caller read their thread and what Nestor wrote there since: what the sidebar counts.
+         * @description The thread's session, how far the caller read it and what Nestor wrote there since: what the sidebar counts.
          */
         get: operations["getChatUnread"];
         put?: never;
@@ -2482,8 +2482,6 @@ export interface components {
              */
             at: string;
             role: components["schemas"]["ChatRole"];
-            /** Turn */
-            turn: string | null;
             /** Text */
             text: string;
             /** Files */
@@ -2505,16 +2503,19 @@ export interface components {
         };
         /**
          * ChatStreamOut
-         * @description One line of an answer's stream: `text` words of the message being written, `end` that message complete
-         *     (`last`: no other follows), `working` a tool Nestor began to use (`tool`, and `site`: the public host of the web
-         *     page it reads), `failed` the answer broke off, `done` the stream is over.
+         * @description One line of an answer's stream: first `said`, the message it answers (`id`, the thread's message it becomes);
+         *     then `text` words of the message being written, `end` that message complete (`last`: no other follows; `id`, the
+         *     thread's message it becomes), `working` a tool Nestor began to use (`tool`, and `site`: the public site it reads),
+         *     `failed` the answer broke off, `done` the stream is over.
          */
         ChatStreamOut: {
             /**
              * Type
              * @enum {string}
              */
-            type: "text" | "end" | "working" | "failed" | "done";
+            type: "said" | "text" | "end" | "working" | "failed" | "done";
+            /** Id */
+            id?: string | null;
             /** Text */
             text?: string | null;
             /** Last */
@@ -2526,21 +2527,18 @@ export interface components {
         };
         /** ChatThreadOut */
         ChatThreadOut: {
-            /** Session */
-            session: string;
             /** Messages */
             messages: components["schemas"]["ChatMessageOut"][];
             /** Before */
             before: number | null;
             /** Answering */
             answering: boolean;
-            /** Seen */
-            seen: number;
-            /** Unread */
-            unread: number;
+            unread: components["schemas"]["ChatUnreadOut"];
         };
         /** ChatUnreadOut */
         ChatUnreadOut: {
+            /** Session */
+            session: string;
             /** Seen */
             seen: number;
             /** Unread */
@@ -16377,7 +16375,7 @@ export const authKindValues: ReadonlyArray<FlattenedDeepRequired<components>["sc
 export const callPurposeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CallPurpose"]> = ["turn", "notification", "alert", "consolidation", "compaction", "indexing", "enrollment", "task", "search", "addressed", "unattributed"];
 export const changeKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChangeKind"]> = ["breaking", "feature", "fix", "other"];
 export const chatRoleValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatRole"]> = ["person", "assistant", "failed"];
-export const chatStreamOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatStreamOut"]["type"]> = ["text", "end", "working", "failed", "done"];
+export const chatStreamOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatStreamOut"]["type"]> = ["said", "text", "end", "working", "failed", "done"];
 export const costBasisValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CostBasis"]> = ["reported", "priced", "free", "nothing", "unknown"];
 export const dayValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Day"]> = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 export const dimensionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Dimension"]> = ["consumer", "kind", "provider", "served", "purpose", "person", "channel", "medium", "basis", "outcome", "origin", "conversation"];

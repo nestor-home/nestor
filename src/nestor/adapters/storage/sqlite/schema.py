@@ -16,6 +16,7 @@ CREATE TABLE events (
 ) STRICT;
 CREATE INDEX events_by_type ON events (type, position);
 CREATE INDEX events_by_session ON events (session, position);
+CREATE INDEX events_by_session_type ON events (session, type, position);
 CREATE INDEX events_by_time ON events (at);
 CREATE TRIGGER events_are_never_updated BEFORE UPDATE ON events
 BEGIN SELECT RAISE(ABORT, 'the event log is append-only'); END;

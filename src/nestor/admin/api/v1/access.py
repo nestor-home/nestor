@@ -3,9 +3,13 @@ that belong to them. Something out of reach is reported as missing, never as for
 may see it but not change it: its existence is not disclosed."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Annotated
+
+from fastapi import Depends
 
 from nestor.admin.api.v1.errors import ApiError, not_found
-from nestor.admin.api.v1.security import Caller
+from nestor.admin.api.v1.security import Caller, allowed
 from nestor.admin.api.v1.shared import People
 from nestor.admin.connecting import Connecting
 from nestor.admin.state import AdminState
@@ -31,6 +35,23 @@ def connecting_of(admin: AdminState) -> Connecting:
 
 
 # -- people ----------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Member:
+    """A caller who is someone of the household, with their account: what Nestor writes to them, on their thread on
+    the web, reaches them there."""
+
+    caller: Caller
+    person: PersonId
+    account: str
+
+
+def member(caller: Annotated[Caller, Depends(allowed(Scope.AGENT_CHAT))]) -> Member:
+    """The caller as someone of the household (`agent.chat`), 403 for an account that is no one's."""
+    if caller.person is None or caller.account_id is None:
+        raise ApiError(403, "chat_needs_person")
+    return Member(caller, caller.person, caller.account_id)
 
 
 def household_person(admin: AdminState, person_id: str) -> PersonId:

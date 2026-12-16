@@ -31,6 +31,9 @@ class MemoryEventLog(EventLog):
             found.reverse()
         return found[: query.limit] if query.limit is not None else found
 
+    async def count(self, query: LogQuery) -> int:
+        return len(await self.read(query))
+
 
 def _matches(entry: Entry, query: LogQuery) -> bool:
     record = entry.record
@@ -127,6 +130,19 @@ class EventLogContract:
             between = await log.read(LogQuery(after=positions[0], before=positions[3]))
         assert labels(page) == ["p2", "p1"]
         assert labels(between) == ["p1", "p2"]
+
+    async def test_a_count_says_how_many_a_read_would_return(self) -> None:
+        async with self.event_log() as log:
+            positions = [
+                await log.append(Probe(source="test", label=f"p{i}", session=SessionId("a"))) for i in range(4)
+            ]
+            await log.append(Probe(source="test", label="elsewhere", session=SessionId("b")))
+            await log.append(_Other(source="test", session=SessionId("a")))
+            probes = frozenset({"testing.probe"})
+            assert await log.count(LogQuery(types=probes, session=SessionId("a"))) == 4
+            assert await log.count(LogQuery(types=probes, session=SessionId("a"), after=positions[1])) == 2
+            assert await log.count(LogQuery(types=probes, session=SessionId("a"), limit=3)) == 3, "at most `limit`"
+            assert await log.count(LogQuery(types=probes, session=SessionId("c"))) == 0
 
     async def test_an_empty_log_reads_as_empty(self) -> None:
         async with self.event_log() as log:

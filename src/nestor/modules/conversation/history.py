@@ -31,6 +31,17 @@ HISTORY_EVENTS = (
     ToolCompleted,
     ToolDeferred,
 )
+type HistoryEvent = (
+    UserTurn
+    | NotificationTurn
+    | AssistantTurn
+    | AnswerCut
+    | AnswerWithheld
+    | HandledAtHome
+    | ToolCalled
+    | ToolCompleted
+    | ToolDeferred
+)  # one of `HISTORY_EVENTS`
 
 
 type Names = Callable[[Speaker], str | None]

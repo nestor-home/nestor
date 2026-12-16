@@ -9,7 +9,17 @@ import type { NestorController } from "@nestor-home/character";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronLeft, Upload } from "lucide-react";
-import { type DragEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type DragEvent,
+  memo,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { useStickToBottom } from "use-stick-to-bottom";
 import {
@@ -18,6 +28,7 @@ import {
   type ChatMessageIn,
   chatQuery,
   keys,
+  type Mention,
   mentionsQuery,
   messageOf,
   type ChatThread as Page,
@@ -28,6 +39,8 @@ import { Failure, Loading, Notice } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { useLiveItems } from "@/features/shell/live";
 import { visibleSpaces } from "@/features/shell/nav";
+import { useInFront } from "@/hooks/use-in-front";
+import { useLoadMore } from "@/hooks/use-load-more";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
 import { useViewingThread } from "@/lib/push";
@@ -36,7 +49,7 @@ import { cn } from "@/lib/utils";
 import { AgentSheet } from "./agent-sheet";
 import { useAlive } from "./alive";
 import { Composer, type ComposerHandle } from "./composer";
-import { currentAnswer, dismiss, type LiveAnswer, rejoin, send, useLiveAnswer } from "./live";
+import { dismiss, keptRow, type LiveAnswer, rejoin, rowOf, send, useLiveAnswer } from "./live";
 import { MentionText } from "./mentions";
 import { Answer, ARRIVES, Aside, Bubble, CopyAnswer, FailedText, Files, Stamp, Typing, UnreadDivider } from "./message";
 import { type Entry, layout, type Row } from "./timeline";
@@ -57,55 +70,60 @@ export function ChatThread() {
   const [dragging, setDragging] = useState(false);
   const pages = thread.data?.pages;
   const newest = pages?.[0];
-  const messages = pages ? pages.toReversed().flatMap((page) => page.messages) : [];
+  const messages = useMemo(() => (pages ? pages.toReversed().flatMap((page) => page.messages) : []), [pages]);
   const scroller = useStickToBottom({ initial: "instant", resize: "smooth" });
 
   // what the thread was when it opened: how far it had been read if something was not (what comes in while it is open
   // is being read), and whether it was a first meeting
   const opened = useRef<{ seen: number | null; first: boolean } | null>(null);
   if (newest && !opened.current) {
-    const unread = messages.some((m) => m.role !== "person" && m.position > newest.seen);
-    opened.current = { seen: unread ? newest.seen : null, first: !messages.length && !newest.before };
+    const { seen } = newest.unread;
+    const unread = messages.some((m) => m.role !== "person" && m.position > seen);
+    opened.current = { seen: unread ? seen : null, first: !messages.length && !newest.before };
   }
 
-  // what is new in the journal joins the thread where it is: the pages already read stay as they are, and so does the view
-  // and the message sent and its answer keep the rows they had before they were logged (`keep`)
-  const aliases = useRef(new Map<string, string>());
-  const settled = useCallback(async () => {
-    const fresh = await api.chat(null);
-    const data = queryClient.setQueryData(chatQuery.queryKey, (data) =>
-      data ? { ...data, pages: merged(data.pages, fresh) } : data,
-    );
-    if (data)
-      keep(
-        aliases.current,
-        currentAnswer(),
-        data.pages.toReversed().flatMap((page) => page.messages),
-      );
-  }, [queryClient]);
+  // what is new in the journal joins the thread where it is: the pages already read stay as they are, and so does the
+  // view; however much comes in at once, the newest page is read once at a time
+  const settled = useMemo(
+    () =>
+      coalesced(async () => {
+        const fresh = await api.chat(null);
+        queryClient.setQueryData(chatQuery.queryKey, (data) =>
+          data ? { ...data, pages: merged(data.pages, fresh) } : data,
+        );
+      }),
+    [queryClient],
+  );
+
+  // the count on the rail follows what the thread read
+  const unread = newest?.unread;
+  useEffect(() => {
+    if (unread) queryClient.setQueryData(keys.chatUnread, unread);
+  }, [unread, queryClient]);
 
   // opened while an answer is being written (another tab, a reload): follow it from its start
   const answering = newest?.answering;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once per answer, with the messages it found
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per answer
   useEffect(() => {
-    if (answering) void rejoin(openedAt(messages), settled).catch(() => undefined);
+    if (answering) void rejoin(settled).catch(() => undefined);
   }, [answering]);
 
   // what comes in by itself (an alert, a task's result, a tool called on the way) is read again from the journal
   useLiveItems((item) => {
-    const session = item.links.session;
-    if (newest && session === newest.session) void settled();
+    if (unread && item.links.session === unread.session) void settled();
   });
 
-  useSeen(messages.at(-1)?.position ?? 0, newest?.seen ?? 0, scroller.isAtBottom);
-  useViewingThread();
-  const older = useOlder(scroller.scrollRef, thread);
+  const inFront = useInFront();
+  useSeen(messages.at(-1)?.position ?? 0, unread?.seen ?? 0, inFront && scroller.isAtBottom);
+  useViewingThread(inFront);
+  const older = useOlder(scroller.scrollRef, thread, scroller.isAtBottom);
+  const arrived = useMemo(() => messages.filter((m) => m.role === "assistant").length, [messages]);
 
   const onSend = async (body: ChatMessageIn): Promise<boolean> => {
     if (live?.state === "failed") dismiss();
     try {
       setSent((count) => count + 1);
-      await send(body, messages.at(-1)?.position ?? 0, settled);
+      await send(body, settled);
       void scroller.scrollToBottom();
       return true;
     } catch (error) {
@@ -127,7 +145,7 @@ export function ChatThread() {
     figure,
     composer: composerBox,
     sent,
-    arrived: messages.filter((m) => m.role === "assistant").length,
+    arrived,
   });
 
   if (thread.error instanceof ApiError && ["chat_off", "chat_needs_person"].includes(thread.error.code)) {
@@ -190,13 +208,7 @@ export function ChatThread() {
                 offered={!messages.length && !live}
               />
             ) : null}
-            <Thread
-              messages={messages}
-              live={live}
-              seen={opened.current?.seen ?? null}
-              assistant={me.assistant}
-              aliases={aliases.current}
-            />
+            <Thread messages={messages} live={live} seen={opened.current?.seen ?? null} assistant={me.assistant} />
           </div>
         </div>
       )}
@@ -308,20 +320,39 @@ function Head({
 const LIFE = { autoBlink: true, saccades: true }; // blinks and small glances of its own
 
 /**
- * The person told the server what they have seen, as they see it: the newest message, once the page is in front and
- * scrolled to the end. The sidebar's count follows.
+ * `read` once at a time: called while it runs, it runs once more after, and every call in between waits for that one
+ * (what they wait for is read after they asked).
  */
-function useSeen(newest: number, seen: number, atBottom: boolean) {
+function coalesced(read: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null;
+  let next: Promise<void> | null = null;
+  const run = (): Promise<void> => {
+    if (!running) {
+      running = read().finally(() => {
+        running = null;
+      });
+      return running;
+    }
+    next ??= running
+      .catch(() => undefined)
+      .then(() => {
+        next = null;
+        return run();
+      });
+    return next;
+  };
+  return run;
+}
+
+/**
+ * The person told the server what they have seen, as they see it: the newest message, once the page is in front of
+ * them and scrolled to the end (`looking`). The sidebar's count follows.
+ */
+function useSeen(newest: number, seen: number, looking: boolean) {
   const queryClient = useQueryClient();
   const told = useRef(seen);
-  const [visible, setVisible] = useState(() => document.visibilityState === "visible");
   useEffect(() => {
-    const onChange = () => setVisible(document.visibilityState === "visible");
-    document.addEventListener("visibilitychange", onChange);
-    return () => document.removeEventListener("visibilitychange", onChange);
-  }, []);
-  useEffect(() => {
-    if (!visible || !atBottom || newest <= Math.max(told.current, seen)) return;
+    if (!looking || newest <= Math.max(told.current, seen)) return;
     told.current = newest;
     void api
       .markChatSeen(newest)
@@ -329,21 +360,26 @@ function useSeen(newest: number, seen: number, atBottom: boolean) {
       .catch(() => {
         told.current = seen; // told again at the next chance
       });
-  }, [newest, seen, visible, atBottom, queryClient]);
+  }, [newest, seen, looking, queryClient]);
 }
 
 /**
- * The way to the messages before: a button at the top that loads them as it comes into view (or on a click), the
- * reading place kept where it was while they come in above.
+ * The way to the messages before: a button at the top that loads them as it comes into view once the person scrolls
+ * back (or on a click), the reading place kept where it was while they come in above.
  */
 function useOlder(
   scrollRef: RefObject<HTMLElement | null>,
-  thread: { fetchNextPage: () => Promise<unknown>; isFetchingNextPage: boolean; data?: { pages: unknown[] } },
+  thread: {
+    fetchNextPage: () => Promise<unknown>;
+    isFetchingNextPage: boolean;
+    hasNextPage: boolean;
+    data?: { pages: unknown[] };
+  },
+  atBottom: boolean, // where the thread opens: nothing is read before the person scrolls back
 ) {
   const t = useT();
-  const button = useRef<HTMLButtonElement>(null);
   const before = useRef<{ height: number; top: number } | null>(null);
-  const { fetchNextPage, isFetchingNextPage } = thread;
+  const { fetchNextPage, isFetchingNextPage, hasNextPage } = thread;
   const count = thread.data?.pages.length ?? 0;
 
   const load = useCallback(() => {
@@ -361,16 +397,11 @@ function useOlder(
     before.current = null;
   }, [count]);
 
-  useEffect(() => {
-    const target = button.current;
-    if (!target || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => entry?.isIntersecting && load(), {
-      root: scrollRef.current,
-      rootMargin: "200px 0px 0px 0px",
-    });
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [load, scrollRef]);
+  const button = useLoadMore<HTMLButtonElement>(load, {
+    more: hasNextPage && !isFetchingNextPage && !atBottom,
+    margin: "200px 0px 0px 0px",
+    root: scrollRef,
+  });
 
   return (
     <div className="flex justify-center pt-2 pb-4">
@@ -379,31 +410,6 @@ function useOlder(
       </Button>
     </div>
   );
-}
-
-/**
- * What the journal logged of the answer being written: the message sent (what came in meanwhile, the agent coming
- * back with a task's result, comes before it, never in the answer), then the answer's messages.
- */
-function logOf(live: LiveAnswer | null, messages: ChatMessage[]): { own: ChatMessage | null; logged: ChatMessage[] } {
-  if (!live) return { own: null, logged: [] };
-  const since = messages.filter((m) => m.position > live.after);
-  const at = live.sent ? since.findIndex((m) => m.role === "person") : -1;
-  const answered = live.sent ? (at < 0 ? [] : since.slice(at + 1)) : since;
-  return { own: since[at] ?? null, logged: answered.filter((m) => m.role === "assistant") };
-}
-
-/**
- * The message sent and the answer's messages, once logged, keep the keys they had before: their rows stay, nothing is
- * drawn again. Kept for as long as the page is open.
- */
-function keep(aliases: Map<string, string>, live: LiveAnswer | null, messages: ChatMessage[]): void {
-  if (!live) return;
-  const { own, logged } = logOf(live, messages);
-  if (own && live.sent) aliases.set(own.id, `sent-${live.after}`);
-  logged.forEach((message, i) => {
-    aliases.set(message.id, `writing-${live.after}-${i}`);
-  });
 }
 
 /**
@@ -422,93 +428,117 @@ function merged(pages: Page[], fresh: Page): Page[] {
   return [{ ...fresh, before: first.before, messages }, ...rest];
 }
 
-/** Where the turn being answered opened: the person's message, the last one logged. */
-function openedAt(messages: ChatMessage[]): number {
-  return messages.findLast((m) => m.role === "person")?.position ?? 0;
-}
-
 /** What the journal holds, then what it has not logged yet: the message sent, the answer as it is written. */
 function Thread({
   messages,
   live,
   seen,
   assistant,
-  aliases,
 }: {
   messages: ChatMessage[];
   live: LiveAnswer | null;
   seen: number | null;
   assistant: string;
-  aliases: Map<string, string>;
 }) {
   const t = useT();
-  const now = new Date().toISOString();
-  // what the journal has not logged yet: the message sent, then the answer's messages beyond those it logged; what
-  // came in meanwhile (the agent coming back with a task's result) comes before the message sent, never in the answer
-  const { own, logged } = logOf(live, messages);
-  const pending = live?.sent && !own ? live.sent : null;
-  const written = live ? live.messages.slice(logged.length) : [];
-  const waiting = live && (live.state === "waiting" || (live.state === "writing" && !live.writing));
-
-  const turn = live ? `${live.after}` : "";
-  keep(aliases, live, messages);
-  const entries: Entry[] = messages.map((message) => ({
-    kind: "message",
-    key: aliases.get(message.id) ?? message.id,
-    at: message.at,
-    message,
-  }));
-  if (pending) entries.push({ kind: "sent", key: `sent-${turn}`, at: now, sent: pending });
-  written.forEach((text, i) => {
-    const streaming = Boolean(live?.writing) && i === written.length - 1;
-    entries.push({ kind: "writing", key: `writing-${turn}-${logged.length + i}`, at: now, text, streaming });
-  });
-  if (waiting) entries.push({ kind: "typing", key: "typing", at: now, doing: live.working });
-  if (live?.state === "failed") entries.push({ kind: "failed", key: "failed", at: now, text: live.error ?? "" });
-
+  const { data: mentions = NO_MENTIONS } = useQuery(mentionsQuery); // what the message sent names, before it is logged
+  const rows = layout(entriesOf(messages, live, new Date().toISOString()), seen);
   return (
     <ol className="flex flex-col" aria-label={t("chat-messages", { assistant })}>
-      {layout(entries, seen).map((row) => (
-        <RowView key={row.key} row={row} assistant={assistant} />
+      {rows.map((row) => (
+        <RowView key={row.key} row={row} assistant={assistant} mentions={mentions} />
       ))}
     </ol>
   );
 }
 
-function RowView({ row, assistant }: { row: Row; assistant: string }) {
-  const t = useT();
-  if (row.kind === "stamp")
-    return (
-      <li>
-        <Stamp at={row.at} />
-      </li>
-    );
-  if (row.kind === "unread")
-    return (
-      <li>
-        <UnreadDivider />
-      </li>
-    );
-  const { entry, side } = row;
-  const arrives = entry.kind === "sent" || entry.kind === "typing";
-  return (
-    <li
-      className={cn(
-        "flex min-w-0 flex-col",
-        side === "me" ? "items-end pl-8 sm:pl-16" : "items-start pr-8 sm:pr-16",
-        row.opens ? "mt-2.5" : row.joinsAbove ? "mt-0.5" : "mt-1",
-        arrives && ARRIVES,
-      )}
-    >
-      <EntryView row={row} assistant={assistant} />
-      {entry.kind === "message" && entry.message.interrupted ? <Aside side={side}>{t("chat-stopped")}</Aside> : null}
-    </li>
-  );
+const NO_MENTIONS: Mention[] = [];
+
+/**
+ * The thread's entries: its messages, then what the answer being written has that the journal has not logged yet
+ * (the message sent, the answer's messages), known by the ids the stream gave them. A message sent or written from
+ * this page keeps the row it had before it was logged (`keptRow`): nothing is drawn again.
+ */
+function entriesOf(messages: ChatMessage[], live: LiveAnswer | null, now: string): Entry[] {
+  const logged = new Set<string>();
+  const entries: Entry[] = messages.map((message) => {
+    const key = keptRow(message.id);
+    if (key) logged.add(key);
+    return { kind: "message", key: key ?? message.id, at: message.at, message };
+  });
+  if (!live) return entries;
+  const sent = rowOf(live, "sent");
+  if (live.sent && !logged.has(sent)) entries.push({ kind: "sent", key: sent, at: now, sent: live.sent });
+  live.messages.forEach((text, i) => {
+    const key = rowOf(live, i);
+    const streaming = live.writing && i === live.messages.length - 1;
+    if (!logged.has(key)) entries.push({ kind: "writing", key, at: now, text, streaming });
+  });
+  if (live.state === "waiting" || (live.state === "writing" && !live.writing))
+    entries.push({ kind: "typing", key: "typing", at: now, doing: live.working });
+  if (live.state === "failed") entries.push({ kind: "failed", key: "failed", at: now, text: live.error ?? "" });
+  return entries;
 }
 
-function EntryView({ row, assistant }: { row: Extract<Row, { kind: "entry" }>; assistant: string }) {
+/** Whether two rows draw the same: each field the same, and those of their entries (a message is kept as read). */
+function sameRow(a: Row, b: Row): boolean {
+  if (a.kind === "entry" && b.kind === "entry")
+    return shallow({ ...a, entry: null }, { ...b, entry: null }) && shallow(a.entry, b.entry);
+  return shallow(a, b);
+}
+
+function shallow(a: object, b: object): boolean {
+  const one = Object.entries(a);
+  const other = b as Record<string, unknown>;
+  return one.length === Object.keys(b).length && one.every(([key, value]) => Object.is(value, other[key]));
+}
+
+/** A row, drawn again only when it changes: the answer being written does not draw the thread again. */
+const RowView = memo(
+  function RowView({ row, assistant, mentions }: { row: Row; assistant: string; mentions: Mention[] }) {
+    const t = useT();
+    if (row.kind === "stamp")
+      return (
+        <li>
+          <Stamp at={row.at} />
+        </li>
+      );
+    if (row.kind === "unread")
+      return (
+        <li>
+          <UnreadDivider />
+        </li>
+      );
+    const { entry, side } = row;
+    const arrives = entry.kind === "sent" || entry.kind === "typing";
+    return (
+      <li
+        className={cn(
+          "flex min-w-0 flex-col",
+          side === "me" ? "items-end pl-8 sm:pl-16" : "items-start pr-8 sm:pr-16",
+          row.opens ? "mt-2.5" : row.joinsAbove ? "mt-0.5" : "mt-1",
+          arrives && ARRIVES,
+        )}
+      >
+        <EntryView row={row} assistant={assistant} mentions={mentions} />
+        {entry.kind === "message" && entry.message.interrupted ? <Aside side={side}>{t("chat-stopped")}</Aside> : null}
+      </li>
+    );
+  },
+  (before, after) =>
+    before.assistant === after.assistant && before.mentions === after.mentions && sameRow(before.row, after.row),
+);
+
+function EntryView({
+  row,
+  assistant,
+  mentions,
+}: {
+  row: Extract<Row, { kind: "entry" }>;
+  assistant: string;
+  mentions: Mention[];
+}) {
   const t = useT();
-  const { data: mentions = [] } = useQuery(mentionsQuery); // what the message sent names, before it is logged
   const { entry, side, joinsAbove, joinsBelow } = row;
   const shape = { side, joinsAbove, joinsBelow };
   switch (entry.kind) {

@@ -5,7 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from nestor.admin.api.v1.shared import Input
-from nestor.modules.push import PushSubscription, PushUnavailable
+from nestor.modules.push import ENDPOINT_CHARS, LABEL_CHARS, PushSubscription, PushUnavailable
 
 
 class PushOut(BaseModel):
@@ -23,9 +23,9 @@ class PushKeysIn(Input):
 class PushDeviceIn(Input):
     """A browser's push subscription (`PushSubscription.toJSON()`), and what the person knows the device by."""
 
-    endpoint: str = Field(max_length=2048)
+    endpoint: str = Field(max_length=ENDPOINT_CHARS)
     keys: PushKeysIn
-    label: str = Field(default="", max_length=200)
+    label: str = Field(default="", max_length=LABEL_CHARS)
 
 
 class PushDeviceOut(BaseModel):

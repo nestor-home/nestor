@@ -8,13 +8,10 @@
 import type { NestorController } from "@nestor-home/character";
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import type { FigureState } from "@/components/agent-figure";
+import { useReducedMotion } from "@/hooks/use-mobile";
 
 /** How far it turns toward what it follows: a little, its head stays with the thread. */
 const FOLLOW = 0.45;
-
-function reduced(): boolean {
-  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 function centreOf(controller: NestorController): { x: number; y: number } {
   const box = controller.element.getBoundingClientRect();
@@ -51,6 +48,7 @@ export function useAlive({
   arrived: number;
 }): (controller: NestorController) => void {
   const controller = useRef<NestorController | null>(null);
+  const reduced = useReducedMotion();
   const onReady = useCallback((ready: NestorController) => {
     controller.current = ready;
   }, []);
@@ -88,7 +86,7 @@ export function useAlive({
 
   // while the person writes, its eyes follow the caret; at rest, the pointer, a little
   useEffect(() => {
-    if (reduced() || (figure !== "listening" && figure !== "idle")) return;
+    if (reduced || (figure !== "listening" && figure !== "idle")) return;
     let frame = 0;
     const later = (run: () => void) => {
       cancelAnimationFrame(frame);
@@ -121,7 +119,7 @@ export function useAlive({
       window.removeEventListener("pointermove", onPointer);
       document.documentElement.removeEventListener("pointerleave", onLeave);
     };
-  }, [figure, composer]);
+  }, [figure, composer, reduced]);
 
   // a message sent: it perks up
   const sentBefore = useRef(sent);

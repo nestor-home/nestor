@@ -3,6 +3,7 @@ from the admin and read each answer as it is written; what Nestor brings them by
 Needs a `web` channel in the configuration and an account linked to a person
 of the household. The thread is read from the journal; its files at `/journal/{position}/attachments/{index}`."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Annotated, Any
@@ -10,6 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
+from nestor.admin.api.v1.access import Member, member
 from nestor.admin.api.v1.chat.schemas import (
     ChatMessageIn,
     ChatSeenIn,
@@ -20,14 +22,12 @@ from nestor.admin.api.v1.chat.schemas import (
 )
 from nestor.admin.api.v1.chat.thread import Thread
 from nestor.admin.api.v1.errors import ApiError
-from nestor.admin.api.v1.security import Caller, allowed
+from nestor.admin.api.v1.security import Caller
 from nestor.admin.state import state
-from nestor.modules.accounts import Scope
 from nestor.modules.channels import Attachment, ChatBusy, ChatChannel, InboundMessage, LiveAnswer, Sender
 from nestor.modules.household import Person
 
 router = APIRouter(tags=["chat"])
-Chatter = Annotated[Caller, Depends(allowed(Scope.AGENT_CHAT))]
 STREAM = "application/x-ndjson"
 STREAMED: dict[int | str, dict[str, Any]] = {
     200: {
@@ -49,16 +49,14 @@ class Chatting:
     account: str
 
 
-def chatting(request: Request, caller: Chatter) -> Chatting:
+def chatting(request: Request, writer: Annotated[Member, Depends(member)]) -> Chatting:
     """404 without a web channel, 403 for a caller who is no one of the household."""
     nestor = state(request).nestor
     web = nestor.chat
     if web is None:
         raise ApiError(404, "chat_off")
-    if caller.person is None or caller.account_id is None:
-        raise ApiError(403, "chat_needs_person")
-    person = nestor.household.person(caller.person)
-    return Chatting(caller, web, Thread(web.thread(person.id)), person, caller.account_id)
+    person = nestor.household.person(writer.person)
+    return Chatting(writer.caller, web, Thread(web.thread(person.id)), person, writer.account)
 
 
 Chat = Annotated[Chatting, Depends(chatting)]
@@ -74,32 +72,29 @@ async def get_chat(
     """The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first;
     how far it was read and what Nestor wrote since."""
     nestor, thread = state(request).nestor, chat.thread
-    entries, earlier = await thread.page(nestor.journal.log, before=before, limit=limit)
-    seen = await nestor.read_marks.seen(chat.account)
+    (entries, earlier), seen = await asyncio.gather(
+        thread.page(nestor.journal.log, before=before, limit=limit), nestor.read_marks.seen(chat.account)
+    )
     return ChatThreadOut(
-        session=thread.address.session,
         messages=thread.messages(entries, chat.caller.phrasebook, nestor.config.persona.name),
         before=earlier,
         answering=chat.web.following(thread.address) is not None,
-        seen=seen,
         unread=await thread.unread(nestor.journal.log, seen),
     )
 
 
 @router.get("/chat/unread")
 async def get_chat_unread(request: Request, chat: Chat) -> ChatUnreadOut:
-    """How far the caller read their thread and what Nestor wrote there since: what the sidebar counts."""
+    """The thread's session, how far the caller read it and what Nestor wrote there since: what the sidebar counts."""
     nestor = state(request).nestor
-    seen = await nestor.read_marks.seen(chat.account)
-    return ChatUnreadOut(seen=seen, unread=await chat.thread.unread(nestor.journal.log, seen))
+    return await chat.thread.unread(nestor.journal.log, await nestor.read_marks.seen(chat.account))
 
 
 @router.post("/chat/seen")
 async def mark_chat_seen(request: Request, chat: Chat, body: ChatSeenIn) -> ChatUnreadOut:
     """The page showed the thread up to `position`; never moves back."""
     nestor = state(request).nestor
-    seen = await nestor.read_marks.mark(chat.account, body.position)
-    return ChatUnreadOut(seen=seen, unread=await chat.thread.unread(nestor.journal.log, seen))
+    return await chat.thread.unread(nestor.journal.log, await nestor.read_marks.mark(chat.account, body.position))
 
 
 @router.post("/chat/viewing", status_code=204)
@@ -152,6 +147,7 @@ async def stop_chat_answer(chat: Chat) -> None:
 
 def _stream(live: LiveAnswer) -> StreamingResponse:
     async def lines() -> AsyncIterator[str]:
+        yield ChatStreamOut(type="said", id=live.said).model_dump_json(exclude_none=True) + "\n"
         async for part in live.parts():
             yield ChatStreamOut.of(part).model_dump_json(exclude_none=True) + "\n"
         yield ChatStreamOut(type="done").model_dump_json(exclude_none=True) + "\n"

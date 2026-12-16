@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from nestor.core import ContractError, Event, ModelType, PersonId, ProviderError, utc_now
+from nestor.core import ContractError, Event, ModelType, PersonId, ProviderError, new_id, utc_now
 from nestor.core.i18n import Locale
 from nestor.modules.channels import Address, Medium, MessageEnd, Reply, Sender, Signal, Surface
 from nestor.modules.cognition.model import (
@@ -1006,7 +1006,8 @@ async def test_a_message_s_surface_is_the_device_it_came_from(make_agent: MakeAg
     said = message("Allume la lumière du salon", VOICE)
     assert await read(agent.respond(replace(said, device="enceinte"))) == ("C'est allumé.", [Signal.HEARD])
     assert home.asked == [], "the speaker cannot show it done"
-    assert await read(agent.respond(replace(said, device="reachy"))) == ("", [Signal.HEARD, Signal.DONE])
+    again = replace(said, device="reachy", id=new_id())  # said again, on the other device
+    assert await read(agent.respond(again)) == ("", [Signal.HEARD, Signal.DONE])
 
 
 async def test_where_the_surface_cannot_show_it_done_the_home_is_never_asked(make_agent: MakeAgent) -> None:

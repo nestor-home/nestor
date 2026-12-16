@@ -3,31 +3,27 @@
  * gives. The service worker (`public/sw.js`, registered by `main.tsx` in a build) shows every one it receives; the
  * server sends none while the page of the thread says it is in front of the person (`useViewingThread`).
  */
+import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { api } from "@/api";
+import { api, pushDevicesQuery } from "@/api";
 
 /** How often a page in front of the person says so: the server forgets it after 45 seconds. */
 export const VIEWING_EVERY_MS = 20_000;
 
 /**
- * For the page of the person's thread: while it is visible and focused, tells the server (on mounting, every 20 s, and
- * when it comes back in front), which then rings none of their devices. A word lost on the way only lets one ring.
+ * For the page of the person's thread: while it is in front of them (`useInFront`), tells the server (as it comes in
+ * front, then every 20 s), which then rings none of their devices; nothing when they have none to ring. A word lost
+ * on the way only lets one ring.
  */
-export function useViewingThread(): void {
+export function useViewingThread(inFront: boolean): void {
+  const rung = Boolean(useQuery(pushDevicesQuery).data?.length);
   useEffect(() => {
-    const tell = () => {
-      if (document.visibilityState === "visible" && document.hasFocus()) void api.viewingThread().catch(() => {});
-    };
+    if (!inFront || !rung) return;
+    const tell = () => void api.viewingThread().catch(() => {});
     tell();
     const timer = setInterval(tell, VIEWING_EVERY_MS);
-    document.addEventListener("visibilitychange", tell);
-    window.addEventListener("focus", tell);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", tell);
-      window.removeEventListener("focus", tell);
-    };
-  }, []);
+    return () => clearInterval(timer);
+  }, [inFront, rung]);
 }
 
 /** Why this browser cannot take notifications. */
@@ -101,7 +97,7 @@ export async function unsubscribe(): Promise<void> {
 }
 
 /** What the person knows this device by: its browser and its system, as their names go (never translated). */
-export function deviceName(agent = navigator.userAgent): string {
+export function browserName(agent = navigator.userAgent): string {
   const browser = /Edg\//.test(agent)
     ? "Edge"
     : /Firefox\/|FxiOS/.test(agent)

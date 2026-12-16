@@ -33,10 +33,12 @@ class MessageEnd:
     """Marks the end of a message in a `Reply`: the assistant stops writing to act (a tool call)
     and the next words start a new message. `last`: no other message follows in this turn, so a
     screen can stop showing that the assistant is still at work. `attachments` go with the message: its recording,
-    when the answer goes back as a voice message."""
+    when the answer goes back as a voice message. `answer`: the id it is logged under (`AssistantTurn`), when it is,
+    for a surface that shows the journal to know it as the message it has already shown."""
 
     last: bool = True
     attachments: tuple[Attachment, ...] = ()
+    answer: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

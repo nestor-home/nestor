@@ -596,9 +596,12 @@ interface MockAnswer {
 
 let answer: MockAnswer | null = null;
 
-/** Nestor's messages in the thread after position `seen`. */
-const unreadAfter = (seen: number) =>
-  db.thread.messages.filter((m) => m.role === "assistant" && m.position > seen).length;
+/** How far the thread was read, and Nestor's messages in it since, up to 100. */
+const unreadOf = (): In<"ChatUnreadOut"> => {
+  const { seen, messages } = db.thread;
+  const unread = messages.filter((m) => m.role === "assistant" && m.position > seen).length;
+  return { session: SESSION, seen, unread: Math.min(unread, 100) };
+};
 
 /** The answer as one more page reads it: what was written so far, then each line as it comes, `done` last. */
 function following(current: MockAnswer): ReadableStream<Uint8Array> {
@@ -631,7 +634,6 @@ async function write(current: MockAnswer, text: string, files: number): Promise<
     current.lines.push(line);
     for (const follower of current.followers) follower(line);
   };
-  const turn = `t-${Date.now()}`;
   const reply = answerTo(text, files);
   const said = lang === "fr" ? inFrench(reply.answer) : reply.answer;
   await delay(700);
@@ -646,8 +648,8 @@ async function write(current: MockAnswer, text: string, files: number): Promise<
     emit({ type: "text", text: word });
     await delay(35);
   }
-  emit({ type: "end", last: true });
-  addMessage(db.thread, "assistant", written.trim(), turn, { interrupted: current.stopped });
+  const added = addMessage(db.thread, "assistant", written.trim(), { interrupted: current.stopped });
+  emit({ type: "end", last: true, id: added.id });
   answer = null;
   save();
   emit({ type: "done" });
@@ -669,19 +671,17 @@ const chatHandlers = [
     while (start > 0 && start < stop && !opensTurn(all, start)) start += 1;
     const messages = all.slice(start, stop);
     return json({
-      session: SESSION,
       messages,
       before: start > 0 ? (messages[0]?.position ?? null) : null,
       answering: answer !== null,
-      seen: db.thread.seen,
-      unread: unreadAfter(db.thread.seen),
+      unread: unreadOf(),
     } satisfies In<"ChatThreadOut">);
   }),
 
   http.get(`${API}/chat/unread`, ({ request }) => {
     const refused = guard(request) ?? needsPerson();
     if (refused) return refused;
-    return json({ seen: db.thread.seen, unread: unreadAfter(db.thread.seen) } satisfies In<"ChatUnreadOut">);
+    return json(unreadOf());
   }),
 
   http.post(`${API}/chat/seen`, async ({ request }) => {
@@ -690,7 +690,7 @@ const chatHandlers = [
     const { position } = (await request.json()) as In<"ChatSeenIn">;
     db.thread.seen = Math.max(db.thread.seen, position); // never moves back
     save();
-    return json({ seen: db.thread.seen, unread: unreadAfter(db.thread.seen) } satisfies In<"ChatUnreadOut">);
+    return json(unreadOf());
   }),
 
   http.get(`${API}/chat/mentions`, ({ request }) => {
@@ -715,10 +715,11 @@ const chatHandlers = [
     }));
     const said = [body.text ?? "", ...files.map((f) => f.transcript ?? "")].join(" ");
     const mentions = mentionedIn(body.text ?? "");
-    addMessage(db.thread, "person", body.text ?? "", `t-${Date.now()}`, { files, mentions });
+    const sent = addMessage(db.thread, "person", body.text ?? "", { files, mentions });
     save();
     const current: MockAnswer = { lines: [], followers: new Set(), stopped: false };
     answer = current;
+    current.lines.push(`${JSON.stringify({ type: "said", id: sent.id })}\n`);
     void write(current, said, files.length);
     return new HttpResponse(following(current), { headers: { "Content-Type": "application/x-ndjson" } });
   }),

@@ -14,6 +14,7 @@ import { useT } from "@/i18n";
 import { stamp } from "@/lib/dates";
 import { fileSize } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import type { Doing } from "./live";
 
 /** How what has just been written comes in: rising a little, fading in; still under reduced motion. */
 export const ARRIVES = "animate-in fade-in-0 slide-in-from-bottom-2 duration-300 ease-out motion-reduce:animate-none";
@@ -154,12 +155,6 @@ export function UnreadDivider() {
       <span className="h-px flex-1 bg-ember/40" aria-hidden="true" />
     </p>
   );
-}
-
-/** What the agent is at between two messages: the tool it uses, as a sign, and the public site it reads. */
-export interface Doing {
-  tool: string;
-  site: string | null;
 }
 
 /** A sign for each kind of tool, by its name: the first that matches; anything else is work in general. */

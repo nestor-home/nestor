@@ -10,7 +10,7 @@ import { Failure, Loading, Notice } from "@/components/states";
 import { Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";
-import { blocked, deviceName, endpoint, subscribe, unsubscribe } from "@/lib/push";
+import { blocked, browserName, endpoint, subscribe, unsubscribe } from "@/lib/push";
 
 /**
  * Notifications on the person's devices: turning them on for the browser in hand (the browser asks for permission on
@@ -57,7 +57,7 @@ function Notifications() {
       await api.addPushDevice({
         endpoint: address,
         keys: { p256dh: secrets.p256dh, auth: secrets.auth },
-        label: deviceName(),
+        label: browserName(),
       });
       return address;
     },

@@ -39,16 +39,17 @@ function railLink() {
 }
 
 /** The server answers the next message as the test says, part by part (`null` ends it); the message is logged. */
-function holdAnswer(turn: string): (part: object | null) => void {
+function holdAnswer(): (part: object | null) => void {
   let say: (part: object | null) => void = () => undefined;
   server.use(
     http.post("/api/v1/chat/messages", async ({ request }) => {
       const { text } = (await request.json()) as { text: string };
-      addMessage(db.thread, "person", text, turn);
+      const sent = addMessage(db.thread, "person", text);
       const encoder = new TextEncoder();
       const body = new ReadableStream({
         start(controller) {
           say = (part) => (part ? controller.enqueue(encoder.encode(`${JSON.stringify(part)}\n`)) : controller.close());
+          say({ type: "said", id: sent.id });
         },
       });
       return new HttpResponse(body, { headers: { "Content-Type": "application/x-ndjson" } });
@@ -72,7 +73,7 @@ describe("the thread", () => {
   });
 
   it("keeps a message sent where it appeared, under it what the agent is at, then its answer, all in place", async () => {
-    const say = holdAnswer("t-news");
+    const say = holdAnswer();
     const user = userEvent.setup();
     renderApp("/chat");
     await screen.findByRole("table");
@@ -90,9 +91,9 @@ describe("the thread", () => {
     const answer = (await within(thread).findByText(said, { selector: "p" })).closest("li");
     expect(screen.queryByRole("status", { name: /Richie/ })).not.toBeInTheDocument();
 
-    addMessage(db.thread, "assistant", "Mild and dry until Thursday.", "t-news");
+    const logged = addMessage(db.thread, "assistant", "Mild and dry until Thursday.");
     act(() => {
-      say({ type: "end", last: true });
+      say({ type: "end", last: true, id: logged.id });
       say({ type: "done" });
       say(null);
     });
@@ -121,7 +122,7 @@ describe("the thread", () => {
     expect(document.title).toMatch(/^\(2\)/);
 
     // the agent comes back by itself: the journal says so, the count follows
-    addMessage(db.thread, "assistant", "Bread!", "t-new");
+    addMessage(db.thread, "assistant", "Bread!");
     stream.emit(liveItem({ type: "conversation.turn.assistant", links: { session: "web:mathis" } }));
     await waitFor(() => expect(railLink()).toHaveAccessibleName("Richie, 3 unread messages"));
 
@@ -147,7 +148,7 @@ describe("the thread", () => {
   });
 
   it("shows the agent listening while one writes, thinking, at work, writing its answer, then at rest", async () => {
-    const say = holdAnswer("t-lights");
+    const say = holdAnswer();
     const user = userEvent.setup();
     renderApp("/chat");
     await screen.findByRole("table");
@@ -161,10 +162,10 @@ describe("the thread", () => {
     await waitFor(() => expect(face()).toBe("working"));
     act(() => say({ type: "text", text: "Done, " }));
     await waitFor(() => expect(face()).toBe("speaking"));
-    addMessage(db.thread, "assistant", "Done, the lights are on.", "t-lights");
+    const logged = addMessage(db.thread, "assistant", "Done, the lights are on.");
     act(() => {
       say({ type: "text", text: "the lights are on." });
-      say({ type: "end", last: true });
+      say({ type: "end", last: true, id: logged.id });
       say({ type: "done" });
       say(null);
     });

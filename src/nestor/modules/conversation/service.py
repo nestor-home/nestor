@@ -31,7 +31,6 @@ from nestor.modules.channels import (
     Surface,
     Surfaces,
     Working,
-    public_site,
 )
 from nestor.modules.channels import surfaces as surfaces_of
 from nestor.modules.cognition.model import (
@@ -692,7 +691,7 @@ class AgentReply(Reply):
         if self._turn is None:
             self._turn = await self._agent.conversations.turn(self._address, self._medium, turn_id=self._turn_id)
         written = await self._turn.said(
-            said.words, self._medium, self._speaker, said.files, self._mentions, message.language
+            said.words, self._medium, self._speaker, said.files, self._mentions, message.language, message.id
         )
         self._agent.speakers.remember(message, written)
         return written
@@ -855,7 +854,7 @@ class AgentReply(Reply):
             self._acted = True
             context = self._context()
             for call in calls:
-                self._working(call)
+                self._working(call, context)
             done = await asyncio.gather(*(agent.toolbox.call(call, context, wait_s=wait_s) for call in calls))
             self._made += [file for called in done for file in called.files]
             shown = await self._look(seen_attached([f for called in done for f in called.seen]), model, messages)
@@ -955,10 +954,11 @@ class AgentReply(Reply):
         if self._heard:
             self._chunks.put_nowait(signal)
 
-    def _working(self, call: ToolCall) -> None:
-        """Show the surface which tool it begins to use, as its signals: only for a message said to it."""
+    def _working(self, call: ToolCall, context: ToolContext) -> None:
+        """Show the surface which tool it begins to use, and the public site it reads, as its signals: only for a
+        message said to it."""
         if self._heard:
-            self._chunks.put_nowait(Working(call.name, public_site(call.arguments.get("url"))))
+            self._chunks.put_nowait(Working(call.name, self._agent.toolbox.site(call, context)))
 
     def _say(self, text: str) -> None:
         self._message.append(text)
@@ -1010,15 +1010,16 @@ class AgentReply(Reply):
             return
         # a draft (no turn) takes its files and its recording along once delivered (`Agent.compose`)
         attaching = self._turn is not None and (self._voiced or (last and bool(self._made)))
+        logged = new_id() if self._turn is not None else None  # its id, told the surface before it is logged
         if not attaching:
-            self._chunks.put_nowait(MessageEnd(last=last))
-        answer = await self._turn.answered(text) if self._turn else None
+            self._chunks.put_nowait(MessageEnd(last=last, answer=logged))
+        answer = await self._turn.answered(text, answer_id=logged) if self._turn else None
         self._ended.append((text, answer))
         if attaching:  # with its files once logged: a voice message is sent whole, a picture with its message
             files = await self._files(text, last=last)
             if files.kept and self._turn is not None and answer is not None:
                 await self._turn.attached(answer, files.kept)
-            self._chunks.put_nowait(MessageEnd(last=last, attachments=files.sent))
+            self._chunks.put_nowait(MessageEnd(last=last, attachments=files.sent, answer=logged))
 
     async def _files(self, text: str, *, last: bool) -> Outgoing:
         """What goes with a message: its recording, when the answer goes back in voice, and on the last one the files

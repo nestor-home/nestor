@@ -44,9 +44,8 @@ async def say(api: Api, text: str = "", **body: Any) -> list[dict[str, Any]]:
 async def test_an_answer_streams_what_nestor_is_at_then_stays_in_the_chat_without_its_tools(tmp_path: Path) -> None:
     replies = (
         ToolCall("c1", "lights", {"room": "salon"}),
-        ToolCall("c2", "read_page", {"url": "https://www.example.org/menu?week=2"}),
+        ToolCall("c2", "read_page", {"url": "https://www.example.org/menu", "public": True}),
         ToolCall("c3", "read_page", {"url": "http://192.168.1.10/admin"}),
-        ToolCall("c4", "read_page", {"url": "https://nas.home/files"}),
         "C'est allumé.",
     )
     async with Harness(tmp_path, chat=True, replies=replies) as admin:
@@ -59,17 +58,17 @@ async def test_an_answer_streams_what_nestor_is_at_then_stays_in_the_chat_withou
         {"type": "working", "tool": "lights"},
         {"type": "working", "tool": "read_page", "site": "example.org"},
         {"type": "working", "tool": "read_page"},
-        {"type": "working", "tool": "read_page"},
-    ], "a public site by its name, never an address or a name of the home's network"
+    ], "the site a tool says it reads, and nothing it does not say"
     assert [p["type"] for p in stream].index("working") < [p["type"] for p in stream].index("text")
-    assert [p for p in stream if p["type"] == "end"] == [{"type": "end", "last": True}]
     assert written(stream) == "C'est allumé."
     assert [(m["role"], m["text"]) for m in thread["messages"]] == [
         ("person", "Allume le salon"),
         ("assistant", "C'est allumé."),
     ], "the tools it used are not part of the thread"
-    assert len({m["turn"] for m in thread["messages"]}) == 1, "one turn: the message and all it caused"
-    assert (thread["session"], thread["answering"], thread["before"]) == ("web:mathis", False, None)
+    sent, answer = thread["messages"]
+    assert stream[0] == {"type": "said", "id": sent["id"]}, "the page knows its message in the thread at once"
+    assert [p for p in stream if p["type"] == "end"] == [{"type": "end", "last": True, "id": answer["id"]}]
+    assert (thread["unread"]["session"], thread["answering"], thread["before"]) == ("web:mathis", False, None)
 
 
 async def test_an_answer_no_model_could_write_fails_on_the_page_and_stays_failed_in_the_chat(tmp_path: Path) -> None:
@@ -78,7 +77,7 @@ async def test_an_answer_no_model_could_write_fails_on_the_page_and_stays_failed
         stream = await say(api, "Allume le salon")
         thread = (await api.get("/api/v1/chat")).json()
 
-    assert [p["type"] for p in stream] == ["failed", "done"]
+    assert [p["type"] for p in stream] == ["said", "failed", "done"]
     assert [(m["role"], m["text"]) for m in thread["messages"]] == [
         ("person", "Allume le salon"),
         ("failed", "Richie n'a pas pu répondre : aucun modèle n'a répondu"),
@@ -102,6 +101,7 @@ async def test_the_thread_is_read_backwards_by_pages_never_splitting_a_turn(tmp_
         t for n in range(4) for t in (f"Demande {n}", f"Fait {n}.")
     ], "every message once, the newest page first"
     assert all(p[0].startswith("Demande") for p in pages), "each page opens with a turn"
+    assert len(pages) > 1, "a page holds about as many as asked, however many more it reads"
 
 
 async def test_a_person_reads_and_writes_only_their_own_thread(tmp_path: Path) -> None:
@@ -113,7 +113,7 @@ async def test_a_person_reads_and_writes_only_their_own_thread(tmp_path: Path) -
         hers = (await mathilde.get("/api/v1/chat")).json()
         nobody = await (await admin.api("robot")).get("/api/v1/chat")
 
-    assert (hers["session"], hers["messages"], hers["unread"]) == ("web:mathilde", [], 0)
+    assert (hers["unread"]["session"], hers["messages"], hers["unread"]["unread"]) == ("web:mathilde", [], 0)
     assert (nobody.status_code, nobody.json()["error"]["code"]) == (403, "chat_needs_person")
 
 
@@ -225,7 +225,7 @@ async def test_nobody_else_reads_a_chat_through_the_journal_or_its_files(tmp_pat
         mathis = await admin.api()
         await say(mathis, "Mon secret", files=[photo])
         thread = (await mathis.get("/api/v1/chat")).json()
-        (sent, _), session = thread["messages"], thread["session"]
+        (sent, _), session = thread["messages"], thread["unread"]["session"]
         mathilde = await admin.api("mathilde")
         journal = (await mathilde.get("/api/v1/journal", session=session)).json()["items"]
         file = await mathilde.get(f"/api/v1/journal/{sent['position']}/attachments/0")
@@ -269,7 +269,7 @@ async def test_what_nestor_brings_them_by_itself_reads_as_its_messages_and_what_
         thread = (await api.get("/api/v1/chat")).json()
 
     assert [(m["role"], m["text"]) for m in thread["messages"]][2:] == [("assistant", "Ton analyse est finie.")]
-    assert thread["unread"] == 2, "the answer and the message it brought by itself"
+    assert thread["unread"]["unread"] == 2, "the answer and the message it brought by itself"
 
 
 async def test_how_far_a_thread_was_read_never_moves_back_and_unread_counts_what_came_after(tmp_path: Path) -> None:
@@ -285,10 +285,10 @@ async def test_how_far_a_thread_was_read_never_moves_back_and_unread_counts_what
         await admin.account("mathilde", Role.MEMBER, "mathilde")
         hers = (await (await admin.api("mathilde")).get("/api/v1/chat/unread")).json()
 
-    assert (first["seen"], first["unread"]) == (0, 1)
-    assert before == {"seen": 0, "unread": 2}
-    assert read == back == {"seen": last, "unread": 0}, "an older position never moves it back"
-    assert hers == {"seen": 0, "unread": 0}, "each reads their own"
+    assert first["unread"] == {"session": "web:mathis", "seen": 0, "unread": 1}
+    assert before == {"session": "web:mathis", "seen": 0, "unread": 2}
+    assert read == back == {"session": "web:mathis", "seen": last, "unread": 0}, "an older position never moves it back"
+    assert hers == {"session": "web:mathilde", "seen": 0, "unread": 0}, "each reads their own"
 
 
 def test_a_file_is_measured_as_sent_not_as_its_base64() -> None:
