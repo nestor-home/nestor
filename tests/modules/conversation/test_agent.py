@@ -11,7 +11,7 @@ import pytest
 
 from nestor.core import ContractError, Event, ModelType, PersonId, ProviderError, new_id, utc_now
 from nestor.core.i18n import Locale
-from nestor.modules.channels import Address, Medium, MessageEnd, Reply, Sender, Signal, Surface
+from nestor.modules.channels import Address, Medium, MessageEnd, Reply, Sender, Signal, Surface, Working
 from nestor.modules.cognition.model import (
     Finished,
     FinishReason,
@@ -1163,9 +1163,9 @@ async def test_an_interrupted_turn_frees_the_conversation_for_the_next(make_agen
 CONVERSATION = (UserTurn, AssistantTurn, AnswerCut, AnswerFailed, AnswerWithheld, HandledAtHome, PassedByHome)
 
 
-def reading(reply: Reply) -> tuple[asyncio.Task[None], list[str | MessageEnd | Signal]]:
+def reading(reply: Reply) -> tuple[asyncio.Task[None], list[str | MessageEnd | Signal | Working]]:
     """Read `reply` in the background, as a voice channel does from the pause on; what came out so far."""
-    parts: list[str | MessageEnd | Signal] = []
+    parts: list[str | MessageEnd | Signal | Working] = []
 
     async def read() -> None:
         async for part in reply:
@@ -1181,7 +1181,7 @@ async def started(model: ScriptedModel, requests: int = 1) -> None:
     await asyncio.sleep(0.05)
 
 
-def heard(parts: list[str | MessageEnd | Signal]) -> tuple[str, list[Signal]]:
+def heard(parts: list[str | MessageEnd | Signal | Working]) -> tuple[str, list[Signal]]:
     return "".join(p for p in parts if isinstance(p, str)), [p for p in parts if isinstance(p, Signal)]
 
 
