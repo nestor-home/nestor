@@ -1,7 +1,6 @@
 """Message encryption for Web Push (RFC 8291), in the `aes128gcm` content coding (RFC 8188): only the device that
 subscribed can read a notification, never the push service that carries it."""
 
-import base64
 import os
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -15,16 +14,6 @@ from nestor.modules.push import MAX_PAYLOAD
 RECORD_SIZE = 4096
 SALT_BYTES = 16
 PADDING_DELIMITER = b"\x02"  # the last (here, only) record
-
-
-def b64url_decode(value: str) -> bytes:
-    """Base64url as browsers give it, padded or not."""
-    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
-
-
-def b64url(data: bytes) -> str:
-    """Base64url without padding, as JWT and Web Push write it."""
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
 def public_point(key: ec.EllipticCurvePrivateKey) -> bytes:

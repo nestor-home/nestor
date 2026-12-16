@@ -5,8 +5,7 @@ import asyncio
 import logging
 from abc import ABC, abstractmethod
 
-from nestor.adapters.common.availability import Availability
-from nestor.core import ProviderError
+from nestor.core import Availability, ProviderError
 
 log = logging.getLogger(__name__)
 

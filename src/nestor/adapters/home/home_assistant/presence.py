@@ -7,7 +7,6 @@ from dataclasses import dataclass, replace
 
 from pydantic import ValidationError
 
-from nestor.adapters.common.availability import Availability
 from nestor.adapters.home.home_assistant.client import (
     AuthenticationRejected,
     HomeAssistantSession,
@@ -30,7 +29,7 @@ from nestor.adapters.home.home_assistant.installation import (
     parse,
 )
 from nestor.adapters.home.home_assistant.layout import Covers
-from nestor.core import Health, ProviderError
+from nestor.core import Availability, Health, ProviderError
 from nestor.core.i18n import Message
 from nestor.modules.home import Granularity, HomeOverview, Presence, PresenceSource, Whereabouts
 

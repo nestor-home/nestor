@@ -2,7 +2,7 @@
 
 - `contracts`: `Component` lifecycle and capabilities, model types, and what a call consumes (`report`)
 - `events`: versioned events and their log records
-- `shared`: identifiers and time helpers
+- `shared`: identifiers, time, text and encoding helpers, how an outside service's availability is told
 - `exceptions`: the error hierarchy
 """
 
@@ -24,9 +24,12 @@ from nestor.core.contracts import (
 from nestor.core.events import Event, Record
 from nestor.core.exceptions import ContractError, NestorError, ProviderError
 from nestor.core.shared import (
+    Availability,
     Day,
     PersonId,
     SessionId,
+    b64url,
+    b64url_decode,
     byte_size,
     duration,
     keep_time,
@@ -38,6 +41,7 @@ from nestor.core.shared import (
 )
 
 __all__ = [
+    "Availability",
     "Capabilities",
     "Capability",
     "Component",
@@ -56,6 +60,8 @@ __all__ = [
     "Tally",
     "Unit",
     "Usage",
+    "b64url",
+    "b64url_decode",
     "byte_size",
     "counted",
     "counting",
