@@ -21,7 +21,7 @@ from collections.abc import Callable, Sequence
 
 from nestor.core import Component, ContractError, PersonId, ProviderError, b64url_decode, new_id, shorten, utc_now
 from nestor.core.i18n import Locale, Localizer, Message
-from nestor.modules.accounts import Account
+from nestor.modules.accounts import Account, AccountDisabled
 from nestor.modules.channels import ChatChannel
 from nestor.modules.conversation import AssistantTurn
 from nestor.modules.journal import Journal, Subscription
@@ -90,7 +90,7 @@ class WebPush(Component):
 
     async def start(self) -> None:
         if self.unavailable is None:
-            self._subscription = subscription = self.journal.subscribe(AssistantTurn)
+            self._subscription = subscription = self.journal.subscribe(AssistantTurn, AccountDisabled)
             self._worker = asyncio.create_task(self._listen(subscription), name="web push")
 
     async def close(self) -> None:
@@ -173,7 +173,7 @@ class WebPush(Component):
             title=self.title,
             body=self._body(answer.text, answer.private, locale),
             url=THREAD,
-            tag=answer.exchange.turn_id if answer.exchange else answer.id,
+            tag=answer.id,  # each message of an answer shows: one does not replace another
         )
         outcomes = await asyncio.gather(*(self._send(self.service, device, message) for device in devices))
         reached = tuple(d.id for d, o in zip(devices, outcomes, strict=True) if o is Pushed.SENT)
@@ -215,6 +215,10 @@ class WebPush(Component):
 
     async def _listen(self, subscription: Subscription) -> None:
         async for event in subscription:
+            if isinstance(event, AccountDisabled):  # its devices are its own: enabled again, none rings until turned on
+                for device in await self.subscriptions.of(event.account_id):
+                    await self.unsubscribe(event.account_id, device.id)
+                continue
             # stopped from the thread: whoever stopped it is looking
             if not isinstance(event, AssistantTurn) or event.interrupted or self.web is None:
                 continue

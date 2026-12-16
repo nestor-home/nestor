@@ -420,6 +420,8 @@ function merged(pages: Page[], fresh: Page): Page[] {
   const [first, ...rest] = pages;
   if (!first) return [fresh];
   const last = first.messages.at(-1)?.position ?? 0;
+  // more came in than a page holds: what is between was never read, so the cached pages give way to the fresh one
+  if (fresh.before !== null && fresh.before > last) return [fresh];
   const now = new Map(fresh.messages.map((message) => [message.id, message]));
   const messages = [
     ...first.messages.map((message) => now.get(message.id) ?? message),

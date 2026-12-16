@@ -10,7 +10,7 @@ import pytest
 
 from nestor.core import PersonId
 from nestor.core.i18n import Locale
-from nestor.modules.accounts import Account, Role
+from nestor.modules.accounts import Account, AccountDisabled, Role
 from nestor.modules.channels import Address, ChatChannel, InboundMessage, Medium, Sender, surfaces
 from nestor.modules.cognition.tools import Toolbox
 from nestor.modules.conversation import (
@@ -27,7 +27,7 @@ from nestor.modules.household import Account as ChannelAccount
 from nestor.modules.household import Household, Person, Reach
 from nestor.modules.initiative import Courier, DeliveryPolicy
 from nestor.modules.journal import Journal
-from nestor.modules.push import PushExpired, PushMessage, PushSent, WebPush
+from nestor.modules.push import PushExpired, PushMessage, PushSent, PushUnsubscribed, WebPush
 from nestor.testing.channels import InMemoryChannel
 from nestor.testing.cognition import ScriptedModel
 from nestor.testing.i18n import EchoLocalizer
@@ -120,7 +120,7 @@ async def test_a_message_brought_on_the_thread_rings_every_device_with_its_words
         title="Richie",
         body="Ton colis est arrivé, il est chez la voisine.",
         url="/chat",
-        tag=answer.exchange.turn_id if answer.exchange else answer.id,
+        tag=answer.id,
     )
     assert home.shown() == [("phone", message), ("laptop", message)]
     assert (sent.person, sent.answer, sent.reached, sent.failed) == ("lea", answer.id, ("phone", "laptop"), ())
@@ -201,3 +201,14 @@ async def test_a_push_service_that_does_not_answer_keeps_its_device_and_never_st
     assert (first.reached, first.failed) == (("laptop",), ("phone",))
     assert second.reached == ("phone", "laptop"), "the push service answers again: the phone still rings"
     assert await home.journal.history(PushExpired) == []
+
+
+async def test_a_disabled_account_loses_its_devices_and_nothing_rings_there_once_enabled_again() -> None:
+    """A lost phone is why an account is disabled: enabled again, it rings only on the devices turned on since."""
+    async with Home("Ton colis est arrivé.") as home:
+        await home.journal.publish(AccountDisabled(source="test", account_id="acc-lea"))
+        async with asyncio.timeout(5):
+            while len(await home.journal.history(PushUnsubscribed)) < 2:
+                await asyncio.sleep(0.01)
+        assert await home.devices.of("acc-lea") == []
+        assert len(await home.devices.of("acc-mathis")) == 1, "only hers"

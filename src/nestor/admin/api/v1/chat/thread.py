@@ -19,6 +19,7 @@ TYPES = OPENINGS | {e.event_type for e in (AssistantTurn, AnswerAttached, Answer
 PAGE_MARGIN = 20  # entries read beyond a page's size, where the opening of its first turn usually is
 PAGE_SCAN = 2_000  # entries read at most for one page
 UNREAD_LIMIT = 100  # unread messages are counted up to it
+SAID = frozenset({AssistantTurn.event_type, AnswerFailed.event_type})  # what Nestor says in it: what is unread
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,10 +57,9 @@ class Thread:
             size *= 2
 
     async def unread(self, log: EventLog, seen: int) -> ChatUnreadOut:
-        """How far it was read (`seen`), and Nestor's messages in it since, up to `UNREAD_LIMIT`."""
-        query = LogQuery(
-            types=frozenset({AssistantTurn.event_type}), session=self.address.session, after=seen, limit=UNREAD_LIMIT
-        )
+        """How far it was read (`seen`), and Nestor's messages in it since (an answer that failed included), up to
+        `UNREAD_LIMIT`."""
+        query = LogQuery(types=SAID, session=self.address.session, after=seen, limit=UNREAD_LIMIT)
         return ChatUnreadOut(session=self.address.session, seen=seen, unread=await log.count(query))
 
     def messages(self, entries: Sequence[Entry], words: Phrasebook, assistant: str) -> list[ChatMessageOut]:
