@@ -12,8 +12,8 @@ class PushSubscriptions(Component, ABC):
     """The devices each account turned notifications on for. Contract (checked by
     `nestor.testing.push.PushSubscriptionsContract`): `add` keeps one subscription per endpoint, the latest (a browser
     that subscribes again, or another account signed in on it, replaces it), and returns it; `of` lists an account's,
-    oldest first; `remove` forgets one and says whether it was there; `succeeded` records when its push service last
-    took a notification."""
+    oldest first; `remove` forgets one and says whether it was there; `succeeded` records when their push services last
+    took a notification, for several at once (those a message reached), ignoring those already forgotten."""
 
     @abstractmethod
     async def add(self, subscription: PushSubscription) -> PushSubscription: ...
@@ -25,7 +25,7 @@ class PushSubscriptions(Component, ABC):
     async def remove(self, subscription_id: str) -> bool: ...
 
     @abstractmethod
-    async def succeeded(self, subscription_id: str, at: datetime) -> None: ...
+    async def succeeded(self, subscription_ids: Sequence[str], at: datetime) -> None: ...
 
 
 class PushService(Component, ABC):

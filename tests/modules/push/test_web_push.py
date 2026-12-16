@@ -64,14 +64,14 @@ class Home:
             household=household,
             toolbox=Toolbox(self.journal),
         )
-        reach = Reach(web=self.web, signed_up=lambda person: person in ACCOUNTS)
+        reach = Reach(thread=self.web.thread, signed_up=lambda person: person in ACCOUNTS)
         self.courier = Courier(self.journal, self.agent, [self.web, telegram], policy=DeliveryPolicy(), reach=reach)
         self.devices, self.push_service = InMemoryPushSubscriptions(), RecordingPushService()
         self.push = WebPush(
             self.journal,
             self.devices,
             self.push_service,
-            web="web",
+            web=self.web,
             account_of=ACCOUNTS.get,
             localizer=EchoLocalizer(),
             locale=Locale("fr-FR"),

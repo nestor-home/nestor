@@ -171,7 +171,8 @@ class Tool:
     only to a model that sees images (`ToolContext.sees`). `account_vouches`: a sensitive call asked in a live
     conversation on the person's own account needs nothing more; one in a turn nobody opened is still confirmed in
     writing (handing work to an executor with real power). `connection`, the connected account it acts on, by its
-    id."""
+    id. `site`, when given, names what a call reads that anyone may see, for a surface that shows the assistant at
+    work (`Working.site`): the public site of a web page; nothing private, so a tool says it only of what is public."""
 
     spec: ToolSpec
     run: Callable[[Mapping[str, object], ToolContext], Awaitable[ToolOutput | Made]]
@@ -181,6 +182,7 @@ class Tool:
     looks: bool = False
     account_vouches: bool = False
     connection: str | None = None
+    site: Callable[[Mapping[str, object]], str | None] | None = None
     timeout_s: float = 60.0  # at most: past the turn's wait, it goes on in the background
 
     @property
@@ -189,6 +191,10 @@ class Tool:
 
     def risk_of(self, arguments: Mapping[str, object]) -> Risk:
         return self.assess(arguments) if self.assess is not None else self.risk
+
+    def site_of(self, arguments: Mapping[str, object]) -> str | None:
+        """The public site a call reads, as anyone may see it (`site`); `None` for a tool that says none."""
+        return self.site(arguments) if self.site is not None else None
 
     @property
     def guarded(self) -> bool:

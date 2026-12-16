@@ -52,10 +52,13 @@ class SQLitePushSubscriptions(PushSubscriptions):
 
         return await self.database.write(write)
 
-    async def succeeded(self, subscription_id: str, at: datetime) -> None:
-        row = (time_key(at), subscription_id)
+    async def succeeded(self, subscription_ids: Sequence[str], at: datetime) -> None:
+        if not subscription_ids:
+            return
+        marks = ", ".join("?" * len(subscription_ids))
+        row = (time_key(at), *subscription_ids)
         await self.database.write(
-            lambda c: c.execute("UPDATE push_subscriptions SET last_success_at = ? WHERE id = ?", row)
+            lambda c: c.execute(f"UPDATE push_subscriptions SET last_success_at = ? WHERE id IN ({marks})", row)
         )
 
 

@@ -213,7 +213,10 @@ class Nestor:
         if len({c.channel_id for c in self.channels}) != len(self.channels):
             raise ContractError("two channels have the same name: give each a distinct `name`")
         # where each person is written to: their `reach`, else their thread on the web once they have an account
-        self.reach = Reach(web=self.chat, signed_up=lambda person: self.accounts.of_person(person) is not None)
+        self.reach = Reach(
+            thread=self.chat.thread if self.chat else None,
+            signed_up=lambda person: self.accounts.of_person(person) is not None,
+        )
         self.read_marks = SQLiteReadMarks(self.database)  # how far each account read its thread
         # tool providers and search engines, in the configuration's order
         self.tools = build_each(config.tools, "tools", Family.TOOLS, Component, registry, services, self.plugged)
@@ -293,7 +296,7 @@ class Nestor:
             self.journal,
             SQLitePushSubscriptions(self.database),
             self.push_service,
-            web=self.chat.channel_id if self.chat else None,
+            web=self.chat,
             account_of=self.accounts.of_person,
             localizer=self.localizer,
             locale=config.persona.locale,

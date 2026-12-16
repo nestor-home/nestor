@@ -40,6 +40,7 @@ from nestor.modules.journal import FileRef, Journal
 from nestor.testing.channels import OGG, InMemoryChannel, ScriptedSpeech
 from nestor.testing.cognition import ScriptedModel
 from nestor.testing.home import StaticPresence
+from nestor.testing.household import NOWHERE
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
 TELEGRAM = Address("telegram", "42")
@@ -93,6 +94,7 @@ def courier(
             agent,
             [voice, telegram],
             policy=DeliveryPolicy(main_room="salon"),
+            reach=NOWHERE,
             presence=presence,
             silenced=silenced,
             follow_up_after_s=follow_up_after_s,
@@ -353,7 +355,9 @@ async def test_a_result_asked_in_writing_goes_back_there_while_that_conversation
     in_salon = StaticPresence().set("mathis", home=True, room="salon")
     sender, journal, voice, telegram = courier(in_salon, model=model)
     web, chat = Messaging("web"), Address("web", "mathis")
-    here = Courier(journal, sender.agent, [voice, telegram, web], policy=DeliveryPolicy(), presence=in_salon)
+    here = Courier(
+        journal, sender.agent, [voice, telegram, web], policy=DeliveryPolicy(), reach=NOWHERE, presence=in_salon
+    )
     async with here:
         await sender.agent.respond(
             InboundMessage(address=chat, sender=Sender("mathis", person=MATHIS.id), text="Lance la mise à jour")

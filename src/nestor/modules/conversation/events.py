@@ -57,12 +57,14 @@ class NotificationTurn(Event, event_type="conversation.turn.notification"):
 
 class AssistantTurn(Event, event_type="conversation.turn.assistant"):
     """What the user actually received: on voice, only the part played before an interruption. In the turn it
-    answers: a person's message, or a notification of Nestor's (an unprompted message)."""
+    answers: a person's message, or a notification of Nestor's (an unprompted message), whose `private` it carries:
+    all that may show of it where others may see (a notification on a locked phone)."""
 
     address: Address
     text: str
     interrupted: bool = False
     exchange: Exchange | None = None  # None outside a turn: composed, or cut before its turn began
+    private: str | None = None
 
 
 class AnswerWithheld(Event, event_type="conversation.turn.withheld"):

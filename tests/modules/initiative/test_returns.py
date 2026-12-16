@@ -32,7 +32,15 @@ from nestor.modules.conversation import (
 )
 from nestor.modules.conversation.persona import MUST_TELL
 from nestor.modules.household import Account, Household, Person, Reach
-from nestor.modules.initiative import Courier, Delivered, DeliveryFailed, DeliveryWithheld, Returns, ToolResultDelivered
+from nestor.modules.initiative import (
+    Courier,
+    Delivered,
+    DeliveryFailed,
+    DeliveryWithheld,
+    Returns,
+    ToolResultDelivered,
+    Undelivered,
+)
 from nestor.modules.initiative.returns import REMINDERS, TICK_S
 from nestor.modules.journal import Journal
 from nestor.testing.channels import InMemoryChannel
@@ -101,7 +109,7 @@ class Home:
         )
         self.voice = voice or VoiceChannel()
         self.telegram, self.web = InMemoryChannel("telegram"), ChatChannel("web")
-        reach = Reach(web=self.web, signed_up=frozenset(signed_up).__contains__)
+        reach = Reach(thread=self.web.thread, signed_up=frozenset(signed_up).__contains__)
         self.courier = Courier(self.journal, self.agent, [self.voice, self.telegram, self.web], reach=reach)
         reports, fails, asks = (
             ScriptedExecutor("tout est vert"),
@@ -359,7 +367,9 @@ async def test_a_turn_given_from_the_admin_is_written_in_the_web_thread_of_whoev
     if signed_up:
         assert (written, failed) == (["Ton analyse est finie : tout est vert."], [])
     else:
-        assert written == [] and [(f.person, f.tried) for f in failed] == [(LEA.id, ())], "tried once, never again"
+        assert written == [] and [(f.person, f.reason) for f in failed] == [(LEA.id, Undelivered.NOWHERE)], (
+            "tried once, never again"
+        )
 
 
 async def test_a_result_with_nothing_to_tell_is_withheld_once_and_never_brought_back() -> None:

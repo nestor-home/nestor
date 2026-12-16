@@ -29,7 +29,6 @@ from nestor.modules.channels.types import (
     base_type,
     identified,
     plain_name,
-    public_site,
     unique_name,
 )
 
@@ -65,7 +64,6 @@ __all__ = [
     "base_type",
     "identified",
     "plain_name",
-    "public_site",
     "surfaces",
     "unique_name",
 ]

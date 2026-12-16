@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 
-from nestor.adapters.common.web import PAGES, PublicWeb, WebError, readable
+from nestor.adapters.common.web import PAGES, PublicWeb, WebError, public_site, readable
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolOutput, ToolProvider
 from nestor.modules.conversation import DocumentReader
@@ -26,7 +26,15 @@ class WebPages(ToolProvider):
         self._web = PublicWeb(accept=PAGES, timeout_s=timeout_s, max_bytes=max_bytes)
 
     def tools(self) -> Sequence[Tool]:
-        return (Tool(spec=READ, run=self.read, risk=Risk.READ, timeout_s=self._timeout_s + 5.0),)
+        return (
+            Tool(
+                spec=READ,
+                run=self.read,
+                risk=Risk.READ,
+                site=lambda arguments: public_site(arguments.get("url")),
+                timeout_s=self._timeout_s + 5.0,
+            ),
+        )
 
     async def close(self) -> None:
         await self._web.aclose()

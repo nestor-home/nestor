@@ -39,6 +39,7 @@ from nestor.runtime import Nestor
 from nestor.runtime.config import parse_config
 from nestor.testing.channels import InMemoryChannel
 from nestor.testing.cognition import ScriptedModel
+from nestor.testing.household import NOWHERE
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
 from ...runtime.fakes import Fakes
@@ -96,7 +97,7 @@ async def test_an_alert_asked_in_words_on_a_feed_is_announced_when_its_entry_com
         toolbox=Toolbox(journal, providers=[tools]),
         context=[tools],
     )
-    courier = Courier(journal, agent, [telegram])
+    courier = Courier(journal, agent, [telegram], reach=NOWHERE)
     triage = ScriptedModel(*[linux_7] * 5)
     keeper = AlertKeeper(book, household, courier, Triage(triage), [source])
 
@@ -156,7 +157,7 @@ async def test_a_post_to_a_hook_rings_its_alert_as_it_arrives_without_the_triage
         household=household,
         toolbox=Toolbox(journal),
     )
-    courier = Courier(journal, agent, [telegram])
+    courier = Courier(journal, agent, [telegram], reach=NOWHERE)
     triage = ScriptedModel()
     keeper = AlertKeeper(book, household, courier, Triage(triage), [source])
     async with courier, book, source, keeper:

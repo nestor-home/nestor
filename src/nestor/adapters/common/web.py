@@ -23,6 +23,8 @@ from nestor.modules.conversation import DocumentReader
 
 REDIRECTS = 5
 PAGES = "text/html,application/pdf,text/*;q=0.9,*/*;q=0.5"  # what a page read for people may be
+PRIVATE_SUFFIXES = frozenset({"arpa", "corp", "home", "internal", "intranet", "lan", "local", "localdomain",
+                              "localhost", "private", "test"})  # fmt: skip
 FEEDS = "application/rss+xml, application/atom+xml, application/rdf+xml;q=0.9, application/xml;q=0.8, text/xml;q=0.8"
 
 
@@ -170,3 +172,20 @@ def public_transport() -> httpx.AsyncHTTPTransport:
         ssl_context=httpx.create_ssl_context(), network_backend=_PublicNetwork()
     )
     return transport
+
+
+def public_site(url: object) -> str | None:
+    """The host a web address names, for anyone to read (`Tool.site`): a domain name only, never an address, nor a name
+    of a private network; `None` otherwise."""
+    if not isinstance(url, str):
+        return None
+    parts = urllib.parse.urlsplit(url.strip())
+    host = (parts.hostname or "").rstrip(".").lower()
+    suffix = host.rsplit(".", 1)[-1]
+    if parts.scheme not in {"http", "https"} or "." not in host or suffix in PRIVATE_SUFFIXES or suffix.isdigit():
+        return None
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return host.removeprefix("www.")
+    return None

@@ -65,7 +65,7 @@ class Home:
     def build(self, presence: StaticPresence) -> None:
         self.book = MessageBook(self.journal)
         self.web = ChatChannel("web")
-        reach = Reach(web=self.web, signed_up=self.signed_up.__contains__)
+        reach = Reach(thread=self.web.thread, signed_up=self.signed_up.__contains__)
         kinds = {"Bot": "telegram", "voice": "satellites", "web": "web"}
         self.tools = MessageTools(self.book, self.household, channels=kinds, reach=reach)
         self.agent = Agent(

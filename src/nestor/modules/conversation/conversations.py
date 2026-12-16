@@ -48,6 +48,7 @@ from nestor.modules.conversation.events import (
 from nestor.modules.conversation.history import (
     HISTORY_EVENTS,
     IMAGE_BYTES,
+    HistoryEvent,
     Names,
     Shown,
     addressed,
@@ -83,6 +84,7 @@ class Turn:
     def __init__(self, conversations: "Conversations", address: Address, exchange: Exchange) -> None:
         self._conversations, self.address, self.exchange = conversations, address, exchange
         self._journal = conversations.journal
+        self._private: str | None = None  # of the notification that opened it: what its answer may show
 
     async def said(
         self,
@@ -92,10 +94,13 @@ class Turn:
         attachments: tuple[Attached, ...] = (),
         mentions: tuple[Mentioned, ...] = (),
         language: Locale | None = None,
+        message_id: str | None = None,
     ) -> UserTurn:
-        """A person opened the turn, said in `language` as its transcription heard it."""
+        """A person opened the turn, said in `language` as its transcription heard it; logged under `message_id`, the
+        id of the message that opened it, when there is one (`InboundMessage.id`)."""
         return await self._publish(
             UserTurn(
+                id=message_id or new_id(),
                 source=SOURCE,
                 session=self.address.session,
                 address=self.address,
@@ -110,7 +115,8 @@ class Turn:
         )
 
     async def notified(self, notification: Notification, person: PersonId | None) -> NotificationTurn:
-        """Nestor opened the turn with a notification for `person`."""
+        """Nestor opened the turn with a notification for `person`: its answer carries what of it may show."""
+        self._private = notification.private
         return await self._publish(
             NotificationTurn(
                 source=SOURCE,
@@ -126,15 +132,18 @@ class Turn:
             )
         )
 
-    async def answered(self, text: str, *, interrupted: bool = False) -> AssistantTurn:
+    async def answered(self, text: str, *, interrupted: bool = False, answer_id: str | None = None) -> AssistantTurn:
+        """Nestor answered, logged under `answer_id` when its surface was told it already (`MessageEnd.answer`)."""
         return await self._publish(
             AssistantTurn(
+                id=answer_id or new_id(),
                 source=SOURCE,
                 session=self.address.session,
                 address=self.address,
                 text=text,
                 interrupted=interrupted,
                 exchange=self.exchange,
+                private=self._private,
             )
         )
 
@@ -331,13 +340,24 @@ class Conversations:
         """The latest summary of the start of `conversation` (`Compaction`), if any, and the events of the conversation
         it does not cover, among the session's latest `limit`: from the first that opens a turn, without the turns
         kept silent on. Without a summary, or with one that fell behind, the latest `limit` events are all there is."""
+        summary, ours = await self._since(address, conversation, limit=limit)
+        return summary, from_a_turn(addressed(ours))
+
+    async def grew(self, address: Address, conversation: str, *, beyond: int) -> bool:
+        """Whether `conversation` may hold more than `beyond` events since its latest summary, read in only that many:
+        `False` means `since_summary` would find no more than `beyond`, before reading it all."""
+        _, ours = await self._since(address, conversation, limit=beyond + 1)
+        return len(ours) > beyond
+
+    async def _since(
+        self, address: Address, conversation: str, *, limit: int
+    ) -> tuple[ConversationCompacted | None, list[HistoryEvent]]:
         events, compacted = await asyncio.gather(
             self.journal.history(*HISTORY_EVENTS, session=address.session, newest_first=True, limit=limit),
             self.journal.history(ConversationCompacted, session=address.session, newest_first=True, limit=1),
         )
         summary = next((c for c in compacted if c.conversation_id == conversation), None)
-        ours = after(in_conversation(reversed(events), conversation), summary.through if summary else None)
-        return summary, from_a_turn(addressed(ours))
+        return summary, after(in_conversation(reversed(events), conversation), summary.through if summary else None)
 
     async def last_said(self, address: Address, conversation: str | None, person: PersonId) -> UserTurn | None:
         """What `person` said last in `conversation`, if anything: how they speak there now (others may share it)."""

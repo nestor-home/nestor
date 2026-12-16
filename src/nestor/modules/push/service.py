@@ -6,12 +6,12 @@ rang there and is not on the thread; their own messages never ring. Nothing ring
 thread: the page says so while it is in front of them (`viewing`), and a device always shows what it receives, as
 browsers expect of a push. Quiet hours change nothing: the device decides how it rings.
 
-What shows is the message, shortened; of a private one (a mail), only its subject (`Notification.private`). It travels
-encrypted for the device: its push service reads nothing of it.
+What shows is the message, shortened; of a private one (a mail), only its subject (`AssistantTurn.private`). It
+travels encrypted for the device: its push service reads nothing of it. Each message rings on its own, a few at a time,
+so that a push service slow to answer delays only its own devices.
 """
 
 import asyncio
-import base64
 import binascii
 import contextlib
 import logging
@@ -19,10 +19,11 @@ import time
 import urllib.parse
 from collections.abc import Callable, Sequence
 
-from nestor.core import Component, ContractError, PersonId, ProviderError, new_id, shorten, utc_now
+from nestor.core import Component, ContractError, PersonId, ProviderError, b64url_decode, new_id, shorten, utc_now
 from nestor.core.i18n import Locale, Localizer, Message
 from nestor.modules.accounts import Account
-from nestor.modules.conversation import AssistantTurn, NotificationTurn
+from nestor.modules.channels import ChatChannel
+from nestor.modules.conversation import AssistantTurn
 from nestor.modules.journal import Journal, Subscription
 from nestor.modules.push.events import PushExpired, PushSent, PushSubscribed, PushUnsubscribed
 from nestor.modules.push.ports import PushService, PushSubscriptions
@@ -32,12 +33,12 @@ log = logging.getLogger(__name__)
 
 THREAD = "/chat"  # the admin's page of a person's thread: where a notification opens
 BODY_CHARS = 240  # what a notification shows of a message; a phone shows less
-ENDPOINT_CHARS = 2048
-LABEL_CHARS = 80
+ENDPOINT_CHARS = 2048  # what a subscription's address may hold
+LABEL_CHARS = 80  # what the name of a device may hold
 P256DH_BYTES = 65  # an uncompressed P-256 point
 AUTH_BYTES = 16
-PRIVATE_KEPT = 64  # private notifications remembered until their answer: one each, but one may never come
 VIEWING_S = 45.0  # how long the page's word that the thread is in front of the person holds; it says it every 20 s
+RINGING = 4  # messages ringing at once
 
 
 class InvalidSubscription(ContractError):
@@ -47,7 +48,7 @@ class InvalidSubscription(ContractError):
 class WebPush(Component):
     """Subscriptions of each account's devices, and the notifications Nestor's messages on a thread ring there.
 
-    `web`: the id of the web channel (`None` without one); `service`: the push services' sender (`None` without the
+    `web`: the web channel (`None` without one); `service`: the push services' sender (`None` without the
     vault that keeps its key); `account_of`: a person's active account; `locale`: the household's, for an account that
     chose none; `title`: who writes, Nestor's name in the household."""
 
@@ -59,7 +60,7 @@ class WebPush(Component):
         subscriptions: PushSubscriptions,
         service: PushService | None,
         *,
-        web: str | None,
+        web: ChatChannel | None,
         account_of: Callable[[PersonId], Account | None],
         localizer: Localizer,
         locale: Locale,
@@ -70,7 +71,9 @@ class WebPush(Component):
         self.localizer, self.locale, self.title = localizer, locale, title
         self._subscription: Subscription | None = None
         self._worker: asyncio.Task[None] | None = None
-        # by account: when their page last said the thread was in front of them; in memory only, reading is no effect
+        self._ringing = asyncio.Semaphore(RINGING)
+        self._rings: set[asyncio.Task[None]] = set()
+        # by account: until when their page said the thread is in front of them; in memory only, reading is no effect
         self._viewing: dict[str, float] = {}
 
     @property
@@ -83,11 +86,11 @@ class WebPush(Component):
     @property
     def public_key(self) -> str | None:
         """What a browser subscribes with (`applicationServerKey`), when notifications can be turned on."""
-        return self.service.application_server_key if self.service is not None and self.web is not None else None
+        return self.service.application_server_key if self.unavailable is None and self.service is not None else None
 
     async def start(self) -> None:
         if self.unavailable is None:
-            self._subscription = subscription = self.journal.subscribe(NotificationTurn, AssistantTurn)
+            self._subscription = subscription = self.journal.subscribe(AssistantTurn)
             self._worker = asyncio.create_task(self._listen(subscription), name="web push")
 
     async def close(self) -> None:
@@ -99,6 +102,10 @@ class WebPush(Component):
             with contextlib.suppress(asyncio.CancelledError):
                 await self._worker
             self._worker = None
+        rings, self._rings = self._rings, set()
+        for ring in rings:
+            ring.cancel()
+        await asyncio.gather(*rings, return_exceptions=True)
 
     async def subscribe(
         self, account_id: str, *, endpoint: str, p256dh: str, auth: str, label: str = ""
@@ -140,18 +147,21 @@ class WebPush(Component):
     def viewing(self, account_id: str) -> None:
         """The page of `account_id`'s thread is in front of them: nothing rings on their devices for `VIEWING_S`, unless
         it says so again."""
-        now = time.monotonic()
-        self._viewing = {a: at for a, at in self._viewing.items() if now - at < VIEWING_S}
-        self._viewing[account_id] = now
+        self._viewing[account_id] = time.monotonic() + VIEWING_S
 
     def _looking(self, account_id: str) -> bool:
-        at = self._viewing.get(account_id)
-        return at is not None and time.monotonic() - at < VIEWING_S
+        until = self._viewing.get(account_id)
+        if until is None:
+            return False
+        if until > time.monotonic():
+            return True
+        del self._viewing[account_id]  # forgotten once it no longer holds
+        return False
 
-    async def ring(self, person: PersonId, answer: AssistantTurn, *, private: str | None = None) -> None:
+    async def _ring(self, person: PersonId, answer: AssistantTurn) -> None:
         """Notify the devices of `person` of a message Nestor wrote on their thread, unless they are looking at it; of a
-        private one, only `private`. A push service that does not answer leaves the other devices notified; a device
-        that takes none any more is forgotten."""
+        private one, only what may show of it. A push service that does not answer leaves the other devices notified; a
+        device that takes none any more is forgotten."""
         account = self.account_of(person)
         if self.service is None or account is None or self._looking(account.id):  # they read it as it arrives
             return
@@ -161,13 +171,15 @@ class WebPush(Component):
         locale = account.locale or self.locale
         message = PushMessage(
             title=self.title,
-            body=self._body(answer.text, private, locale),
+            body=self._body(answer.text, answer.private, locale),
             url=THREAD,
             tag=answer.exchange.turn_id if answer.exchange else answer.id,
         )
         outcomes = await asyncio.gather(*(self._send(self.service, device, message) for device in devices))
         reached = tuple(d.id for d, o in zip(devices, outcomes, strict=True) if o is Pushed.SENT)
         failed = tuple(d.id for d, o in zip(devices, outcomes, strict=True) if o is None)
+        if reached:
+            await self.subscriptions.succeeded(reached, utc_now())
         if reached or failed:
             await self.journal.publish(
                 PushSent(
@@ -193,33 +205,28 @@ class WebPush(Component):
         except ProviderError as error:
             log.debug("web push: %s did not take a notification: %s", device.id, error)
             return None
-        if pushed is Pushed.GONE:
-            if await self.subscriptions.remove(device.id):
-                await self.journal.publish(
-                    PushExpired(
-                        source=self.name, account_id=device.account_id, subscription_id=device.id, label=device.label
-                    )
+        if pushed is Pushed.GONE and await self.subscriptions.remove(device.id):
+            await self.journal.publish(
+                PushExpired(
+                    source=self.name, account_id=device.account_id, subscription_id=device.id, label=device.label
                 )
-        else:
-            await self.subscriptions.succeeded(device.id, utc_now())
+            )
         return pushed
 
     async def _listen(self, subscription: Subscription) -> None:
-        private: dict[str, str] = {}  # by turn: what may show of a private notification, until its answer
         async for event in subscription:
-            if not isinstance(event, NotificationTurn | AssistantTurn) or event.address.channel != self.web:
+            # stopped from the thread: whoever stopped it is looking
+            if not isinstance(event, AssistantTurn) or event.interrupted or self.web is None:
                 continue
-            if isinstance(event, NotificationTurn):
-                if event.private is not None:
-                    private[event.exchange.turn_id] = event.private
-                    while len(private) > PRIVATE_KEPT:
-                        del private[next(iter(private))]
-                continue
-            if event.interrupted:  # stopped from the thread: whoever stopped it is looking
-                continue
-            shown = private.pop(event.exchange.turn_id, None) if event.exchange else None
+            if (person := self.web.person(event.address)) is not None:
+                ring = asyncio.create_task(self._rung(person, event), name="web push: ring")
+                self._rings.add(ring)
+                ring.add_done_callback(self._rings.discard)
+
+    async def _rung(self, person: PersonId, answer: AssistantTurn) -> None:
+        async with self._ringing:
             try:
-                await self.ring(PersonId(event.address.conversation), event, private=shown)
+                await self._ring(person, answer)
             except Exception:  # a notification never stops the next one
                 log.exception("web push: a notification failed")
 
@@ -235,7 +242,7 @@ def _check_endpoint(endpoint: str) -> None:
 
 def _check_key(value: str, size: int, name: str) -> None:
     try:
-        raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        raw = b64url_decode(value)
     except (binascii.Error, ValueError):
         raise InvalidSubscription(f"{name} is not base64url") from None
     if len(raw) != size or (name == "p256dh" and raw[0] != 4):

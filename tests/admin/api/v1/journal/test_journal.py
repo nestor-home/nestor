@@ -273,6 +273,7 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
         Delivered,
         DeliveryFailed,
         RingCause,
+        Undelivered,
     )
     from nestor.modules.memory import MemoryCorrected
     from nestor.modules.satellites import (
@@ -353,7 +354,9 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
             ),
             AlertEnded(source="alert-book", alert_id="w1", reason=AlertEnd.RANG),
             Delivered(source="courier", address=MATHIS_CHAT, about=About(Source.ALERT, "w1"), person=mathis),
-            DeliveryFailed(source="courier", about=About(Source.ALERT, "w2"), tried=(), person=mathis),
+            DeliveryFailed(
+                source="courier", about=About(Source.ALERT, "w2"), reason=Undelivered.NOWHERE, tried=(), person=mathis
+            ),
             MemoryCorrected(source="memory", memory_id="m1", text="Le chat s'appelle Biscotte"),
             PresenceChanged(source="presence", person=mathis, home=True, room="salon"),
             PresenceChanged(source="presence", person=mathis, home=False),

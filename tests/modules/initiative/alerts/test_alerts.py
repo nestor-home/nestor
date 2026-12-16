@@ -58,6 +58,7 @@ from nestor.testing.channels import InMemoryChannel
 from nestor.testing.cognition import ScriptedExecutor, ScriptedModel
 from nestor.testing.cognition.model import Reply
 from nestor.testing.home import StaticPresence
+from nestor.testing.household import NOWHERE
 from nestor.testing.initiative import InboundEventSourceContract, Inbox, QueuedSource
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
@@ -214,6 +215,7 @@ class Home:
             agent,
             [self.voice, self.telegram],
             policy=DeliveryPolicy(main_room="salon"),
+            reach=NOWHERE,
             presence=StaticPresence().set("mathis", home=True) if self.presence else None,
             follow_up_after_s=60,
         )
@@ -650,7 +652,7 @@ class Delegating:
             context=[delegation, self.alerts],
         )
         self.telegram = InMemoryChannel("telegram")
-        courier = Courier(self.journal, agent, [self.telegram])
+        courier = Courier(self.journal, agent, [self.telegram], reach=NOWHERE)
         self.returns = Returns(self.journal, household, courier, self.tasks)
         self.keeper = AlertKeeper(self.book, household, courier, Triage(self.model))
         self._answered = self.journal.subscribe(Delivered, DeliveryWithheld)

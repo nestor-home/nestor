@@ -193,6 +193,11 @@ class Harness:
             [
                 Tool(spec=ToolSpec("lights", "Turns lights on or off."), run=unlock, risk=Risk.WRITE),
                 Tool(spec=ToolSpec("unlock", "Unlocks a door."), run=unlock, risk=Risk.SENSITIVE),
+                Tool(
+                    spec=ToolSpec("read_page", "Reads a web page."),
+                    run=unlock,
+                    site=lambda arguments: "example.org" if arguments.get("public") else None,
+                ),
             ],
             rooms=[
                 Room(

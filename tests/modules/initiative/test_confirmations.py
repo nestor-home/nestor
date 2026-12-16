@@ -110,7 +110,7 @@ class Home:
             context=[self.confirmations],
         )
         self.voice, self.telegram, self.web = Satellite("voice"), InMemoryChannel("telegram"), InMemoryChannel("web")
-        reach = Reach(web=ChatChannel("web"), signed_up=self.signed_up.__contains__)
+        reach = Reach(thread=ChatChannel("web").thread, signed_up=self.signed_up.__contains__)
         self.courier = Courier(self.journal, self.agent, [self.voice, self.telegram, self.web], reach=reach)
 
         async def confirmed(call: ToolCall, context: ToolContext) -> str:

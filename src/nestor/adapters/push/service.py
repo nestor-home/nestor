@@ -3,17 +3,17 @@
 network is never reached on a browser's word."""
 
 import logging
+import time
 import urllib.parse
 
 import httpx
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from nestor.adapters.common.availability import Availability
 from nestor.adapters.common.http import HOME, open_client, retryable
 from nestor.adapters.common.web import public_transport
-from nestor.adapters.push.encryption import b64url, b64url_decode, encrypt, public_point
-from nestor.adapters.push.vapid import authorization
-from nestor.core import ContractError, ProviderError
+from nestor.adapters.push.encryption import encrypt, public_point
+from nestor.adapters.push.vapid import VALID_S, authorization
+from nestor.core import Availability, ContractError, ProviderError, b64url, b64url_decode
 from nestor.modules.connectors import CredentialVault
 from nestor.modules.push import Pushed, PushMessage, PushService, PushSubscription
 
@@ -42,19 +42,24 @@ class WebPushService(PushService):
         self._subject = public_url if public_url and public_url.startswith("https://") else HOME
         self._transport = transport
         self._key: ec.EllipticCurvePrivateKey | None = None
+        self._public = ""  # its public half, base64url
         self._client: httpx.AsyncClient | None = None
         self._services: dict[str, Availability] = {}  # by push service host: whether it answers
+        self._signed: dict[
+            str, tuple[str, float]
+        ] = {}  # by push service origin: its signature, and until when it holds
 
     async def start(self) -> None:
         kept = await self._vault.get(*VAULT)
         if kept is not None:
-            self._key = ec.derive_private_key(int.from_bytes(b64url_decode(kept["private_key"]), "big"), ec.SECP256R1())
-            return
-        self._key = ec.generate_private_key(ec.SECP256R1())
-        await self._vault.put(
-            *VAULT, {"private_key": b64url(self._key.private_numbers().private_value.to_bytes(32, "big"))}
-        )
-        log.info("web push: made the key notifications are signed with")
+            key = ec.derive_private_key(int.from_bytes(b64url_decode(kept["private_key"]), "big"), ec.SECP256R1())
+        else:
+            key = ec.generate_private_key(ec.SECP256R1())
+            await self._vault.put(
+                *VAULT, {"private_key": b64url(key.private_numbers().private_value.to_bytes(32, "big"))}
+            )
+            log.info("web push: made the key notifications are signed with")
+        self._key, self._public = key, b64url(public_point(key))
 
     async def close(self) -> None:
         if self._client is not None:
@@ -63,17 +68,19 @@ class WebPushService(PushService):
 
     @property
     def application_server_key(self) -> str:
-        return b64url(public_point(self._started()))
+        self._started()
+        return self._public
 
     async def send(self, subscription: PushSubscription, message: PushMessage) -> Pushed:
         key = self._started()
         body = encrypt(message.encoded(), b64url_decode(subscription.p256dh), b64url_decode(subscription.auth))
-        host = urllib.parse.urlsplit(subscription.endpoint).netloc
+        parts = urllib.parse.urlsplit(subscription.endpoint)
+        host = parts.netloc
         service = self._services.setdefault(
             host, Availability(log, lambda: f"{self.name} ({host})", "notifications for its devices are lost")
         )
         headers = {
-            "Authorization": authorization(key, subscription.endpoint, self._subject),
+            "Authorization": self._authorization(key, f"{parts.scheme}://{host}"),
             "Content-Encoding": "aes128gcm",
             "Content-Type": "application/octet-stream",
             "TTL": str(TTL_S),
@@ -95,6 +102,15 @@ class WebPushService(PushService):
             raise ProviderError(self.name, f"{host} answered HTTP {status}", transient=retryable(status))
         service.back()
         return Pushed.SENT
+
+    def _authorization(self, key: ec.EllipticCurvePrivateKey, audience: str) -> str:
+        """The signature for the push service at `audience`, signed again once less than half its time is left."""
+        now = time.time()
+        header, until = self._signed.get(audience, ("", 0.0))
+        if until - now < VALID_S / 2:
+            header, until = authorization(key, self._public, audience, self._subject, now=now), now + VALID_S
+            self._signed[audience] = (header, until)
+        return header
 
     def _started(self) -> ec.EllipticCurvePrivateKey:
         if self._key is None:

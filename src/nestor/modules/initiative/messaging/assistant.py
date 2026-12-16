@@ -33,11 +33,9 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
 
     name = "message-tools"
 
-    def __init__(
-        self, book: MessageBook, household: Household, *, channels: Mapping[str, str], reach: Reach | None = None
-    ) -> None:
+    def __init__(self, book: MessageBook, household: Household, *, channels: Mapping[str, str], reach: Reach) -> None:
         self.book, self.household, self.channels = book, household, dict(channels)
-        self.reach = reach or Reach()
+        self.reach = reach
 
     def tools(self) -> Sequence[Tool]:
         people = [p.id for p in self.household.people]

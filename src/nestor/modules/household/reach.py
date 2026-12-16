@@ -4,22 +4,21 @@ admin, once they have an account to read it with. Someone with neither has nowhe
 from collections.abc import Callable
 
 from nestor.core import PersonId
-from nestor.modules.channels import Address, ChatChannel
+from nestor.modules.channels import Address
 from nestor.modules.household.types import Person
 
 
 class Reach:
-    """`web`: the web channel, when one is configured; `signed_up`: whether someone has an account to read it with,
-    asked each time (accounts are created later, by invitation)."""
+    """`thread`: the address of someone's thread on the web (`ChatChannel.thread`), `None` without a web channel;
+    `signed_up`: whether someone has an account to read it with, asked each time (accounts are created later, by
+    invitation)."""
 
-    def __init__(
-        self, *, web: ChatChannel | None = None, signed_up: Callable[[PersonId], bool] = lambda _: False
-    ) -> None:
-        self._web, self._signed_up = web, signed_up
+    def __init__(self, *, thread: Callable[[PersonId], Address] | None, signed_up: Callable[[PersonId], bool]) -> None:
+        self._thread, self._signed_up = thread, signed_up
 
     def thread(self, person: Person) -> Address | None:
         """Their thread on the web, when they can read it."""
-        return self._web.thread(person.id) if self._web is not None and self._signed_up(person.id) else None
+        return self._thread(person.id) if self._thread is not None and self._signed_up(person.id) else None
 
     def written(self, person: Person) -> Address | None:
         """Where to write to them when they are not in the conversation."""

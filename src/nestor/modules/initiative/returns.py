@@ -25,7 +25,7 @@ from nestor.modules.cognition.tools import ToolDeferred, ToolReturned
 from nestor.modules.conversation import About, Notification, Source
 from nestor.modules.household import Household, Person
 from nestor.modules.initiative.delivery.courier import Courier
-from nestor.modules.initiative.delivery.events import DeliveryFailed, DeliveryWithheld
+from nestor.modules.initiative.delivery.events import DeliveryFailed, DeliveryWithheld, Undelivered
 from nestor.modules.journal import Journal, Subscription
 
 INTERRUPTED = json.dumps({"error": "the assistant restarted before it answered: it did not finish"})
@@ -222,13 +222,11 @@ def _about(ended: TurnEnded) -> About:
     return About(Source.TASK, ended.task_id, ended.status.value, ended.turn_id)
 
 
-def _settled(ends: Iterable[Event], about: About) -> bool:
+def _settled(ends: Iterable[DeliveryWithheld | DeliveryFailed], about: About) -> bool:
     """Whether it is done without being told: the agent had nothing to tell about it, or it found nowhere at all to go
-    (no written address, nothing to say it aloud): either way it is never brought back."""
+    (`Undelivered.NOWHERE`): either way it is never brought back."""
     return any(
-        e.about.same(about) and (isinstance(e, DeliveryWithheld) or not e.tried)
-        for e in ends
-        if isinstance(e, DeliveryWithheld | DeliveryFailed)
+        e.about.same(about) and (isinstance(e, DeliveryWithheld) or e.reason is Undelivered.NOWHERE) for e in ends
     )
 
 

@@ -1,14 +1,12 @@
 """Values exchanged with channels: where a message comes from, who sent it, what it carries."""
 
 import codecs
-import ipaddress
 import mimetypes
 import posixpath
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum, StrEnum
-from urllib.parse import urlsplit
 
 from nestor.core import ContractError, PersonId, SessionId, new_id, utc_now
 from nestor.core.i18n import Locale
@@ -28,32 +26,11 @@ class Signal(Enum):
 @dataclass(frozen=True, slots=True)
 class Working:
     """The assistant began using a tool, between two messages of its answer: what a surface that shows it at work says
-    of it ("searching…", the site it reads). Nothing private: the tool's name, and `site`, the public host of the web
-    page it reads, if that is what it does."""
+    of it ("searching…", the site it reads). Nothing private: the tool's name, and `site`, the public site the call
+    reads, when its tool says one (`Tool.site`)."""
 
     tool: str
     site: str | None = None
-
-
-PRIVATE_SUFFIXES = frozenset({"arpa", "corp", "home", "internal", "intranet", "lan", "local", "localdomain",
-                              "localhost", "private", "test"})  # fmt: skip
-
-
-def public_site(url: object) -> str | None:
-    """The host a web address names, for anyone to read (`Working.site`): a domain name only, never an address, nor a
-    name of a private network; `None` otherwise."""
-    if not isinstance(url, str):
-        return None
-    parts = urlsplit(url.strip())
-    host = (parts.hostname or "").rstrip(".").lower()
-    suffix = host.rsplit(".", 1)[-1]
-    if parts.scheme not in {"http", "https"} or "." not in host or suffix in PRIVATE_SUFFIXES or suffix.isdigit():
-        return None
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return host.removeprefix("www.")
-    return None
 
 
 LONGEST_SILENCE_S = 7 * 24 * 3600.0  # what a channel may set as the silence that ends a conversation, at most

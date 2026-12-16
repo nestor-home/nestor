@@ -12,6 +12,7 @@ from nestor.modules.initiative.delivery.events import (
     DoNotDisturbEnd,
     DoNotDisturbEnded,
     DoNotDisturbStarted,
+    Undelivered,
 )
 from nestor.modules.initiative.delivery.policy import DeliveryPolicy, Plan, QuietHours
 
@@ -32,4 +33,5 @@ __all__ = [
     "Plan",
     "QuietHours",
     "Sent",
+    "Undelivered",
 ]

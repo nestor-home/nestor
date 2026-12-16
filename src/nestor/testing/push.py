@@ -48,9 +48,10 @@ class InMemoryPushSubscriptions(PushSubscriptions):
     async def remove(self, subscription_id: str) -> bool:
         return self.kept.pop(subscription_id, None) is not None
 
-    async def succeeded(self, subscription_id: str, at: datetime) -> None:
-        if (found := self.kept.get(subscription_id)) is not None:
-            self.kept[subscription_id] = replace(found, last_success_at=at)
+    async def succeeded(self, subscription_ids: Sequence[str], at: datetime) -> None:
+        for subscription_id in subscription_ids:
+            if (found := self.kept.get(subscription_id)) is not None:
+                self.kept[subscription_id] = replace(found, last_success_at=at)
 
 
 class RecordingPushService(PushService):
@@ -108,10 +109,16 @@ class PushSubscriptionsContract:
     async def test_a_device_removed_is_gone_and_success_is_kept(self) -> None:
         at = datetime(2026, 12, 15, 18, 30, tzinfo=UTC)
         async with self.subscriptions() as kept:
-            await kept.add(subscription("a1", "https://push.example/send/phone"))
-            await kept.succeeded("phone", at)
-            [phone] = await kept.of("a1")
-            assert phone.last_success_at == at
+            for name in ("phone", "laptop", "tablet"):
+                await kept.add(subscription("a1", f"https://push.example/send/{name}"))
+            await kept.succeeded(["phone", "laptop", "forgotten"], at)
+            assert {s.id: s.last_success_at for s in await kept.of("a1")} == {
+                "phone": at,
+                "laptop": at,
+                "tablet": None,
+            }
+            await kept.remove("laptop")
+            await kept.remove("tablet")
             assert await kept.remove("phone") is True
             assert await kept.remove("phone") is False, "already gone"
             assert await kept.of("a1") == []
