@@ -69,8 +69,9 @@ export function RangBecause({ ring }: { ring: Ring }) {
   );
 }
 
-/** The way to cancel an alert, behind its confirmation, for whoever may; `onDone` once it is cancelled. */
-export function CancelAlert({ alert, onDone }: { alert: Alert; onDone?: () => void }) {
+/** The way to cancel an alert, behind its confirmation, for whoever may; `onDone` once it is cancelled. `compact`: its
+ * icon alone, in a row. */
+export function CancelAlert({ alert, onDone, compact }: { alert: Alert; onDone?: () => void; compact?: boolean }) {
   const t = useT();
   const allowed = useCan("alerts:write");
   const queryClient = useQueryClient();
@@ -87,9 +88,15 @@ export function CancelAlert({ alert, onDone }: { alert: Alert; onDone?: () => vo
   return (
     <Confirm
       trigger={
-        <Button variant="destructive">
-          <Trash2 /> {t("alert-cancel-action")}
-        </Button>
+        compact ? (
+          <Button variant="ghost" size="icon" aria-label={t("alert-cancel-action")} title={t("alert-cancel-action")}>
+            <Trash2 />
+          </Button>
+        ) : (
+          <Button variant="destructive">
+            <Trash2 /> {t("alert-cancel-action")}
+          </Button>
+        )
       }
       title={t("alert-cancel-title")}
       confirm={t("alert-cancel")}

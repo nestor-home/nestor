@@ -103,3 +103,23 @@ async def test_what_cannot_be_read_fails_the_tool(
     web.get("https://files.example/thing").respond(200, content=content, headers=headers)
     with pytest.raises(ToolFailed):
         await read("https://files.example/thing", **settings)
+
+
+@pytest.mark.parametrize(
+    ("url", "site"),
+    [
+        ("https://www.example.org/menu?week=2", "example.org"),
+        ("news.example/meteo", None),  # not an address yet: nothing to name
+        ("http://192.168.1.10/admin", None),
+        ("https://nas.home/files", None),
+        ("http://printer.local/", None),
+        ("http://[::1]/", None),
+        ("http://localhost:8470/", None),
+    ],
+)
+async def test_a_page_read_names_its_site_for_anyone_only_when_it_is_public(url: str, site: str | None) -> None:
+    """What the person sees while the assistant reads it: a public site by its name, never an address or a name of the
+    household's network."""
+    async with WebPages(FileReader()) as pages:
+        [tool] = pages.tools()
+    assert tool.site_of({"url": url}) == site

@@ -20,8 +20,7 @@ from typing import Any
 
 from pydantic import Field
 
-from nestor.adapters.common.availability import Availability
-from nestor.core import ProviderError, utc_now
+from nestor.core import Availability, ProviderError, utc_now
 from nestor.core.i18n import Message
 from nestor.modules.channels import (
     IMAGE_TYPES,

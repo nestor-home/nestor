@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from nestor.core import Capabilities, Event, PersonId, ProviderError
-from nestor.modules.channels import Address, Attachment, AttachmentKind, InboundMessage, Medium, Sender
+from nestor.modules.channels import Address, Attachment, AttachmentKind, ChatChannel, InboundMessage, Medium, Sender
 from nestor.modules.cognition import Executor, Outcome, Progress, TaskState
 from nestor.modules.cognition.delegation import Assignment, TaskReminded, TurnDelivered, TurnEnded
 from nestor.modules.cognition.delegation.service import TaskManager
@@ -31,8 +31,16 @@ from nestor.modules.conversation import (
     Source,
 )
 from nestor.modules.conversation.persona import MUST_TELL
-from nestor.modules.household import Account, Household, Person
-from nestor.modules.initiative import Courier, Delivered, DeliveryFailed, DeliveryWithheld, Returns, ToolResultDelivered
+from nestor.modules.household import Account, Household, Person, Reach
+from nestor.modules.initiative import (
+    Courier,
+    Delivered,
+    DeliveryFailed,
+    DeliveryWithheld,
+    Returns,
+    ToolResultDelivered,
+    Undelivered,
+)
 from nestor.modules.initiative.returns import REMINDERS, TICK_S
 from nestor.modules.journal import Journal
 from nestor.testing.channels import InMemoryChannel
@@ -48,6 +56,7 @@ MATHIS = Person(
     accounts=(Account.parse("telegram:42"),),
     reach=TELEGRAM,
 )
+LEA = Person(id=PersonId("lea"), name="Léa")  # no other written channel than the web, once she has an account
 
 
 class VoiceChannel(InMemoryChannel):
@@ -81,11 +90,12 @@ class Home:
         tools: Iterable[Tool] = (),
         tool_wait_s: float = 0.05,
         executors: Iterable[Executor] = (),
+        signed_up: Iterable[PersonId] = (),
     ) -> None:
         """`journal`: another home's, to start again on what it wrote (a restart); `executors` beside the scripted
-        ones: one that reports, one that fails, one that asks."""
+        ones: one that reports, one that fails, one that asks; `signed_up`: who has an account to read the web."""
         self.journal = journal or Journal(MemoryEventLog())
-        self.household = Household([MATHIS])
+        self.household = Household([MATHIS, LEA])
         self.model = model or ScriptedModel(*["Ton analyse est finie : tout est vert."] * 3)
         self.blobs = MemoryBlobStore()
         self.agent = Agent(
@@ -98,8 +108,9 @@ class Home:
             settings=AgentSettings(written_tool_wait_s=tool_wait_s),
         )
         self.voice = voice or VoiceChannel()
-        self.telegram = InMemoryChannel("telegram")
-        self.courier = Courier(self.journal, self.agent, [self.voice, self.telegram])
+        self.telegram, self.web = InMemoryChannel("telegram"), ChatChannel("web")
+        reach = Reach(thread=self.web.thread, signed_up=frozenset(signed_up).__contains__)
+        self.courier = Courier(self.journal, self.agent, [self.voice, self.telegram, self.web], reach=reach)
         reports, fails, asks = (
             ScriptedExecutor("tout est vert"),
             ScriptedExecutor(error="boom"),
@@ -333,6 +344,32 @@ async def test_an_undeliverable_result_is_logged_and_retried_later() -> None:
     async with home.returns():
         pass
     assert len(home.telegram.sent) == 1
+
+
+@pytest.mark.parametrize("signed_up", [True, False])
+async def test_a_turn_given_from_the_admin_is_written_in_the_web_thread_of_whoever_gave_it(signed_up: bool) -> None:
+    """Someone with no other written channel reads Nestor on the web once they have an account. With nowhere at all to
+    write, the result is given up on: nothing piles up for a later start."""
+    home = Home(signed_up=[LEA.id] if signed_up else [])
+    async with home.returns():
+        task_id = await home.task(owner=LEA.id)
+        await delivered(home.journal)  # its first turn, said in the salon where it was asked
+    async with TaskManager(home.journal, home.executors, blobs=home.blobs) as tasks:  # from the admin's task page
+        await tasks.direct(task_id, "Et les tests ?", by=LEA.id)
+        await turn_ended(tasks.journal, task_id)
+    for _ in range(2):  # then a restart
+        async with home.returns():
+            pass
+
+    thread = Address("web", LEA.id)
+    written = [t.text for t in await home.journal.history(AssistantTurn, session=thread.session)]
+    failed = await home.journal.history(DeliveryFailed)
+    if signed_up:
+        assert (written, failed) == (["Ton analyse est finie : tout est vert."], [])
+    else:
+        assert written == [] and [(f.person, f.reason) for f in failed] == [(LEA.id, Undelivered.NOWHERE)], (
+            "tried once, never again"
+        )
 
 
 async def test_a_result_with_nothing_to_tell_is_withheld_once_and_never_brought_back() -> None:

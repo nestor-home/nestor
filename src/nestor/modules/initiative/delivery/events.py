@@ -27,10 +27,19 @@ class DeliveryWithheld(Event, event_type="initiative.withheld"):
     reason: str = ""
 
 
+class Undelivered(StrEnum):
+    """Why nothing took a notification."""
+
+    NOWHERE = "nowhere"  # no place to say it nor to write it: it is never brought back, nothing piles up for later
+    NOT_TAKEN = "not_taken"  # the places tried could not take it, or the model could not write it for them
+
+
 class DeliveryFailed(Event, event_type="initiative.undeliverable"):
-    """Nowhere took it: no channel could, the model could not write it, or it wrote nothing where it had to tell."""
+    """Nowhere took it (`reason`): no place to say nor write it, or none of those tried could (no channel could, the
+    model could not write it, or it wrote nothing where it had to tell)."""
 
     about: About
+    reason: Undelivered
     tried: tuple[Address, ...]
     person: PersonId | None = None
 

@@ -14,8 +14,14 @@ from nestor.core.i18n import Message
 from nestor.modules.channels import Address, AttachmentKind, Channel, Medium
 from nestor.modules.conversation import About, Agent, Notification, Silence, UserTurn
 from nestor.modules.home import PresenceSource
-from nestor.modules.household import Person
-from nestor.modules.initiative.delivery.events import Delivered, DeliveryConsidered, DeliveryFailed, DeliveryWithheld
+from nestor.modules.household import Person, Reach
+from nestor.modules.initiative.delivery.events import (
+    Delivered,
+    DeliveryConsidered,
+    DeliveryFailed,
+    DeliveryWithheld,
+    Undelivered,
+)
 from nestor.modules.initiative.delivery.policy import DeliveryPolicy, Plan
 from nestor.modules.journal import FileRef, Journal
 
@@ -62,6 +68,7 @@ class Courier(Component):
         channels: Iterable[Channel],
         *,
         policy: DeliveryPolicy | None = None,
+        reach: Reach,
         presence: PresenceSource | None = None,
         silenced: Callable[[str], bool] = lambda _room: False,
         follow_up_after_s: float = 180.0,
@@ -70,6 +77,7 @@ class Courier(Component):
         self.silenced = silenced  # whether a room is under do not disturb
         self.channels: Mapping[str, Channel] = {c.channel_id: c for c in channels}
         self.policy = policy or DeliveryPolicy()
+        self.reach = reach  # where each person is written to
         self.presence = presence
         self.follow_up_after_s = follow_up_after_s
         self._follow_ups: dict[asyncio.Task[None], FollowUp] = {}
@@ -92,7 +100,6 @@ class Courier(Component):
         unprompted: bool,
         origin: Address | None = None,
         written: bool = False,
-        private: bool = False,
         to: Address | None = None,
     ) -> Sent | None:
         """Deliver now what `notification` brings to `person`; returns where and whether the agent told something
@@ -104,14 +111,17 @@ class Courier(Component):
         asked (a slow tool's result, a task's, a confirmation's); only then does presence choose the place, and is
         what was said aloud and got no reaction written after a while.
         `to` is a place asked for (a channel someone named): it is written there, whatever the policy.
-        `private`: its content is the person's (a mail): aloud, others may hear, so the room only hears that something
-        waits for them once the content is written; aloud in full only with nowhere to write. Files (a document a
-        task made) cannot be said either: written with them, and the room hears what it brings."""
+        A private notification (`Notification.private`: its content is the person's, a mail): aloud, others may hear, so
+        the room only hears that something waits for them once the content is written; aloud in full only with nowhere
+        to write. Files (a document a task made) cannot be said either: written with them, and the room hears what it
+        brings."""
+        private = notification.private is not None
         plan = (
             Plan(spoken=None, written=to, reason=Message.of("delivery-place-asked", channel=to.channel))
             if to
             else self.policy.plan(
                 person,
+                reach=self.reach.written(person) if person else None,
                 channels=self.channels.values(),
                 presence=self.presence.presence() if self.presence else None,
                 origin=origin,
@@ -166,7 +176,11 @@ class Courier(Component):
         tried = tuple(a for a in (plan.spoken, plan.written) if a)
         await self.journal.publish(
             DeliveryFailed(
-                source=self.name, about=notification.about, tried=tried, person=person.id if person else None
+                source=self.name,
+                about=notification.about,
+                reason=Undelivered.NOT_TAKEN if tried else Undelivered.NOWHERE,
+                tried=tried,
+                person=person.id if person else None,
             )
         )
         return None

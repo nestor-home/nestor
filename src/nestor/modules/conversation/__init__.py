@@ -5,6 +5,7 @@ messaging share one assistant and one memory.
 """
 
 from nestor.modules.conversation.attachments import Attachments
+from nestor.modules.conversation.compaction import Compaction
 from nestor.modules.conversation.conversations import Conversations
 from nestor.modules.conversation.events import (
     AnswerAttached,
@@ -12,7 +13,7 @@ from nestor.modules.conversation.events import (
     AnswerFailed,
     AnswerWithheld,
     AssistantTurn,
-    ConversationTitled,
+    ConversationCompacted,
     HandledAtHome,
     NotificationTurn,
     PassedByHome,
@@ -41,7 +42,7 @@ from nestor.modules.conversation.service import (
     Silence,
 )
 from nestor.modules.conversation.speakers import Speakers
-from nestor.modules.conversation.titles import ConversationTitles
+from nestor.modules.conversation.transcript import transcript
 from nestor.modules.conversation.types import (
     SILENT,
     About,
@@ -71,9 +72,9 @@ __all__ = [
     "AssistantTurn",
     "Attached",
     "Attachments",
+    "Compaction",
     "ContextProvider",
-    "ConversationTitled",
-    "ConversationTitles",
+    "ConversationCompacted",
     "Conversations",
     "DocumentReader",
     "Draft",
@@ -107,4 +108,5 @@ __all__ = [
     "TurnContext",
     "UserTurn",
     "WhoIsHome",
+    "transcript",
 ]

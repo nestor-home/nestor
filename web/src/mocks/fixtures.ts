@@ -24,6 +24,7 @@ import type {
   Person,
   PersonRef,
   Place,
+  PushDevice,
   Retired,
   Retirement,
   Role,
@@ -1942,6 +1943,22 @@ const KEYS: Record<string, Executors["executors"][number]["key"]> = {
   hermes: { issued_at: minutes(60 * 24 * 3), last_used_at: minutes(42) },
   codex: { issued_at: minutes(60 * 24 * 6), last_used_at: minutes(60 * 5) },
 };
+
+/** The devices that take each account's notifications: Mathis's phone, added from the home screen. */
+export function pushDevices(): MockPushDevice[] {
+  return [
+    {
+      account_id: "acc-mathis",
+      id: "dev-iphone",
+      label: "Safari · iPhone",
+      endpoint: "https://web.push.apple.com/QOa4mNw-iPhone-de-Mathis",
+      created_at: minutes(60 * 24 * 12),
+      last_success_at: minutes(35),
+    },
+  ];
+}
+
+export type MockPushDevice = PushDevice & { account_id: string };
 
 /**
  * The executors of the file and their keys for Nestor's MCP server, served at the admin's public address: Hermes

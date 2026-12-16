@@ -50,8 +50,7 @@ from mcp.types import Tool as RemoteTool
 from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 
 from nestor import __version__
-from nestor.adapters.common.availability import Availability
-from nestor.core import Health, ProviderError
+from nestor.core import Availability, Health, ProviderError
 from nestor.core.i18n import Message
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, SensitiveWhen, Tool, ToolContext, ToolFailed, ToolProvider

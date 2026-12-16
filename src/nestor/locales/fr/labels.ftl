@@ -169,9 +169,9 @@ model-type-help = { $type ->
 usage-purpose = { $purpose ->
     [turn] réponses
     [notification] notifications
-    [title] titres
     [alert] alertes
     [consolidation] mémoire
+    [compaction] conversations longues
     [indexing] recherche dans la mémoire
     [enrollment] enregistrement de voix
     [task] tâches

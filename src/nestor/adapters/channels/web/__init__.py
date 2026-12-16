@@ -1,4 +1,5 @@
-"""The admin's chat as a channel: `kind: web`. The chat itself is the domain's (`ChatChannel`); the admin serves it."""
+"""The web as a channel, `kind: web`: Nestor's own written channel, one thread per person with an account, served by the
+admin. Someone without `reach` is written to there. The thread itself is the domain's (`ChatChannel`)."""
 
 from nestor.adapters.channels.web.settings import WebSettings, build
 from nestor.modules.system.selfmap import Card
@@ -10,7 +11,9 @@ plugin = Plugin(
     WebSettings,
     build,
     card=Card(
-        summary="People chat with Nestor in the admin, with files and voice messages.", docs="channels#choose-channels"
+        summary="Each person has one thread with Nestor in the admin, with files and voice messages; Nestor writes "
+        "there to whoever has no other written channel.",
+        docs="channels#choose-channels",
     ),
 )
 

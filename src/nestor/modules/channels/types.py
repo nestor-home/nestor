@@ -23,6 +23,16 @@ class Signal(Enum):
     FAILED = "failed"  # the assistant could not answer
 
 
+@dataclass(frozen=True, slots=True)
+class Working:
+    """The assistant began using a tool, between two messages of its answer: what a surface that shows it at work says
+    of it ("searching…", the site it reads). Nothing private: the tool's name, and `site`, the public site the call
+    reads, when its tool says one (`Tool.site`)."""
+
+    tool: str
+    site: str | None = None
+
+
 LONGEST_SILENCE_S = 7 * 24 * 3600.0  # what a channel may set as the silence that ends a conversation, at most
 
 
@@ -88,7 +98,7 @@ class Exchange:
 @dataclass(frozen=True, slots=True)
 class Sender:
     """The author as the channel knows them; the runtime maps `id` to a person of the household through their accounts,
-    unless the channel signed the person in itself and names them (`person`: the admin's chat)."""
+    unless the channel signed the person in itself and names them (`person`: the web)."""
 
     id: str
     name: str | None = None

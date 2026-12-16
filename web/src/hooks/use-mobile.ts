@@ -1,7 +1,7 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
 
 /** Whether a media query holds, following it as the window changes (false where there is no `matchMedia`). */
-function useMedia(query: string): boolean {
+export function useMedia(query: string): boolean {
   const subscribe = useCallback(
     (changed: () => void) => {
       if (typeof matchMedia !== "function") return () => {};
@@ -18,6 +18,11 @@ function useMedia(query: string): boolean {
 export function useIsMobile(): boolean {
   return useMedia("(max-width: 767px)");
 }
+/** The person asked their system for less motion: what moves holds still. */
+export function useReducedMotion(): boolean {
+  return useMedia("(prefers-reduced-motion: reduce)");
+}
+
 const FOLDED = "nestor.rail.folded";
 
 /**

@@ -347,36 +347,6 @@
             "help": "Pour les réponses écrites. Par défaut, le modèle à l'oral."
           }
         },
-        "titles": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Titles",
-          "x-nestor": {
-            "field": "titles",
-            "title_id": "config-agent-titles",
-            "help_id": "config-agent-titles-help",
-            "fallback_title_id": "config-field-titles",
-            "secret": false,
-            "secret_values": false,
-            "advanced": false,
-            "group": "agent",
-            "reference": "models",
-            "model_type": "language",
-            "brands": null,
-            "suggest_keys": null,
-            "suggest_values": null,
-            "variants": null,
-            "title": "Modèle des titres",
-            "help": "Titre chaque conversation à partir de son premier échange, pour les listes. Un petit modèle suffit ; par défaut, le modèle à l'écrit."
-          }
-        },
         "transcription": {
           "anyOf": [
             {
@@ -595,6 +565,81 @@
             "variants": null,
             "title": "Taille d'un résultat d'outil (caractères)",
             "help": "Un résultat plus long est mis de côté : le modèle en voit le début et la fin, et lit la suite au besoin."
+          }
+        },
+        "history_events": {
+          "default": 60,
+          "maximum": 1000,
+          "minimum": 10,
+          "title": "History Events",
+          "type": "integer",
+          "x-nestor": {
+            "field": "history_events",
+            "title_id": "config-agent-history_events",
+            "help_id": "config-agent-history_events-help",
+            "fallback_title_id": "config-field-history_events",
+            "secret": false,
+            "secret_values": false,
+            "advanced": true,
+            "group": "agent",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Conversation relue à chaque tour (événements)",
+            "help": "Les derniers messages, appels d'outils et réponses de la conversation que le modèle relit à chaque tour."
+          }
+        },
+        "compact_after_events": {
+          "default": 40,
+          "maximum": 1000,
+          "minimum": 4,
+          "title": "Compact After Events",
+          "type": "integer",
+          "x-nestor": {
+            "field": "compact_after_events",
+            "title_id": "config-agent-compact_after_events",
+            "help_id": "config-agent-compact_after_events-help",
+            "fallback_title_id": "config-field-compact_after_events",
+            "secret": false,
+            "secret_values": false,
+            "advanced": true,
+            "group": "agent",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Résumer après (événements)",
+            "help": "Au-delà de ce nombre d'événements depuis le dernier résumé, le début de la conversation est résumé en arrière-plan. Inférieur à la conversation relue à chaque tour."
+          }
+        },
+        "compact_keeps_events": {
+          "default": 16,
+          "maximum": 1000,
+          "minimum": 2,
+          "title": "Compact Keeps Events",
+          "type": "integer",
+          "x-nestor": {
+            "field": "compact_keeps_events",
+            "title_id": "config-agent-compact_keeps_events",
+            "help_id": "config-agent-compact_keeps_events-help",
+            "fallback_title_id": "config-field-compact_keeps_events",
+            "secret": false,
+            "secret_values": false,
+            "advanced": true,
+            "group": "agent",
+            "reference": null,
+            "model_type": null,
+            "brands": null,
+            "suggest_keys": null,
+            "suggest_values": null,
+            "variants": null,
+            "title": "Gardés mot pour mot (événements)",
+            "help": "La fin de la conversation que le résumé laisse telle quelle, à partir d'un message de la personne."
           }
         }
       },

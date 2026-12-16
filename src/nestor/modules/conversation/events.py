@@ -52,16 +52,19 @@ class NotificationTurn(Event, event_type="conversation.turn.notification"):
     person: PersonId | None = None
     thread: str | None = None  # what it continues (`Notification.thread`)
     seen: tuple[FileRef, ...] = ()  # pictures a tool took, for the model to look at (`Notification.seen`)
+    private: str | None = None  # all that may show of it where others may see (`Notification.private`)
 
 
 class AssistantTurn(Event, event_type="conversation.turn.assistant"):
     """What the user actually received: on voice, only the part played before an interruption. In the turn it
-    answers: a person's message, or a notification of Nestor's (an unprompted message)."""
+    answers: a person's message, or a notification of Nestor's (an unprompted message), whose `private` it carries:
+    all that may show of it where others may see (a notification on a locked phone)."""
 
     address: Address
     text: str
     interrupted: bool = False
     exchange: Exchange | None = None  # None outside a turn: composed, or cut before its turn began
+    private: str | None = None
 
 
 class AnswerWithheld(Event, event_type="conversation.turn.withheld"):
@@ -104,6 +107,17 @@ class AnswerFailed(Event, event_type="conversation.turn.failed"):
     exchange: Exchange
 
 
+class ConversationCompacted(Event, event_type="conversation.compacted"):
+    """The start of a long conversation, summed up for the model in place of its turns (`Compaction`): `summary`
+    covers every turn up to `through` (a turn id) and the earlier summary of it, if any. Only that conversation's
+    history reads it."""
+
+    address: Address
+    conversation_id: str
+    through: str
+    summary: str
+
+
 class AnswerCut(Event, event_type="conversation.turn.cut"):
     """The user cut in while a fully written answer was still being spoken: only `heard` reached them."""
 
@@ -119,10 +133,3 @@ class AnswerAttached(Event, event_type="conversation.turn.attached"):
     answer: str  # id of the AssistantTurn
     files: tuple[Attached, ...]
     exchange: Exchange | None = None
-
-
-class ConversationTitled(Event, event_type="conversation.titled"):
-    """A conversation got its title, written from its first exchange: what lists show for it."""
-
-    conversation_id: str
-    title: str

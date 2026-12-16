@@ -31,6 +31,9 @@ class MemoryEventLog(EventLog):
             found.reverse()
         return found[: query.limit] if query.limit is not None else found
 
+    async def count(self, query: LogQuery) -> int:
+        return len(await self.read(query))
+
 
 def _matches(entry: Entry, query: LogQuery) -> bool:
     record = entry.record
@@ -40,7 +43,6 @@ def _matches(entry: Entry, query: LogQuery) -> bool:
         and (query.before is None or entry.position < query.before)
         and (query.types is None or entry.type in query.types)
         and (query.session is None or record["session"] == query.session)
-        and (query.sessions_under is None or str(record["session"] or "").startswith(query.sessions_under))
         and (query.since is None or at >= query.since)
         and (query.until is None or at < query.until)
     )
@@ -109,14 +111,6 @@ class EventLogContract:
             )
         assert labels(found) == ["kept"]
 
-    async def test_sessions_are_read_by_the_start_of_their_id(self) -> None:
-        async with self.event_log() as log:
-            for session in ("web:lea/1", "web:lea/2", "web:leo/1", "web:lea"):
-                await log.append(Probe(source="test", label=session, session=SessionId(session)))
-            await log.append(Probe(source="test", label="none"))
-            found = await log.read(LogQuery(sessions_under="web:lea/"))
-        assert labels(found) == ["web:lea/1", "web:lea/2"]
-
     async def test_reading_pages_through_the_log(self) -> None:
         async with self.event_log() as log:
             for i in range(5):
@@ -136,6 +130,19 @@ class EventLogContract:
             between = await log.read(LogQuery(after=positions[0], before=positions[3]))
         assert labels(page) == ["p2", "p1"]
         assert labels(between) == ["p1", "p2"]
+
+    async def test_a_count_says_how_many_a_read_would_return(self) -> None:
+        async with self.event_log() as log:
+            positions = [
+                await log.append(Probe(source="test", label=f"p{i}", session=SessionId("a"))) for i in range(4)
+            ]
+            await log.append(Probe(source="test", label="elsewhere", session=SessionId("b")))
+            await log.append(_Other(source="test", session=SessionId("a")))
+            probes = frozenset({"testing.probe"})
+            assert await log.count(LogQuery(types=probes, session=SessionId("a"))) == 4
+            assert await log.count(LogQuery(types=probes, session=SessionId("a"), after=positions[1])) == 2
+            assert await log.count(LogQuery(types=probes, session=SessionId("a"), limit=3)) == 3, "at most `limit`"
+            assert await log.count(LogQuery(types=probes, session=SessionId("c"))) == 0
 
     async def test_an_empty_log_reads_as_empty(self) -> None:
         async with self.event_log() as log:

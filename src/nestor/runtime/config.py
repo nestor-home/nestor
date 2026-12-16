@@ -325,7 +325,6 @@ class AgentConfig(Section):
 
     spoken: str | None = Field(default=None, json_schema_extra=LANGUAGE_MODEL)  # the voice: first words fast
     written: str | None = Field(default=None, json_schema_extra=LANGUAGE_MODEL)  # writing allows a few seconds
-    titles: str | None = Field(default=None, json_schema_extra=LANGUAGE_MODEL)  # titles conversations: a small one
     transcription: str | None = Field(default=None, json_schema_extra=TRANSCRIPTION_MODEL)
     speech: str | None = Field(default=None, json_schema_extra=SPEECH_MODEL)
     images: str | None = Field(default=None, json_schema_extra=IMAGE_MODEL)
@@ -337,6 +336,18 @@ class AgentConfig(Section):
     written_tool_wait_s: float = Field(default=_AGENT.written_tool_wait_s, gt=0, le=600)
     # past this, a tool's result goes to the blob store and the turn keeps its start and end
     tool_result_chars: int = Field(default=RESULT_CHARS, ge=1000, le=200_000)
+    # the latest events of its conversation a turn reads; past `compact_after_events` since its last summary, the start
+    # of a conversation is summed up in the background, `compact_keeps_events` or so staying word for word
+    history_events: int = Field(default=_AGENT.history_events, ge=10, le=1000, json_schema_extra=ADVANCED)
+    compact_after_events: int = Field(default=_AGENT.compact_after_events, ge=4, le=1000, json_schema_extra=ADVANCED)
+    compact_keeps_events: int = Field(default=_AGENT.compact_keeps_events, ge=2, le=1000, json_schema_extra=ADVANCED)
+
+    @model_validator(mode="after")
+    def _compaction(self) -> "AgentConfig":
+        # a summary that keeps up must leave the turns after it within what a turn reads, or the middle falls off
+        if not self.compact_keeps_events < self.compact_after_events < self.history_events:
+            raise ValueError("compact_keeps_events < compact_after_events < history_events, or turns are left out")
+        return self
 
 
 class AlertsConfig(Section):
@@ -464,7 +475,6 @@ class NestorConfig(Section):
             {
                 "spoken": value.spoken,
                 "written": value.written,
-                "titles": value.titles,
                 "transcription": value.transcription,
                 "speech": value.speech,
                 "images": value.images,
@@ -492,7 +502,7 @@ class NestorConfig(Section):
         return value
 
     def roles(self, answering: Collection[str]) -> dict[str, str]:
-        """The key of the model each role uses, defaults applied: `spoken`, `written`, `titles`, `alerts`,
+        """The key of the model each role uses, defaults applied: `spoken`, `written`, `alerts`,
         `consolidation`.
         `answering` are the models that answer (not those that embed): with a single one, every role takes it. A model
         that is only some model's fallback does not count: it answers when that one fails."""
@@ -511,7 +521,6 @@ class NestorConfig(Section):
         return {
             "spoken": self.agent.spoken or written,
             "written": written,
-            "titles": self.agent.titles or written,
             "alerts": self.alerts.model or written,
             "consolidation": self.memory.consolidation or written,
         }

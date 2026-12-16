@@ -2603,21 +2603,52 @@
         }
       }
     },
-    "/api/v1/chats": {
+    "/api/v1/chat": {
       "get": {
         "tags": [
           "chat"
         ],
-        "summary": "List Chats",
-        "description": "The caller's chats, the latest first.",
-        "operationId": "listChats",
+        "summary": "Get Chat",
+        "description": "The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first;\nhow far it was read and what Nestor wrote since.",
+        "operationId": "getChat",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChatsOut"
+                  "$ref": "#/components/schemas/ChatThreadOut"
                 }
               }
             }
@@ -2705,7 +2736,316 @@
         }
       }
     },
-    "/api/v1/chats/mentions": {
+    "/api/v1/chat/unread": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Get Chat Unread",
+        "description": "The thread's session, how far the caller read it and what Nestor wrote there since: what the sidebar counts.",
+        "operationId": "getChatUnread",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatUnreadOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/seen": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Mark Chat Seen",
+        "description": "The page showed the thread up to `position`; never moves back.",
+        "operationId": "markChatSeen",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatSeenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatUnreadOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/viewing": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Mark Chat Viewing",
+        "description": "The thread is in front of the person (the page is visible and focused): nothing rings on their devices for the\nnext 45 seconds. The page says it on opening, every 20 seconds while it stays, and when it is in front again.",
+        "operationId": "markChatViewing",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/mentions": {
       "get": {
         "tags": [
           "chat"
@@ -2811,149 +3151,23 @@
         }
       }
     },
-    "/api/v1/chats/{chat}": {
-      "get": {
-        "tags": [
-          "chat"
-        ],
-        "summary": "Get Chat",
-        "description": "A chat's messages, oldest first, with the tools called on the way; empty for a chat not started yet.",
-        "operationId": "getChat",
-        "parameters": [
-          {
-            "name": "chat",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "[A-Za-z0-9_-]{1,64}",
-              "title": "Chat"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatThreadOut"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Content",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Bad Gateway",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/chats/{chat}/messages": {
+    "/api/v1/chat/messages": {
       "post": {
         "tags": [
           "chat"
         ],
         "summary": "Post Chat Message",
-        "description": "Write in a chat (it starts with its first message) and stream the answer. The answer goes on if the page is\nleft: `GET /chats/{chat}/answer` follows it again. 409 while the previous answer is still being written.",
+        "description": "Write in the thread and stream the answer. The answer goes on if the page is left: `GET /chat/answer` follows\nit again. 409 while the previous answer is still being written.",
         "operationId": "postChatMessage",
-        "parameters": [
-          {
-            "name": "chat",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "[A-Za-z0-9_-]{1,64}",
-              "title": "Chat"
-            }
-          }
-        ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ChatMessageIn"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -3050,26 +3264,14 @@
         }
       }
     },
-    "/api/v1/chats/{chat}/answer": {
+    "/api/v1/chat/answer": {
       "get": {
         "tags": [
           "chat"
         ],
         "summary": "Follow Chat Answer",
-        "description": "The answer being written in a chat, from its start; 204 when none is.",
+        "description": "The answer being written in the thread, from its start; 204 when none is.",
         "operationId": "followChatAnswer",
-        "parameters": [
-          {
-            "name": "chat",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "[A-Za-z0-9_-]{1,64}",
-              "title": "Chat"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "The answer as it is written: one `ChatStreamOut` per line, `done` last",
@@ -3165,7 +3367,7 @@
         }
       }
     },
-    "/api/v1/chats/{chat}/stop": {
+    "/api/v1/chat/stop": {
       "post": {
         "tags": [
           "chat"
@@ -3173,15 +3375,426 @@
         "summary": "Stop Chat Answer",
         "description": "Stop the answer being written: what was written so far stays, marked as stopped.",
         "operationId": "stopChatAnswer",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/push": {
+      "get": {
+        "tags": [
+          "push"
+        ],
+        "summary": "Get Push",
+        "operationId": "getPush",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/push/devices": {
+      "get": {
+        "tags": [
+          "push"
+        ],
+        "summary": "List Push Devices",
+        "description": "The caller's devices that take notifications, oldest first.",
+        "operationId": "listPushDevices",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PushDeviceOut"
+                  },
+                  "type": "array",
+                  "title": "Response Listpushdevices"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "push"
+        ],
+        "summary": "Add Push Device",
+        "description": "Turn notifications on for the device the browser subscribed from; subscribing it again replaces it.",
+        "operationId": "addPushDevice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushDeviceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushDeviceOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/push/devices/{device_id}": {
+      "delete": {
+        "tags": [
+          "push"
+        ],
+        "summary": "Remove Push Device",
+        "description": "Turn notifications off for one of the caller's devices.",
+        "operationId": "removePushDevice",
         "parameters": [
           {
-            "name": "chat",
+            "name": "device_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "[A-Za-z0-9_-]{1,64}",
-              "title": "Chat"
+              "title": "Device Id"
             }
           }
         ],
@@ -15741,9 +16354,9 @@
         "enum": [
           "turn",
           "notification",
-          "title",
           "alert",
           "consolidation",
+          "compaction",
           "indexing",
           "enrollment",
           "task",
@@ -15967,17 +16580,6 @@
           "role": {
             "$ref": "#/components/schemas/ChatRole"
           },
-          "turn": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Turn"
-          },
           "text": {
             "type": "string",
             "title": "Text"
@@ -15999,16 +16601,6 @@
           "interrupted": {
             "type": "boolean",
             "title": "Interrupted"
-          },
-          "tool": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ChatToolOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "type": "object",
@@ -16017,80 +16609,60 @@
           "id",
           "at",
           "role",
-          "turn",
           "text",
           "files",
           "mentions",
-          "interrupted",
-          "tool"
+          "interrupted"
         ],
         "title": "ChatMessageOut"
-      },
-      "ChatOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "files": {
-            "items": {
-              "$ref": "#/components/schemas/AttachmentKind"
-            },
-            "type": "array",
-            "title": "Files"
-          },
-          "started_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Started At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          },
-          "answering": {
-            "type": "boolean",
-            "title": "Answering"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "title",
-          "files",
-          "started_at",
-          "updated_at",
-          "answering"
-        ],
-        "title": "ChatOut"
       },
       "ChatRole": {
         "type": "string",
         "enum": [
           "person",
           "assistant",
-          "note",
-          "failed",
-          "tool"
+          "failed"
         ],
         "title": "ChatRole"
+      },
+      "ChatSeenIn": {
+        "properties": {
+          "position": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Position"
+          }
+        },
+        "type": "object",
+        "required": [
+          "position"
+        ],
+        "title": "ChatSeenIn"
       },
       "ChatStreamOut": {
         "properties": {
           "type": {
             "type": "string",
             "enum": [
+              "said",
               "text",
               "end",
+              "working",
               "failed",
               "done"
             ],
             "title": "Type"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           },
           "text": {
             "anyOf": [
@@ -16113,65 +16685,8 @@
               }
             ],
             "title": "Last"
-          }
-        },
-        "type": "object",
-        "required": [
-          "type"
-        ],
-        "title": "ChatStreamOut",
-        "description": "One line of an answer's stream: `text` words of the message being written, `end` that message complete\n(`last`: no other follows), `failed` the answer broke off, `done` the stream is over."
-      },
-      "ChatThreadOut": {
-        "properties": {
-          "chat": {
-            "type": "string",
-            "title": "Chat"
           },
-          "session": {
-            "type": "string",
-            "title": "Session"
-          },
-          "messages": {
-            "items": {
-              "$ref": "#/components/schemas/ChatMessageOut"
-            },
-            "type": "array",
-            "title": "Messages"
-          },
-          "answering": {
-            "type": "boolean",
-            "title": "Answering"
-          }
-        },
-        "type": "object",
-        "required": [
-          "chat",
-          "session",
-          "messages",
-          "answering"
-        ],
-        "title": "ChatThreadOut"
-      },
-      "ChatToolOut": {
-        "properties": {
-          "call": {
-            "type": "string",
-            "title": "Call"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "state": {
-            "$ref": "#/components/schemas/ToolState"
-          },
-          "arguments": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Arguments"
-          },
-          "output": {
+          "tool": {
             "anyOf": [
               {
                 "type": "string"
@@ -16180,51 +16695,86 @@
                 "type": "null"
               }
             ],
-            "title": "Output"
+            "title": "Tool"
           },
-          "duration_s": {
+          "site": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Duration S"
+            "title": "Site"
           }
         },
         "type": "object",
         "required": [
-          "call",
-          "name",
-          "state",
-          "arguments",
-          "output",
-          "duration_s"
+          "type"
         ],
-        "title": "ChatToolOut"
+        "title": "ChatStreamOut",
+        "description": "One line of an answer's stream: first `said`, the message it answers (`id`, the thread's message it becomes);\nthen `text` words of the message being written, `end` that message complete (`last`: no other follows; `id`, the\nthread's message it becomes), `working` a tool Nestor began to use (`tool`, and `site`: the public site it reads),\n`failed` the answer broke off, `done` the stream is over."
       },
-      "ChatsOut": {
+      "ChatThreadOut": {
         "properties": {
-          "chats": {
+          "messages": {
             "items": {
-              "$ref": "#/components/schemas/ChatOut"
+              "$ref": "#/components/schemas/ChatMessageOut"
             },
             "type": "array",
-            "title": "Chats"
+            "title": "Messages"
           },
-          "sessions": {
-            "type": "string",
-            "title": "Sessions"
+          "before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "answering": {
+            "type": "boolean",
+            "title": "Answering"
+          },
+          "unread": {
+            "$ref": "#/components/schemas/ChatUnreadOut"
           }
         },
         "type": "object",
         "required": [
-          "chats",
-          "sessions"
+          "messages",
+          "before",
+          "answering",
+          "unread"
         ],
-        "title": "ChatsOut"
+        "title": "ChatThreadOut"
+      },
+      "ChatUnreadOut": {
+        "properties": {
+          "session": {
+            "type": "string",
+            "title": "Session"
+          },
+          "seen": {
+            "type": "integer",
+            "title": "Seen"
+          },
+          "unread": {
+            "type": "integer",
+            "title": "Unread"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session",
+          "seen",
+          "unread"
+        ],
+        "title": "ChatUnreadOut"
       },
       "ClientIn": {
         "properties": {
@@ -17173,6 +17723,9 @@
               "person_unknown",
               "provider_error",
               "provider_refused",
+              "push_device_unknown",
+              "push_subscription_invalid",
+              "push_unavailable",
               "restart_unconfirmed",
               "satellite_offline",
               "satellite_unknown",
@@ -20099,6 +20652,136 @@
         "title": "Purpose",
         "description": "Why a person opens a media session on a device."
       },
+      "PushDeviceIn": {
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "maxLength": 2048,
+            "title": "Endpoint"
+          },
+          "keys": {
+            "$ref": "#/components/schemas/PushKeysIn"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Label",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "endpoint",
+          "keys"
+        ],
+        "title": "PushDeviceIn",
+        "description": "A browser's push subscription (`PushSubscription.toJSON()`), and what the person knows the device by."
+      },
+      "PushDeviceOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "endpoint": {
+            "type": "string",
+            "title": "Endpoint"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "endpoint",
+          "created_at",
+          "last_success_at"
+        ],
+        "title": "PushDeviceOut"
+      },
+      "PushKeysIn": {
+        "properties": {
+          "p256dh": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "P256Dh"
+          },
+          "auth": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Auth"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "p256dh",
+          "auth"
+        ],
+        "title": "PushKeysIn"
+      },
+      "PushOut": {
+        "properties": {
+          "public_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Key"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushUnavailable"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "public_key",
+          "unavailable"
+        ],
+        "title": "PushOut",
+        "description": "What a browser subscribes with (`applicationServerKey`), or why notifications cannot be turned on."
+      },
+      "PushUnavailable": {
+        "type": "string",
+        "enum": [
+          "no_web",
+          "no_secret_key"
+        ],
+        "title": "PushUnavailable",
+        "description": "Why notifications cannot be turned on."
+      },
       "QuietHoursIO": {
         "properties": {
           "days": {
@@ -21727,16 +22410,6 @@
           "enabled"
         ],
         "title": "ToolOut"
-      },
-      "ToolState": {
-        "type": "string",
-        "enum": [
-          "running",
-          "done",
-          "failed",
-          "background"
-        ],
-        "title": "ToolState"
       },
       "TotalsOut": {
         "properties": {

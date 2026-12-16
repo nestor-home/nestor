@@ -226,15 +226,16 @@ export function mockCalls(now: Date = new Date()): MockCall[] {
         } else {
           answer(moment, "sonnet", whole(1, rand() < 0.25 ? 5 : 3), who);
         }
-        if (channel === "web" && rand() < 0.6) {
+        if (rand() < 0.06) {
+          // a long conversation's start summed up, so that the model reads the summary rather than every turn
           calls.push(
             call(
               new Date(moment.getTime() + 20_000),
               "sonnet",
-              "title",
+              "compaction",
               {
-                input_tokens: whole(180, 420),
-                output_tokens: whole(6, 14),
+                input_tokens: whole(9_000, 16_000),
+                output_tokens: whole(400, 900),
               },
               who,
             ),

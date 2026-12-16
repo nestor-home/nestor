@@ -12,3 +12,7 @@ delivery-no-satellite = no satellite where { $person } may be
 delivery-do-not-disturb = do not disturb in the { $room }, where { $person } is: in writing
 delivery-answer-after-conversation = an answer, asked aloud in a conversation now over: in writing
 delivery-answer-asked-elsewhere = an answer, asked where none goes back: in writing
+
+# a notification on a person's devices for what Nestor wrote on their thread
+push-private = Something private came for you
+push-files = Sent you a file

@@ -17,6 +17,7 @@ from nestor.adapters.documents import FileReader
 from nestor.adapters.i18n import FluentLocalizer, catalogue_dirs
 from nestor.adapters.oauth import HttpxTokenEndpoint
 from nestor.adapters.prices import LiteLLMCatalogue
+from nestor.adapters.push import WebPushService
 from nestor.adapters.releases import HttpReleaseFeed, PipInstaller, probe
 from nestor.adapters.storage.file import FileBlobStore
 from nestor.adapters.storage.sqlite import (
@@ -26,6 +27,8 @@ from nestor.adapters.storage.sqlite import (
     SQLiteEpisodeStore,
     SQLiteEventLog,
     SQLiteMemoryStore,
+    SQLitePushSubscriptions,
+    SQLiteReadMarks,
     SQLiteUsageStore,
     SQLiteVault,
     SQLiteVectorIndex,
@@ -49,14 +52,14 @@ from nestor.modules.conversation import (
     Agent,
     AgentSettings,
     Attachments,
-    ConversationTitles,
+    Compaction,
     Mentions,
     ModelChoice,
     RunningNotes,
     Speakers,
 )
 from nestor.modules.home import Home, HomeContext, HomeMentions, PresenceSource
-from nestor.modules.household import Account, Household, Person, SharedAccount
+from nestor.modules.household import Account, Household, Person, Reach, SharedAccount
 from nestor.modules.identity import Departures, SpeakerModel, Voices
 from nestor.modules.initiative import (
     AlertBook,
@@ -80,6 +83,7 @@ from nestor.modules.journal import Journal
 from nestor.modules.memory import Memories, SearchIndex, Tie, Ties, Upkeep
 from nestor.modules.memory.assistant import MemoryTools
 from nestor.modules.memory.episodes import Consolidator, Episodes
+from nestor.modules.push import WebPush
 from nestor.modules.satellites import LookTools, MediaSessions, Pairing, SatelliteHost, WakeWords
 from nestor.modules.system import ReleaseFeed, RestartRequested, Updates
 from nestor.modules.system.selfmap import AboutNestor
@@ -208,6 +212,12 @@ class Nestor:
         )
         if len({c.channel_id for c in self.channels}) != len(self.channels):
             raise ContractError("two channels have the same name: give each a distinct `name`")
+        # where each person is written to: their `reach`, else their thread on the web once they have an account
+        self.reach = Reach(
+            thread=self.chat.thread if self.chat else None,
+            signed_up=lambda person: self.accounts.of_person(person) is not None,
+        )
+        self.read_marks = SQLiteReadMarks(self.database)  # how far each account read its thread
         # tool providers and search engines, in the configuration's order
         self.tools = build_each(config.tools, "tools", Family.TOOLS, Component, registry, services, self.plugged)
         offered = offered_tools(self.tools)
@@ -280,6 +290,18 @@ class Nestor:
         )
         # executors reach Nestor's MCP server where the admin is: its public address, and keys kept in the vault
         public_url = config.admin.public_url if config.admin else None
+        # what Nestor writes on a person's thread rings on their devices; its key is kept in the vault
+        self.push_service = WebPushService(self.vault, public_url=public_url) if self.vault is not None else None
+        self.push = WebPush(
+            self.journal,
+            SQLitePushSubscriptions(self.database),
+            self.push_service,
+            web=self.chat,
+            account_of=self.accounts.of_person,
+            localizer=self.localizer,
+            locale=config.persona.locale,
+            title=config.persona.name,
+        )
         self.executor_keys: ExecutorKeys | None = None
         if public_url and self.vault is not None:
             url = f"{public_url.rstrip('/')}{MCP_PATH}"
@@ -342,7 +364,7 @@ class Nestor:
         )
         self.message_book = MessageBook(self.journal)
         kinds = {p.name: p.id for p in self.plugged if p.family is Family.CHANNEL}  # `Bot Mathis` is a `telegram`
-        message_tools = MessageTools(self.message_book, self.household, channels=kinds)
+        message_tools = MessageTools(self.message_book, self.household, channels=kinds, reach=self.reach)
         self.connector_tools = connector_tools = [ConnectorTools(self.connections)] if self.connections else []
         self.confirmations = Confirmations(self.journal, self.household, self.message_book)
         # what it is made of, read online where its documentation is
@@ -414,6 +436,9 @@ class Nestor:
                 spoken_tool_wait_s=config.agent.spoken_tool_wait_s,
                 written_tool_wait_s=config.agent.written_tool_wait_s,
                 addressed_wait_s=config.agent.addressed_wait_s,
+                history_events=config.agent.history_events,
+                compact_after_events=config.agent.compact_after_events,
+                compact_keeps_events=config.agent.compact_keeps_events,
             ),
         )
         initiative = config.initiative
@@ -427,6 +452,7 @@ class Nestor:
                 main_room=initiative.main_room,
                 timezone=config.persona.timezone,
             ),
+            reach=self.reach,
             presence=self.presence,
             silenced=self.do_not_disturb.silenced,
             follow_up_after_s=initiative.follow_up_after_s,
@@ -457,6 +483,14 @@ class Nestor:
             timezone=config.persona.timezone,
             known_chars=config.memory.shown_chars,
         )
+        self.compaction = Compaction(
+            self.agent.conversations,
+            model("memory.consolidation", roles["consolidation"]),
+            self.household,
+            assistant=config.persona.name,
+            timezone=config.persona.timezone,
+            settings=self.agent.settings,
+        )
         self.upkeep = (
             Upkeep(
                 self.journal,
@@ -471,13 +505,6 @@ class Nestor:
             if config.memory.upkeep_at is not None
             else None
         )
-        self.titles = ConversationTitles(
-            self.journal,
-            model("agent.titles", roles["titles"]),
-            [c.channel_id for c in self.channels if c.titled],
-            assistant=config.persona.name,
-            language=config.persona.locale,
-        )
         self.activity = ActivityMonitor(
             self.journal, self.agent.replies, self.tasks, quiet_hours=quiet_hours, timezone=config.persona.timezone
         )
@@ -490,7 +517,7 @@ class Nestor:
 
     @property
     def chat(self) -> ChatChannel | None:
-        """The chat a page serves (the admin's), when one is configured."""
+        """The web, Nestor's own written channel a page serves (the admin's), when one is configured."""
         return next((c for c in self.channels if isinstance(c, ChatChannel)), None)
 
     def spoken_channels(self) -> frozenset[str]:
@@ -529,6 +556,10 @@ class Nestor:
             self.accounts.verifiers,
             self.accounts.activity,
             self.accounts,
+            self.read_marks,
+            *([self.push_service] if self.push_service else []),  # after the vault that keeps its key
+            self.push.subscriptions,
+            self.push,  # before anything writes on a thread: what Returns brings back on start rings too
             self.pairing,
             self.wake_words,
             *([self.media] if self.media else []),  # after the pairing: it reads who may watch
@@ -558,9 +589,9 @@ class Nestor:
             *self.sources,
             self.alerts,
             self.activity,
-            self.titles,
             self.consolidator,
             *([self.upkeep] if self.upkeep else []),
+            self.compaction,
             *updates,
         ]
 

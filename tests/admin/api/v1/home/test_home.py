@@ -56,7 +56,11 @@ async def test_the_home_shows_its_rooms_residents_ties_and_actions(tmp_path: Pat
     ], "a resident tied to nobody says so"
     tied = {p["person"]["id"]: (p["entity"], p["presence"]["home"]) for p in home["people"]}
     assert tied == {"mathis": ("person.mathis", True), "mathilde": (None, None), "lucie": (None, None)}
-    assert [(t["name"], t["risk"]) for t in home["tools"]] == [("lights", "write"), ("unlock", "sensitive")]
+    assert [(t["name"], t["risk"]) for t in home["tools"]] == [
+        ("lights", "write"),
+        ("read_page", "read"),
+        ("unlock", "sensitive"),
+    ]
 
 
 async def test_without_a_home_system_the_home_is_null_and_a_guest_does_not_see_it(tmp_path: Path) -> None:

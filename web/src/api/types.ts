@@ -141,6 +141,9 @@ export type Updates = S["UpdatesOut"];
 export type SystemInfo = S["SystemOut"];
 export type Executors = S["ExecutorsOut"];
 export type ExecutorInfo = S["ExecutorOut"];
+export type PushState = S["PushOut"];
+export type PushDevice = S["PushDeviceOut"];
+export type NewPushDevice = S["PushDeviceIn"];
 export type NestorTools = S["NestorTools"];
 export type IssuedKey = S["IssuedKeyOut"];
 
@@ -152,11 +155,10 @@ export type DoNotDisturb = S["DoNotDisturbOut"];
 
 // -- the admin's chat -----------------------------------------------------------------------------
 
-export type Chat = S["ChatOut"];
 export type ChatThread = S["ChatThreadOut"];
+export type ChatUnread = S["ChatUnreadOut"];
 export type ChatMessage = S["ChatMessageOut"];
 export type ChatFile = S["ChatFileOut"];
-export type ChatTool = S["ChatToolOut"];
 export type ChatFileIn = S["ChatFileIn"];
 export type ChatMessageIn = S["ChatMessageIn"];
 export type ChatStreamPart = S["ChatStreamOut"];

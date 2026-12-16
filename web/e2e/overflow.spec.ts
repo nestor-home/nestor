@@ -16,7 +16,6 @@ const ROUTES = [
   "/",
   "/journal",
   "/chat",
-  "/chat/c-dinner",
   "/journal?session=s-stress",
   "/activity",
   "/house",

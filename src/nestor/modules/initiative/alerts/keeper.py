@@ -130,15 +130,10 @@ class AlertKeeper(Component):
             ring_instruction(alert, ring, owner, self.book.timezone, item),
             about,
             thread=About(Source.ALERT, alert.id).key,  # each time it rings, it reads what it told before
+            private=item.title if item is not None and item.owner is not None else None,  # a mail is its owner's
         )
         try:  # where it was set, or wherever its owner is reached; a delivery nothing took is journaled
-            sent = await self.courier.deliver(
-                owner,
-                notification,
-                unprompted=True,
-                origin=alert.created_in,
-                private=item is not None and item.owner is not None,  # a mail is its owner's
-            )
+            sent = await self.courier.deliver(owner, notification, unprompted=True, origin=alert.created_in)
         except Exception:  # one alert failing never stops the others
             log.exception("alert %s failed", alert.id)
             return

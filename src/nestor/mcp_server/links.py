@@ -5,13 +5,14 @@ A link is signed with a key of this run of Nestor and names its task and the tur
 `LINK_S`, only while that turn works, and an upload link once. A restart ends every link: the executor asks for another.
 """
 
-import base64
 import hashlib
 import hmac
 import json
 import secrets
 import time
 from dataclasses import dataclass
+
+from nestor.core import b64url, b64url_decode
 
 LINK_S = 600
 
@@ -46,7 +47,7 @@ class Links:
         payload, _, signature = token.partition(".")
         if not hmac.compare_digest(self._sign(payload), signature):
             return None
-        method, task, turn, target, media_type, until = json.loads(_decode(payload))
+        method, task, turn, target, media_type, until = json.loads(b64url_decode(payload))
         now = time.time()
         self._used = {t: end for t, end in self._used.items() if end >= now}
         if now > until or token in self._used:
@@ -59,16 +60,8 @@ class Links:
 
     def _url(self, link: Link) -> str:
         until = int(time.time()) + LINK_S
-        payload = _encode(json.dumps([link.method, link.task, link.turn, link.target, link.media_type, until]).encode())
+        payload = b64url(json.dumps([link.method, link.task, link.turn, link.target, link.media_type, until]).encode())
         return f"{self._base}/{payload}.{self._sign(payload)}"
 
     def _sign(self, payload: str) -> str:
-        return _encode(hmac.new(self._key, payload.encode(), hashlib.sha256).digest())
-
-
-def _encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).decode().rstrip("=")
-
-
-def _decode(text: str) -> bytes:
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        return b64url(hmac.new(self._key, payload.encode(), hashlib.sha256).digest())

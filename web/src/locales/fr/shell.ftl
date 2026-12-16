@@ -56,7 +56,7 @@ shell-agent-label = { $assistant }, { $state }
 
 ## Les espaces de la barre
 space-today = Aujourd'hui
-space-chat = Parler
+space-chat = { $assistant }
 space-activity = En cours
 space-house = La maison
 space-settings = Réglages
@@ -88,6 +88,10 @@ set-system = L'état de chaque composant, les mises à jour, le redémarrage.
 shell-space-waiting = { $space }, { $count ->
     [one] une demande vous attend
    *[other] { $count } demandes vous attendent
+}
+shell-space-unread = { $space }, { $count ->
+    [one] un message non lu
+   *[other] { $count } messages non lus
 }
 shell-rail-fold = Replier la barre
 shell-rail-unfold = Déplier la barre

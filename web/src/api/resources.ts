@@ -15,6 +15,7 @@ import type {
   MemoryQuery,
   NewAddition,
   NewInvitation,
+  NewPushDevice,
   OAuthClient,
   Role,
   ToolSettings,
@@ -76,6 +77,15 @@ export const api = {
     unwrap(client.GET("/api/v1/journal/facets", { params: { query: filters }, signal })),
   journalEvent: (position: number) =>
     unwrap(client.GET("/api/v1/journal/{position}", { params: { path: { position } } })),
+
+  // notifications on the caller's devices
+  push: () => unwrap(client.GET("/api/v1/push")),
+  pushDevices: () => unwrap(client.GET("/api/v1/push/devices")),
+  addPushDevice: (device: NewPushDevice) => unwrap(client.POST("/api/v1/push/devices", { body: device })),
+  removePushDevice: (id: string) =>
+    done(client.DELETE("/api/v1/push/devices/{device_id}", { params: { path: { device_id: id } } })),
+  /** The thread is in front of the person: nothing rings on their devices for a while. */
+  viewingThread: () => done(client.POST("/api/v1/chat/viewing")),
 
   // system
   system: () => unwrap(client.GET("/api/v1/system")),
@@ -310,11 +320,13 @@ export const api = {
     done(client.POST("/api/v1/alerts/{alert_id}/cancel", { params: { path: { alert_id: id } } })),
   messages: () => unwrap(client.GET("/api/v1/messages")),
 
-  // the admin's chat (the answer's stream is read in `features/chat/live.ts`)
-  chats: () => unwrap(client.GET("/api/v1/chats")),
-  mentions: () => unwrap(client.GET("/api/v1/chats/mentions")),
-  chat: (chat: Id) => unwrap(client.GET("/api/v1/chats/{chat}", { params: { path: { chat } } })),
-  stopChat: (chat: Id) => done(client.POST("/api/v1/chats/{chat}/stop", { params: { path: { chat } } })),
+  // the thread with the agent (the answer's stream is read in `features/chat/live.ts`)
+  chat: (before: number | null, limit?: number) =>
+    unwrap(client.GET("/api/v1/chat", { params: { query: { before, limit } } })),
+  chatUnread: () => unwrap(client.GET("/api/v1/chat/unread")),
+  markChatSeen: (position: number) => unwrap(client.POST("/api/v1/chat/seen", { body: { position } })),
+  mentions: () => unwrap(client.GET("/api/v1/chat/mentions")),
+  stopChat: () => done(client.POST("/api/v1/chat/stop")),
   confirmations: () => unwrap(client.GET("/api/v1/confirmations")),
   answerConfirmation: (id: Id, approved: boolean) =>
     unwrap(

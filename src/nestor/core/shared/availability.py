@@ -1,11 +1,11 @@
-"""How an adapter tells that an outside service stopped answering and came back: once each, with how long it was gone,
+"""How Nestor tells that an outside service stopped answering and came back: once each, with how long it was gone,
 so that a night's restart of a home server leaves two lines in the log, not one per attempt."""
 
 import logging
 import time
 from collections.abc import Callable
 
-from nestor.core import duration
+from nestor.core.shared.text import duration
 
 
 class Availability:

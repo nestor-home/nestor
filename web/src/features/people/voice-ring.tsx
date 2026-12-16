@@ -5,6 +5,7 @@
  */
 import { BAYER, breathing } from "@nestor-home/character";
 import { type ReactNode, useEffect, useRef } from "react";
+import { useReducedMotion } from "@/hooks/use-mobile";
 
 const DOT = 3; // CSS pixels per dot
 const FRAME_MS = 80;
@@ -55,12 +56,12 @@ export function VoiceRing({
   const progress = total ? taken / total : 0;
   const target = useRef(progress);
   const redraw = useRef<() => void>(() => undefined);
+  const reduced = useReducedMotion();
   target.current = progress;
 
   useEffect(() => {
     const element = canvas.current;
     if (!element) return;
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let shown = target.current;
     if (reduced) {
       redraw.current = () => draw(element, target.current, 1);
@@ -81,7 +82,7 @@ export function VoiceRing({
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [reduced]);
 
   useEffect(() => {
     if (progress >= 0) redraw.current();

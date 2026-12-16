@@ -57,7 +57,6 @@ def test_a_single_model_takes_every_role() -> None:
     assert set(roles.values()) == {"haiku"} and set(roles) == {
         "spoken",
         "written",
-        "titles",
         "alerts",
         "consolidation",
     }
@@ -70,14 +69,12 @@ def test_roles_take_the_models_named_and_fall_back_on_each_other() -> None:
     assert roles("agent: {spoken: haiku, written: local}\n") == {
         "spoken": "haiku",
         "written": "local",
-        "titles": "local",
         "alerts": "local",
         "consolidation": "local",
-    }, "the titles, the alerts and the consolidation take the written model by default"
+    }, "the alerts and the consolidation take the written model by default"
     assert roles("agent: {spoken: haiku}\nmemory: {consolidation: local}\n") == {
         "spoken": "haiku",
         "written": "haiku",
-        "titles": "haiku",
         "alerts": "haiku",
         "consolidation": "local",
     }, "the written one takes the spoken one, and a role named takes its model"
@@ -163,6 +160,23 @@ def test_with_several_models_that_answer_the_agent_says_which() -> None:
 def test_a_model_name_is_one_word() -> None:
     with pytest.raises(ConfigError, match="'claude haiku' cannot name a model"):
         parse_config(VALID.replace("  haiku:", "  claude haiku:"), ENV)
+
+
+@pytest.mark.parametrize(
+    ("thresholds", "accepted"),
+    [
+        ("history_events: 120\n  compact_after_events: 80\n  compact_keeps_events: 30", True),
+        ("compact_after_events: 60", False),  # as many as a turn reads: what falls between is never summed up
+        ("compact_keeps_events: 40", False),  # kept as many as it waits for: nothing left to sum up
+    ],
+)
+def test_a_conversation_is_summed_up_before_a_turn_stops_reading_it(thresholds: str, accepted: bool) -> None:
+    text = f"{VALID}agent:\n  {thresholds}\n"
+    if accepted:
+        assert parse_config(text, ENV).agent.compact_after_events == 80
+    else:
+        with pytest.raises(ConfigError, match="compact_keeps_events < compact_after_events < history_events"):
+            parse_config(text, ENV)
 
 
 def test_a_household_that_says_nothing_is_english_speaking_on_utc() -> None:

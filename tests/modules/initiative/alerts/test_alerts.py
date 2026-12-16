@@ -58,6 +58,7 @@ from nestor.testing.channels import InMemoryChannel
 from nestor.testing.cognition import ScriptedExecutor, ScriptedModel
 from nestor.testing.cognition.model import Reply
 from nestor.testing.home import StaticPresence
+from nestor.testing.household import NOWHERE
 from nestor.testing.initiative import InboundEventSourceContract, Inbox, QueuedSource
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
@@ -214,6 +215,7 @@ class Home:
             agent,
             [self.voice, self.telegram],
             policy=DeliveryPolicy(main_room="salon"),
+            reach=NOWHERE,
             presence=StaticPresence().set("mathis", home=True) if self.presence else None,
             follow_up_after_s=60,
         )
@@ -307,6 +309,8 @@ async def test_a_parcel_mail_rings_once_where_the_person_is_and_the_alert_ends_w
     )
     assert [(e.alert_id, e.reason) for e in await home.journal.history(AlertEnded)] == [(alert.id, AlertEnd.RANG)]
     assert (await home.journal.history(DeliveryConsidered))[0].reason.id == "delivery-home-main-satellite"
+    told = await home.journal.history(NotificationTurn)
+    assert {t.private for t in told} == {"Votre colis Colissimo est livré"}, "his mail: only its subject may show"
     assert len(home.triage_model.requests) == 1, "an ended alert must not cost a triage"
 
 
@@ -648,7 +652,7 @@ class Delegating:
             context=[delegation, self.alerts],
         )
         self.telegram = InMemoryChannel("telegram")
-        courier = Courier(self.journal, agent, [self.telegram])
+        courier = Courier(self.journal, agent, [self.telegram], reach=NOWHERE)
         self.returns = Returns(self.journal, household, courier, self.tasks)
         self.keeper = AlertKeeper(self.book, household, courier, Triage(self.model))
         self._answered = self.journal.subscribe(Delivered, DeliveryWithheld)

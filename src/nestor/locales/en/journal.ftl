@@ -31,13 +31,13 @@ journal-passed-by-home = { $reason ->
 journal-answer-failed = { $assistant } could not answer: no model answered
 journal-answer-cut = Answer interrupted
 journal-model-fell-back = { $model } failed: { $fallback } takes over
-journal-conversation-titled = Conversation titled “{ $title }”
 journal-answer-voiced = { $assistant } answered with a voice message
 journal-answer-files = { $count ->
     [one] { $assistant } sent a file with its answer
    *[other] { $assistant } sent { $count } files with its answer
 }
 journal-detail-heard = Heard: { $heard }
+journal-conversation-compacted = Start of a long conversation summarized for { $assistant }
 
 journal-tool-called = Tool { $tool } called
 journal-tool-completed = Tool { $tool } finished in { NUMBER($seconds, maximumFractionDigits: 1) } s
@@ -111,6 +111,18 @@ journal-delivery-withheld = Nothing to tell: { journal-subject }
 journal-message-requested = Message from { $by } for { $to }
 journal-message-delivered = Message { $id } delivered
 journal-message-undelivered = Message { $id } not delivered
+journal-push-subscribed = { $login } turned notifications on for { $device }
+journal-push-unsubscribed = { $login } turned notifications off for { $device }
+journal-push-expired = Notifications of { $login } no longer reach { $device }: forgotten
+journal-push-sent = { $reached ->
+    [0] Notification for { $login } reached no device
+    [one] Notification for { $login } on one device
+   *[other] Notification for { $login } on { $reached } devices
+}{ $failed ->
+    [0] {""}
+    [one] , one did not answer
+   *[other] , { $failed } did not answer
+}
 journal-delivery-failed = Message not passed on: { journal-subject }
 journal-detail-plan = Planned: { $way ->
     [spoken] aloud on { $spoken }

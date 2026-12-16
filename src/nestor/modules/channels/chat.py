@@ -1,26 +1,24 @@
-"""A chat served by a page (the admin's): people signed in write to the assistant, in as many chats as they like, each
-its own session (`<channel>:<person>/<chat>`); the assistant's memory is the same in all of them.
+"""The web: Nestor's own written channel, served by a page (the admin's). Each person signed in has one thread with
+Nestor, for good (`<channel>:<person>`), as on a messaging app; the core still bounds its conversations by silence.
 
-The page hands each message over (`say`) and streams the answer as it is written; one the assistant could not write
-ends as failed (`Signal.FAILED`), which the page shows. That the message was heard needs no signal: the page shows it
+The page hands each message over (`say`) and streams the answer as it is written, with each tool the assistant begins
+to use on the way (`Working`); one the assistant could not write ends as failed (`Signal.FAILED`), which the page
+shows. That the message was heard needs no signal: the page shows it
 waits from the moment it sends. The answer goes on when the page is left, and a page that comes back follows it again
-(`following`). Chats are read from the journal: what Nestor sends
-unprompted (a task's result, in the chat it was asked from) is logged there, which is how `send` delivers it.
+(`following`). The thread is read from the journal: what Nestor sends there unprompted (a reminder, a task's result) is
+logged, which is how `send` delivers it. Someone without `reach` is written to there (`Reach`).
 """
 
 import asyncio
 import logging
-import re
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 
 from nestor.core import ContractError, PersonId, ProviderError
 from nestor.modules.channels.ports import Assistant, Channel, MessageEnd, Reply
-from nestor.modules.channels.types import Address, Attachment, AttachmentKind, InboundMessage, Medium, Signal
+from nestor.modules.channels.types import Address, Attachment, AttachmentKind, InboundMessage, Medium, Signal, Working
 
 logger = logging.getLogger(__name__)
-
-CHAT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,9 +30,10 @@ class Written:
 
 @dataclass(frozen=True, slots=True)
 class Ended:
-    """The message is complete; `last`: no other follows in this answer."""
+    """The message is complete; `last`: no other follows in this answer; `answer`: the id it is logged under."""
 
     last: bool
+    answer: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,15 +41,15 @@ class Failed:
     """The answer broke off: the assistant could not write it, or finish it."""
 
 
-type Part = Written | Ended | Failed
+type Part = Written | Ended | Failed | Working  # `Working`: a tool the assistant began to use, between two messages
 
 
 class LiveAnswer:
-    """An answer being written in a chat. Every page that follows it gets all its parts from the start, then each
-    new one, until it is over."""
+    """An answer being written in a thread, to the message `said` (its id, which its turn is logged under). Every page
+    that follows it gets all its parts from the start, then each new one, until it is over."""
 
-    def __init__(self, reply: Reply, over: Callable[["LiveAnswer"], None]) -> None:
-        self._reply, self._on_over = reply, over
+    def __init__(self, reply: Reply, over: Callable[["LiveAnswer"], None], *, said: str) -> None:
+        self._reply, self._on_over, self.said = reply, over, said
         self._parts: list[Part] = []
         self._changed = asyncio.Event()
         self._over = False
@@ -100,7 +99,9 @@ class LiveAnswer:
                 if part is Signal.FAILED:
                     self._add(Failed())
                 elif isinstance(part, MessageEnd):
-                    self._add(Ended(part.last))
+                    self._add(Ended(part.last, part.answer))
+                elif isinstance(part, Working):
+                    self._add(part)
                 elif isinstance(part, str):
                     self._add(Written(part))
         except asyncio.CancelledError:
@@ -125,19 +126,17 @@ class LiveAnswer:
 
 
 class ChatBusy(ContractError):
-    """A message reached a chat whose answer is still being written."""
+    """A message reached a thread whose answer is still being written."""
 
 
 class ChatChannel(Channel):
-    """A chat a page serves (the admin's): the page signs people in, so each message names its person
-    (`Sender.person`) and nobody needs an account on it. An answer to a voice message goes back as one; the page shows
-    or plays it, and every other file (a picture, a document, an audio file), from the journal. Its conversations are
-    listed by their title."""
+    """The web a page serves (the admin's): the page signs people in, so each message names its person
+    (`Sender.person`) and nobody needs an account on another channel. An answer to a voice message goes back as one;
+    the page shows or plays it, and every other file (a picture, a document, an audio file), from the journal."""
 
     name = "chat"
     sends = frozenset(AttachmentKind)  # the page reads every file from the journal
     signals = frozenset({Signal.FAILED})
-    titled = True
 
     def __init__(self, channel_id: str, *, conversation_ends_after_s: float | None = None) -> None:
         super().__init__(channel_id, conversation_ends_after_s=conversation_ends_after_s)
@@ -145,33 +144,28 @@ class ChatChannel(Channel):
         self._live: dict[Address, LiveAnswer] = {}
         self._closing = asyncio.Event()
 
-    def chat(self, person: PersonId, chat: str) -> Address:
-        """The address of one of `person`'s chats."""
-        if not CHAT_ID.fullmatch(chat):
-            raise ContractError(f"invalid chat id {chat!r}")
-        return Address(self.channel_id, f"{person}/{chat}")
+    def thread(self, person: PersonId) -> Address:
+        """The address of `person`'s thread."""
+        return Address(self.channel_id, person)
 
-    def chats_of(self, person: PersonId) -> str:
-        """What the sessions of `person`'s chats start with."""
-        return f"{self.channel_id}:{person}/"
+    def person(self, address: Address) -> PersonId | None:
+        """Whose thread `address` is, when it is one of this channel's."""
+        return PersonId(address.conversation) if address.channel == self.channel_id else None
 
     def say(self, message: InboundMessage) -> LiveAnswer:
         """Hand `message` to the assistant; its answer is written in the background. Raises `ChatBusy` while the
-        chat's previous answer is still being written, `ProviderError` when the channel is not served."""
+        thread's previous answer is still being written, `ProviderError` when the channel is not served."""
         if self._assistant is None or self._closing.is_set():
             raise ProviderError(self.name, "the chat is not served", transient=True)
         if message.address in self._live:
             raise ChatBusy(f"{message.address} is still answering")
-        live = self._live[message.address] = LiveAnswer(self._assistant.respond(message), self._forget(message.address))
+        reply = self._assistant.respond(message)
+        live = self._live[message.address] = LiveAnswer(reply, self._forget(message.address), said=message.id)
         return live
 
     def following(self, address: Address) -> LiveAnswer | None:
-        """The answer being written in a chat, if any."""
+        """The answer being written in a thread, if any."""
         return self._live.get(address)
-
-    def answering(self) -> list[Address]:
-        """The chats whose answer is being written."""
-        return list(self._live)
 
     def _forget(self, address: Address) -> Callable[[LiveAnswer], None]:
         def over(live: LiveAnswer) -> None:
@@ -190,7 +184,7 @@ class ChatChannel(Channel):
         self.check_serves(to, medium)
         if self._closing.is_set():
             raise ProviderError(self.name, "the channel is closed", transient=False)
-        # delivered by being logged, files included: the chat is read from the journal
+        # delivered by being logged, files included: the thread is read from the journal
 
     async def close(self) -> None:
         self._closing.set()

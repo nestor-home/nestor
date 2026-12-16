@@ -12,11 +12,10 @@ from nestor.core import ContractError, PersonId, local_moment
 from nestor.modules.channels import Address, Exchange
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
-from nestor.modules.conversation import ContextProvider, Layer, Sections, TurnContext
+from nestor.modules.conversation import ContextProvider, Layer, Sections, TurnContext, transcript
 from nestor.modules.household import Household
 from nestor.modules.journal import Journal
 from nestor.modules.memory.episodes import Episode, Episodes
-from nestor.modules.memory.episodes.transcript import transcript
 from nestor.modules.memory.recall import RecallSettings, anticipate, dated, for_turn, listed
 from nestor.modules.memory.service import Memories, named, placed
 from nestor.modules.memory.ties import Ties

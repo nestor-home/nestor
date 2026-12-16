@@ -1,11 +1,12 @@
 """Channels: voice, messaging and web entry points, all leading to the same assistant."""
 
-from nestor.modules.channels.chat import CHAT_ID, ChatBusy, ChatChannel, Ended, Failed, LiveAnswer, Part, Written
+from nestor.modules.channels.chat import ChatBusy, ChatChannel, Ended, Failed, LiveAnswer, Part, Written
 from nestor.modules.channels.ports import (
     Answer,
     Assistant,
     Channel,
     MessageEnd,
+    ReadMarks,
     Reply,
     SpeechModel,
     Surfaces,
@@ -24,6 +25,7 @@ from nestor.modules.channels.types import (
     Sender,
     Signal,
     Surface,
+    Working,
     base_type,
     identified,
     plain_name,
@@ -31,7 +33,6 @@ from nestor.modules.channels.types import (
 )
 
 __all__ = [
-    "CHAT_ID",
     "IMAGE_TYPES",
     "LONGEST_SILENCE_S",
     "Address",
@@ -50,6 +51,7 @@ __all__ = [
     "Medium",
     "MessageEnd",
     "Part",
+    "ReadMarks",
     "Reply",
     "Sender",
     "Signal",
@@ -57,6 +59,7 @@ __all__ = [
     "Surface",
     "Surfaces",
     "TranscriptionModel",
+    "Working",
     "Written",
     "base_type",
     "identified",

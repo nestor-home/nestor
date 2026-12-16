@@ -14,7 +14,7 @@ from nestor.modules.conversation import (
     Sections,
     TurnContext,
 )
-from nestor.modules.household import Household, Person
+from nestor.modules.household import Household, Person, Reach
 from nestor.modules.initiative.messaging.book import MessageBook
 
 HOW_TO_MESSAGE = (
@@ -29,12 +29,13 @@ HOW_TO_MESSAGE = (
 
 class MessageTools(ToolProvider, ContextProvider, MentionSource):
     """`channels`: the kind of each channel by its name (`Bot Mathis` is a `telegram`), so that a channel can be asked
-    for either way."""
+    for either way; `reach`: where each person reads in writing (their web thread among their channels)."""
 
     name = "message-tools"
 
-    def __init__(self, book: MessageBook, household: Household, *, channels: Mapping[str, str]) -> None:
+    def __init__(self, book: MessageBook, household: Household, *, channels: Mapping[str, str], reach: Reach) -> None:
         self.book, self.household, self.channels = book, household, dict(channels)
+        self.reach = reach
 
     def tools(self) -> Sequence[Tool]:
         people = [p.id for p in self.household.people]
@@ -84,9 +85,10 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
     async def context(self, turn: TurnContext) -> Sections:
         """Where the person who speaks reads you, by channel: what they may ask something sent to."""
         person = turn.person
-        if person is None or not person.accounts:
+        channels = self.reach.channels(person) if person else ()
+        if person is None or not channels:
             return {}
-        theirs = ", ".join(self._named(c) for c in sorted({a.channel for a in person.accounts}))
+        theirs = ", ".join(self._named(c) for c in channels)
         return {Layer.TURN: f"{person.name} reads you in writing on: {theirs}."}
 
     async def _send_to(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
@@ -103,7 +105,7 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
         if sender is not None and not sender.may_write_to(to.id):
             raise ToolFailed(f"{sender.name} may not have you write to {to.name}")
         channel = self._channel(to, str(arguments["channel"])) if arguments.get("channel") else None
-        if _answer_reaches(to, context, channel):
+        if self._answer_reaches(to, context, channel):
             return {"status": f"not sent: this answer already reaches {to.name} here, write it in your answer"}
         message = await self.book.request(
             to.id,
@@ -117,11 +119,11 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
         return {"message_id": message.message_id, "status": "sending"}
 
     def _channel(self, to: Person, wanted: str) -> str:
-        """The channel asked for among those `to` has an account on, by its name or, when it is the only one of its
-        kind there, by its kind."""
-        theirs = sorted({a.channel for a in to.accounts})
+        """The channel asked for among those `to` reads in writing, by its name or, when it is the only one of its kind
+        there, by its kind."""
+        theirs = self.reach.channels(to)
         if not theirs:
-            raise ToolFailed(f"{to.name} has no account on any channel: leave channel out")
+            raise ToolFailed(f"{to.name} reads you on no channel: leave channel out")
         wanted, key = wanted.strip(), wanted.strip().casefold()
         named = [c for c in theirs if c.casefold() == key] or [
             c for c in theirs if self.channels.get(c, "").casefold() == key
@@ -131,7 +133,15 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
         listed = ", ".join(self._named(c) for c in theirs)
         if named:
             raise ToolFailed(f"{to.name} has several {wanted} accounts: name one of {listed}")
-        raise ToolFailed(f"{to.name} has no account on {wanted}; their channels: {listed}")
+        raise ToolFailed(f"{to.name} does not read you on {wanted}; their channels: {listed}")
+
+    def _answer_reaches(self, to: Person, context: ToolContext, channel: str | None) -> bool:
+        """Whether the answer being written already goes where the message would: it is for `to`, written in their own
+        conversation (one of the places they read you, or where they are reached), whoever opened the turn, and the
+        message asks for no other channel. A group conversation is not theirs: what is private goes to them alone."""
+        here = context.address
+        theirs = here in (self.reach.on(to, here.channel), self.reach.written(to))
+        return context.person == to.id and theirs and channel in (None, here.channel)
 
     def _named(self, channel: str) -> str:
         """A channel by its name, and its kind when it has another (`Bot Mathis (telegram)`)."""
@@ -156,12 +166,3 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
         return (
             f"{mentioned.label} (person {mentioned.id}), of the household; what is for them goes through message_person"
         )
-
-
-def _answer_reaches(to: Person, context: ToolContext, channel: str | None) -> bool:
-    """Whether the answer being written already goes where the message would: it is for `to`, written in their own
-    conversation (their account there, or where they are reached), whoever opened the turn, and the message asks for no
-    other channel. A group conversation is not theirs: what is private goes to them alone."""
-    here = context.address
-    theirs = here in (to.address_on(here.channel), to.reach)
-    return context.person == to.id and theirs and channel in (None, here.channel)

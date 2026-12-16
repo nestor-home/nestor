@@ -56,7 +56,7 @@ shell-agent-label = { $assistant }, { $state }
 
 ## The spaces of the rail
 space-today = Today
-space-chat = Talk
+space-chat = { $assistant }
 space-activity = Ongoing
 space-house = The house
 space-settings = Settings
@@ -88,6 +88,10 @@ set-usage-month = { $spent } this month
 shell-space-waiting = { $space }, { $count ->
     [one] one request waits for you
    *[other] { $count } requests wait for you
+}
+shell-space-unread = { $space }, { $count ->
+    [one] one unread message
+   *[other] { $count } unread messages
 }
 shell-rail-fold = Fold the rail
 shell-rail-unfold = Unfold the rail

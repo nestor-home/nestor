@@ -42,6 +42,7 @@ from nestor.modules.initiative.delivery import (
     Plan,
     QuietHours,
     Sent,
+    Undelivered,
 )
 from nestor.modules.initiative.messaging import (
     MessageBook,
@@ -94,4 +95,5 @@ __all__ = [
     "ToolResultDelivered",
     "Triage",
     "Trigger",
+    "Undelivered",
 ]

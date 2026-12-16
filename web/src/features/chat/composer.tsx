@@ -1,7 +1,7 @@
 /**
  * Where a message is written: the text grows with it, files come by the clip, a drop or a paste, a voice message is
  * recorded in place. Enter sends, Shift+Enter goes to the line; while the answer is written, the send button stops
- * it. The draft of each chat is kept in the browser until it is sent.
+ * it. The draft is kept in the browser until it is sent.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -17,20 +17,20 @@ import { ChatEditor, type EditorHandle } from "./editor";
 import { FILE_LIMIT, FILES_PER_MESSAGE, kindOf, type PendingFile, pending } from "./files";
 import { useRecorder } from "./recorder";
 
-const DRAFTS = "nestor.chat.draft.";
+const DRAFT = "nestor.chat.draft";
 
-function readDraft(key: string): string {
+function readDraft(): string {
   try {
-    return localStorage.getItem(DRAFTS + key) ?? "";
+    return localStorage.getItem(DRAFT) ?? "";
   } catch {
     return "";
   }
 }
 
-function keepDraft(key: string, text: string): void {
+function keepDraft(text: string): void {
   try {
-    if (text) localStorage.setItem(DRAFTS + key, text);
-    else localStorage.removeItem(DRAFTS + key);
+    if (text) localStorage.setItem(DRAFT, text);
+    else localStorage.removeItem(DRAFT);
   } catch {
     // a private window: the draft lives as long as the page
   }
@@ -38,25 +38,28 @@ function keepDraft(key: string, text: string): void {
 
 export interface ComposerHandle {
   add: (files: Iterable<File>) => void;
+  write: (text: string) => void;
 }
 
 export function Composer({
-  draftKey,
   assistant,
   answering,
   onSend,
   onStop,
+  onComposing,
   ref,
 }: {
-  draftKey: string;
   assistant: string;
   answering: boolean;
   onSend: (message: ChatMessageIn) => Promise<boolean>; // false: refused, keep what was written
   onStop: () => void;
+  /** whether the person is writing: the composer has the focus and holds words */
+  onComposing?: (composing: boolean) => void;
   ref?: Ref<ComposerHandle>;
 }) {
   const t = useT();
-  const [text, setText] = useState(() => readDraft(draftKey));
+  const [text, setText] = useState(readDraft);
+  const [focused, setFocused] = useState(false);
   const [files, setFiles] = useState<PendingFile[]>([]);
   const [sending, setSending] = useState(false);
   const input = useRef<EditorHandle>(null);
@@ -65,7 +68,9 @@ export function Composer({
   const recorder = useRecorder();
   const recording = recorder.status.state === "recording" ? recorder.status : null;
 
-  useEffect(() => keepDraft(draftKey, text), [draftKey, text]);
+  useEffect(() => keepDraft(text), [text]);
+  const composing = focused && Boolean(text.trim());
+  useEffect(() => onComposing?.(composing), [composing, onComposing]);
   useEffect(() => {
     if (recorder.status.state === "refused") toast.error(t("chat-mic-refused"));
   }, [recorder.status.state, t]);
@@ -85,17 +90,18 @@ export function Composer({
     input.current?.focus();
   };
 
-  useImperativeHandle(ref, () => ({ add: (picked) => void add(picked) }));
+  useImperativeHandle(ref, () => ({
+    add: (picked) => void add(picked),
+    write: (words) => input.current?.write(words),
+  }));
 
   const submit = async (voice?: PendingFile) => {
     const words = input.current?.text().trim() ?? "";
     const all = voice ? [...files, voice] : files;
     if (answering || sending || !(words || all.length)) return;
     setSending(true);
-    keepDraft(draftKey, ""); // a new chat's page closes as it is sent: its draft goes with the message
     const sent = await onSend({ text: words, files: all.map((f) => f.file) });
     setSending(false);
-    if (!sent) keepDraft(draftKey, text);
     if (sent) {
       input.current?.clear();
       setText("");
@@ -112,7 +118,7 @@ export function Composer({
   const empty = !(text.trim() || files.length);
 
   return (
-    <div className="surface relative transition-shadow duration-200 focus-within:shadow-(--lift-hover)">
+    <div className="surface relative rounded-[1.5rem] transition-shadow duration-200 focus-within:shadow-(--lift-hover)">
       {files.length ? (
         <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={t("chat-attached")}>
           {files.map((file) => (
@@ -149,80 +155,86 @@ export function Composer({
           onSend={() => void finishRecording()}
         />
       ) : (
-        <>
-          <ChatEditor
-            ref={input}
-            initial={text}
-            placeholder={t("chat-placeholder", { assistant })}
-            onChange={setText}
-            onSubmit={() => void submit()}
-            onFiles={(picked) => void add(picked)}
+        <div className="flex items-end gap-0.5 p-1.5">
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            className="hidden"
+            aria-label={t("chat-attach")}
+            onChange={(event) => {
+              if (event.target.files) void add(event.target.files);
+              event.target.value = "";
+            }}
           />
-          <div className="flex items-center gap-1 px-2 pb-2">
-            <input
-              ref={picker}
-              type="file"
-              multiple
-              className="hidden"
+          <Hint label={t("chat-attach")}>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => picker.current?.click()}
               aria-label={t("chat-attach")}
-              onChange={(event) => {
-                if (event.target.files) void add(event.target.files);
-                event.target.value = "";
-              }}
+              className="rounded-full"
+            >
+              <Paperclip />
+            </Button>
+          </Hint>
+          <div className="min-w-0 flex-1">
+            <ChatEditor
+              ref={input}
+              initial={text}
+              placeholder={t("chat-placeholder", { assistant })}
+              onChange={setText}
+              onSubmit={() => void submit()}
+              onFiles={(picked) => void add(picked)}
+              onFocusChange={setFocused}
             />
-            <Hint label={t("chat-attach")}>
-              <Button variant="ghost" size="icon" onClick={() => picker.current?.click()} aria-label={t("chat-attach")}>
-                <Paperclip />
+          </div>
+          {mentions.length ? (
+            <Hint label={t("chat-mention")}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t("chat-mention")}
+                onClick={() => input.current?.mention()}
+                className="rounded-full max-sm:hidden"
+              >
+                <AtSign />
               </Button>
             </Hint>
-            {mentions.length ? (
-              <Hint label={t("chat-mention")}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t("chat-mention")}
-                  onClick={() => input.current?.mention()}
-                >
-                  <AtSign />
-                </Button>
-              </Hint>
-            ) : null}
-            <div className="ml-auto flex items-center gap-1">
-              {empty && !answering ? (
-                <Hint label={t("chat-record")}>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => void recorder.start()}
-                    aria-label={t("chat-record")}
-                  >
-                    <Mic />
-                  </Button>
-                </Hint>
-              ) : null}
-              {answering ? (
-                <Hint label={t("chat-stop")}>
-                  <Button size="icon" onClick={onStop} aria-label={t("chat-stop")} className="rounded-full">
-                    <Square className="size-3 fill-current" />
-                  </Button>
-                </Hint>
-              ) : (
-                <Hint label={t("chat-send")}>
-                  <Button
-                    variant="accent"
-                    size="icon"
-                    onClick={() => void submit()}
-                    disabled={empty || sending}
-                    aria-label={t("chat-send")}
-                    className="rounded-full"
-                  >
-                    <ArrowUp />
-                  </Button>
-                </Hint>
-              )}
-            </div>
-          </div>
-        </>
+          ) : null}
+          {answering ? (
+            <Hint label={t("chat-stop")}>
+              <Button size="icon" onClick={onStop} aria-label={t("chat-stop")} className="rounded-full">
+                <Square className="size-3 fill-current" />
+              </Button>
+            </Hint>
+          ) : empty ? (
+            <Hint label={t("chat-record")}>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => void recorder.start()}
+                aria-label={t("chat-record")}
+                className="rounded-full"
+              >
+                <Mic />
+              </Button>
+            </Hint>
+          ) : (
+            <Hint label={t("chat-send")}>
+              <Button
+                variant="accent"
+                size="icon"
+                onClick={() => void submit()}
+                disabled={sending}
+                aria-label={t("chat-send")}
+                className="rounded-full"
+              >
+                <ArrowUp />
+              </Button>
+            </Hint>
+          )}
+        </div>
       )}
     </div>
   );

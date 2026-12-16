@@ -172,7 +172,7 @@ class Confirmations(InWriting, ToolProvider, ContextProvider):
     async def confirm(self, call: ToolCall, context: ToolContext, *, about: str) -> ToolOutput:
         person = self.household.person(context.person) if context.person else None
         here = context.exchange if context.live else None  # their conversation on their account: asked there
-        asked_in = context.address if here else person.reach if person else None
+        asked_in = context.address if here else self.courier.reach.written(person) if person else None
         if person is None or asked_in is None:
             who = person.name if person else "nobody known"
             raise ToolFailed(f"{who} has no written channel to confirm on: it can only be done from their account")

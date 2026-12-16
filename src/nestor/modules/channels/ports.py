@@ -23,6 +23,7 @@ from nestor.modules.channels.types import (
     Sender,
     Signal,
     Surface,
+    Working,
 )
 from nestor.modules.identity import Heard
 
@@ -32,10 +33,12 @@ class MessageEnd:
     """Marks the end of a message in a `Reply`: the assistant stops writing to act (a tool call)
     and the next words start a new message. `last`: no other message follows in this turn, so a
     screen can stop showing that the assistant is still at work. `attachments` go with the message: its recording,
-    when the answer goes back as a voice message."""
+    when the answer goes back as a voice message. `answer`: the id it is logged under (`AssistantTurn`), when it is,
+    for a surface that shows the journal to know it as the message it has already shown."""
 
     last: bool = True
     attachments: tuple[Attachment, ...] = ()
+    answer: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +65,8 @@ class Reply(ABC):
 
     Between the words come the signals of the turn (`Signal`), for the surface to show without a word: heard (at once,
     and again when the first words are slow), done (a quick action, and nothing is said of it), failed (no answer
-    could be written). A surface that shows none ignores them.
+    could be written). A surface that shows none ignores them. So too each tool the assistant begins to use
+    (`Working`), for a surface that shows what it is at.
 
     A written channel sends each of `answers()` as soon as it is complete. A voice channel speaks
     `speech()` as it comes and, if the user cuts in, calls `interrupt` with what was actually heard
@@ -73,8 +77,9 @@ class Reply(ABC):
     """
 
     @abstractmethod
-    def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
-        """Text chunks, each message followed by a `MessageEnd`, and the turn's signals where they happen."""
+    def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal | Working]:
+        """Text chunks, each message followed by a `MessageEnd`, the turn's signals and the tools it begins to use
+        where they happen."""
 
     @abstractmethod
     async def interrupt(self, heard: str) -> None:
@@ -123,6 +128,8 @@ class Reply(ABC):
         """Each complete message with its attachments, as soon as it ends, and the signals where they happen."""
         chunks: list[str] = []
         async for part in self:
+            if isinstance(part, Working):
+                continue
             if isinstance(part, Signal):
                 yield part
             elif isinstance(part, MessageEnd):
@@ -144,6 +151,8 @@ class Reply(ABC):
         """The messages as one continuous text, a space between two of them, and the signals where they happen."""
         ended, last = False, ""
         async for part in self:
+            if isinstance(part, Working):
+                continue
             if isinstance(part, Signal):
                 yield part
                 continue
@@ -218,7 +227,6 @@ class Channel(Component, ABC):
     sends: frozenset[AttachmentKind] = frozenset()  # the attachments it can deliver
     signals: frozenset[Signal] = frozenset()  # what it shows of a reply without a word
     style: str = ""  # how to write for this channel (e.g. expression tags the voice understands)
-    titled: bool = False  # its conversations are listed by their title (a chat's history): they get one
 
     def __init__(self, channel_id: str, *, conversation_ends_after_s: float | None = None) -> None:
         if conversation_ends_after_s is not None and not 0 < conversation_ends_after_s <= LONGEST_SILENCE_S:
@@ -280,6 +288,19 @@ class Channel(Component, ABC):
         """What `send` checks first: a `ContractError` for an address it does not serve."""
         if not self.serves(to, medium):
             raise ContractError(f"{to} is not on channel {self.channel_id!r} {medium}")
+
+
+class ReadMarks(Component, ABC):
+    """How far each account has read its thread on the web, as a position of the journal; kept outside it, as seeing a
+    message is not an effect of Nestor's. Contract (checked by `nestor.testing.channels.ReadMarksContract`): `mark`
+    keeps the furthest position per account, an earlier one never moves it back, and returns the position kept; `seen`
+    is 0 for an account never marked."""
+
+    @abstractmethod
+    async def mark(self, account_id: str, position: int) -> int: ...
+
+    @abstractmethod
+    async def seen(self, account_id: str) -> int: ...
 
 
 class Surfaces(Protocol):

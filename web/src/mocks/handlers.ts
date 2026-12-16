@@ -5,7 +5,7 @@
 import { HttpResponse, http, type JsonBodyType, delay as latency, sse } from "msw";
 import { type components, dayValues, shelfValues } from "@/api/schema.gen";
 import { oneOf } from "@/lib/enums";
-import { answerTo, chatMessage, MENTIONS, type MockChat, mentionedIn } from "./chats";
+import { addMessage, answerTo, MENTIONS, mentionedIn, opensTurn } from "./chats";
 import * as config from "./config";
 import { LIVE } from "./day";
 import { db, type MockAddition, save } from "./db";
@@ -69,6 +69,13 @@ const fail = (status: number, code: In<"ErrorDetail">["code"], args: Record<stri
     { status },
   );
 };
+
+/** The key notifications are signed with: what a browser subscribes with (RFC 8291's example key). */
+const PUSH_KEY = "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
+
+/** An account's devices that take notifications, as the API lists them. */
+const pushDevicesOf = (account: string | null): In<"PushDeviceOut">[] =>
+  db.push.filter((d) => d.account_id === account).map(({ account_id: _, ...device }) => device);
 
 /** What Nestor answers when a thing is missing, by thing (`not_found` when it says no more). */
 const MISSING = {
@@ -230,6 +237,7 @@ let downUntil = 0;
 /** Back to a running instance, between tests. */
 export function resetServer(): void {
   downUntil = 0;
+  answer = null;
   recordings.clear();
   sessions.clear();
   for (const timer of pending) clearTimeout(timer);
@@ -575,97 +583,127 @@ const voiceHandlers = [
   }),
 ];
 
-// -- the admin's chat ------------------------------------------------------------------------------
+// -- the thread with the agent ------------------------------------------------------------------
 
-const answering = new Map<string, { stopped: boolean }>(); // the chats whose answer is being written
-const SESSIONS = "web:mathis/";
+const SESSION = "web:mathis";
 
-const chatOut = (chat: MockChat): In<"ChatOut"> => {
-  const first = chat.messages.find((m) => m.role === "person");
-  const title = first?.text.replace(/\s+/g, " ").trim() ?? "";
-  return {
-    id: chat.id,
-    title: title.length > 80 ? `${title.slice(0, 79).trimEnd()}…` : title,
-    files: first?.files.map((f) => f.kind) ?? [],
-    started_at: chat.started_at,
-    updated_at: chat.updated_at,
-    answering: answering.has(chat.id),
-  };
+/** The answer being written, as the server keeps it: its lines so far, and the pages that follow it. */
+interface MockAnswer {
+  lines: string[];
+  followers: Set<(line: string | null) => void>;
+  stopped: boolean;
+}
+
+let answer: MockAnswer | null = null;
+
+/** How far the thread was read, and Nestor's messages in it since, up to 100. */
+const unreadOf = (): In<"ChatUnreadOut"> => {
+  const { seen, messages } = db.thread;
+  const unread = messages.filter((m) => m.role === "assistant" && m.position > seen).length;
+  return { session: SESSION, seen, unread: Math.min(unread, 100) };
 };
 
-/** An answer as the server streams it: one `ChatStreamOut` per line, word by word, `done` last. */
-function answer(chat: MockChat, text: string, files: number): ReadableStream<Uint8Array> {
+/** The answer as one more page reads it: what was written so far, then each line as it comes, `done` last. */
+function following(current: MockAnswer): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
-  const line = (part: In<"ChatStreamOut">) => encoder.encode(`${JSON.stringify(part)}\n`);
-  const turn = `t-${Date.now()}`;
-  const reply = answerTo(text, files);
-  const said = lang === "fr" ? inFrench(reply.answer) : reply.answer;
-  const live = { stopped: false };
-  answering.set(chat.id, live);
+  let leave = () => undefined as unknown;
   return new ReadableStream({
-    async start(controller) {
-      await delay(700);
-      if (reply.tool) {
-        chat.messages.push(chatMessage("tool", "", turn, { tool: reply.tool }));
-        save();
-        await delay(600);
-      }
-      const words = said.split(/(?<= )/);
-      let written = "";
-      for (const word of words) {
-        if (live.stopped) break;
-        written += word;
-        controller.enqueue(line({ type: "text", text: word }));
-        await delay(35);
-      }
-      controller.enqueue(line({ type: "end", last: true }));
-      chat.messages.push(chatMessage("assistant", written.trim(), turn, { interrupted: live.stopped }));
-      chat.updated_at = new Date().toISOString();
-      answering.delete(chat.id);
-      save();
-      controller.enqueue(line({ type: "done" }));
-      controller.close();
+    start(controller) {
+      for (const line of current.lines) controller.enqueue(encoder.encode(line));
+      const follower = (line: string | null) => {
+        try {
+          if (line === null) controller.close();
+          else controller.enqueue(encoder.encode(line));
+        } catch {
+          // the page left
+        }
+      };
+      current.followers.add(follower);
+      leave = () => current.followers.delete(follower);
+    },
+    cancel() {
+      leave();
     },
   });
 }
 
+/** Write the answer to `text` in the background, as the server does: it goes on if the page is left. */
+async function write(current: MockAnswer, text: string, files: number): Promise<void> {
+  const emit = (part: In<"ChatStreamOut">) => {
+    const line = `${JSON.stringify(part)}\n`;
+    current.lines.push(line);
+    for (const follower of current.followers) follower(line);
+  };
+  const reply = answerTo(text, files);
+  const said = lang === "fr" ? inFrench(reply.answer) : reply.answer;
+  await delay(700);
+  for (const working of reply.working) {
+    emit(working);
+    await delay(900);
+  }
+  let written = "";
+  for (const word of said.split(/(?<= )/)) {
+    if (current.stopped) break;
+    written += word;
+    emit({ type: "text", text: word });
+    await delay(35);
+  }
+  const added = addMessage(db.thread, "assistant", written.trim(), { interrupted: current.stopped });
+  emit({ type: "end", last: true, id: added.id });
+  answer = null;
+  save();
+  emit({ type: "done" });
+  for (const follower of current.followers) follower(null);
+}
+
 const chatHandlers = [
-  http.get(`${API}/chats`, ({ request }) => {
-    const refused = guard(request);
+  http.get(`${API}/chat`, ({ request }) => {
+    const refused = guard(request) ?? needsPerson();
     if (refused) return refused;
-    const chats = [...db.chats].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(chatOut);
-    return json({ chats, sessions: SESSIONS } satisfies In<"ChatsOut">);
+    const query = new URL(request.url).searchParams;
+    const before = query.get("before") ? Number(query.get("before")) : null;
+    const limit = Number(query.get("limit") ?? 50);
+    const all = db.thread.messages;
+    const end = before === null ? all.length : all.findIndex((m) => m.position >= before);
+    const stop = end < 0 ? all.length : end;
+    let start = Math.max(0, stop - limit);
+    // a page starts where a turn opens: a turn is never split between two
+    while (start > 0 && start < stop && !opensTurn(all, start)) start += 1;
+    const messages = all.slice(start, stop);
+    return json({
+      messages,
+      before: start > 0 ? (messages[0]?.position ?? null) : null,
+      answering: answer !== null,
+      unread: unreadOf(),
+    } satisfies In<"ChatThreadOut">);
   }),
 
-  http.get(`${API}/chats/mentions`, ({ request }) => {
-    const refused = guard(request);
+  http.get(`${API}/chat/unread`, ({ request }) => {
+    const refused = guard(request) ?? needsPerson();
+    if (refused) return refused;
+    return json(unreadOf());
+  }),
+
+  http.post(`${API}/chat/seen`, async ({ request }) => {
+    const refused = guard(request) ?? needsPerson();
+    if (refused) return refused;
+    const { position } = (await request.json()) as In<"ChatSeenIn">;
+    db.thread.seen = Math.max(db.thread.seen, position); // never moves back
+    save();
+    return json(unreadOf());
+  }),
+
+  http.get(`${API}/chat/mentions`, ({ request }) => {
+    const refused = guard(request) ?? needsPerson();
     if (refused) return refused;
     return json(MENTIONS satisfies In<"MentionOut">[]);
   }),
 
-  http.get(`${API}/chats/:chat`, ({ request, params }) => {
-    const refused = guard(request);
+  http.post(`${API}/chat/messages`, async ({ request }) => {
+    const refused = guard(request) ?? needsPerson();
     if (refused) return refused;
-    const chat = db.chats.find((c) => c.id === params.chat);
-    return json({
-      chat: String(params.chat),
-      session: `${SESSIONS}${params.chat}`,
-      messages: chat?.messages ?? [],
-      answering: answering.has(String(params.chat)),
-    } satisfies In<"ChatThreadOut">);
-  }),
-
-  http.post(`${API}/chats/:chat/messages`, async ({ request, params }) => {
-    const refused = guard(request);
-    if (refused) return refused;
-    const id = String(params.chat);
-    if (answering.has(id)) return fail(409, "chat_busy");
+    if (answer) return fail(409, "chat_busy");
     const body = (await request.json()) as In<"ChatMessageIn">;
-    let chat = db.chats.find((c) => c.id === id);
-    if (!chat) {
-      chat = { id, started_at: new Date().toISOString(), updated_at: new Date().toISOString(), messages: [] };
-      db.chats.push(chat);
-    }
     const files = (body.files ?? []).map((f, index) => ({
       position: 0,
       index,
@@ -677,26 +715,32 @@ const chatHandlers = [
     }));
     const said = [body.text ?? "", ...files.map((f) => f.transcript ?? "")].join(" ");
     const mentions = mentionedIn(body.text ?? "");
-    chat.messages.push(chatMessage("person", body.text ?? "", `t-${Date.now()}`, { files, mentions }));
-    chat.updated_at = new Date().toISOString();
+    const sent = addMessage(db.thread, "person", body.text ?? "", { files, mentions });
     save();
-    return new HttpResponse(answer(chat, said, files.length), { headers: { "Content-Type": "application/x-ndjson" } });
+    const current: MockAnswer = { lines: [], followers: new Set(), stopped: false };
+    answer = current;
+    current.lines.push(`${JSON.stringify({ type: "said", id: sent.id })}\n`);
+    void write(current, said, files.length);
+    return new HttpResponse(following(current), { headers: { "Content-Type": "application/x-ndjson" } });
   }),
 
-  http.get(`${API}/chats/:chat/answer`, ({ request }) => {
-    const refused = guard(request);
+  http.get(`${API}/chat/answer`, ({ request }) => {
+    const refused = guard(request) ?? needsPerson();
     if (refused) return refused;
-    return noContent(); // the mock's answers are only followed by the page that asked
+    if (!answer) return noContent();
+    return new HttpResponse(following(answer), { headers: { "Content-Type": "application/x-ndjson" } });
   }),
 
-  http.post(`${API}/chats/:chat/stop`, ({ request, params }) => {
-    const refused = guard(request);
+  http.post(`${API}/chat/stop`, ({ request }) => {
+    const refused = guard(request) ?? needsPerson();
     if (refused) return refused;
-    const live = answering.get(String(params.chat));
-    if (live) live.stopped = true;
+    if (answer) answer.stopped = true;
     return noContent();
   }),
 ];
+
+/** The thread is a person's: an account linked to no one of the household has none. */
+const needsPerson = () => (signedIn()?.person ? null : fail(403, "chat_needs_person"));
 
 export const handlers = [
   ...voiceHandlers,
@@ -900,7 +944,7 @@ export const handlers = [
     const refused = guard(request);
     if (refused) return refused;
     const event = db.journal.find((e) => e.item.position === Number(params.position));
-    const sent = db.chats.flatMap((c) => c.messages).flatMap((m) => m.files);
+    const sent = db.thread.messages.flatMap((m) => m.files);
     const attachment =
       event?.item.attachments.find((a) => a.index === Number(params.index)) ??
       sent.find((f) => f.position === Number(params.position) && f.index === Number(params.index));
@@ -948,6 +992,45 @@ export const handlers = [
         components: db.system.components,
       } satisfies In<"SystemOut">),
   ),
+
+  // -- notifications on the signed-in person's devices ------------------------------------------------
+  http.get(
+    `${API}/push`,
+    ({ request }) => guard(request) ?? json({ public_key: PUSH_KEY, unavailable: null } satisfies In<"PushOut">),
+  ),
+
+  http.get(`${API}/push/devices`, ({ request }) => guard(request) ?? json(pushDevicesOf(db.signedIn))),
+
+  http.post(`${API}/push/devices`, async ({ request }) => {
+    const refused = guard(request);
+    if (refused) return refused;
+    const body = (await request.json()) as In<"PushDeviceIn">;
+    if (!body.endpoint.startsWith("https://")) return fail(400, "push_subscription_invalid");
+    const device = {
+      account_id: db.signedIn ?? "",
+      id: newId("dev"),
+      label: body.label ?? "",
+      endpoint: body.endpoint,
+      created_at: new Date().toISOString(),
+      last_success_at: null,
+    };
+    db.push = [...db.push.filter((d) => d.endpoint !== body.endpoint), device];
+    save();
+    const { account_id: _, ...out } = device;
+    return json(out satisfies In<"PushDeviceOut">, { status: 201 });
+  }),
+
+  http.post(`${API}/chat/viewing`, ({ request }) => guard(request) ?? noContent()),
+
+  http.delete(`${API}/push/devices/:id`, ({ request, params }) => {
+    const refused = guard(request);
+    if (refused) return refused;
+    const device = db.push.find((d) => d.id === params.id && d.account_id === db.signedIn);
+    if (!device) return fail(404, "push_device_unknown");
+    db.push = db.push.filter((d) => d !== device);
+    save();
+    return noContent();
+  }),
 
   http.get(`${API}/executors`, ({ request }) => guard(request) ?? json(db.executors satisfies In<"ExecutorsOut">)),
 

@@ -14,6 +14,7 @@ import { Empty, Failure, Loading } from "@/components/states";
 import { Status } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { useLive } from "@/features/shell/live";
+import { useLoadMore } from "@/hooks/use-load-more";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
 import { dayLabel } from "@/lib/dates";
@@ -174,21 +175,11 @@ function Stories({
 }) {
   const t = useT();
   const { query, stories, queued, flush, isNew } = useJournal(filtersOf(search), following);
-  const sentinel = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
-
-  useEffect(() => {
-    const node = sentinel.current;
-    if (!node || !hasNextPage || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) void fetchNextPage();
-      },
-      { rootMargin: "600px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const sentinel = useLoadMore<HTMLDivElement>(() => void fetchNextPage(), {
+    more: hasNextPage && !isFetchingNextPage, // looked at again once a page came in: still in view, the next one
+    margin: "600px",
+  });
 
   if (query.isPending) return <Loading lines={5} label={t("jr-loading")} />;
   if (query.isError) return <Failure error={query.error} retry={() => void query.refetch()} />;

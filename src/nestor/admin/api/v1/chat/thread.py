@@ -1,0 +1,110 @@
+"""A person's thread with Nestor, read from the journal: what they wrote on the web and what Nestor answered there,
+and what Nestor brought them there by itself. What it brought them on another channel rang there, and stays there.
+
+Read backwards by pages, a turn never split between two; how far it was read is the account's `ReadMarks`."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from nestor.admin.api.v1.chat.schemas import ChatFileOut, ChatMessageOut, ChatRole, ChatUnreadOut, MentionOut
+from nestor.admin.presentation import Phrasebook
+from nestor.core import Event
+from nestor.core.i18n import Message
+from nestor.modules.channels import Address, AttachmentKind
+from nestor.modules.conversation import AnswerAttached, AnswerFailed, AssistantTurn, NotificationTurn, UserTurn
+from nestor.modules.journal import Entry, EventLog, LogQuery
+
+OPENINGS = frozenset({UserTurn.event_type, NotificationTurn.event_type})  # what opens a turn
+TYPES = OPENINGS | {e.event_type for e in (AssistantTurn, AnswerAttached, AnswerFailed)}
+PAGE_MARGIN = 20  # entries read beyond a page's size, where the opening of its first turn usually is
+PAGE_SCAN = 2_000  # entries read at most for one page
+UNREAD_LIMIT = 100  # unread messages are counted up to it
+SAID = frozenset({AssistantTurn.event_type, AnswerFailed.event_type})  # what Nestor says in it: what is unread
+
+
+@dataclass(frozen=True, slots=True)
+class Thread:
+    """`address`: the person's thread on the web."""
+
+    address: Address
+
+    async def page(self, log: EventLog, *, before: int | None, limit: int) -> tuple[list[Entry], int | None]:
+        """About `limit` of its entries before position `before`, oldest first, starting with a turn's opening; and the
+        cursor of the page before, `None` at the thread's start. A turn longer than `PAGE_SCAN` entries is cut."""
+        read: list[Entry] = []  # newest first
+        size = limit + PAGE_MARGIN
+        while True:
+            batch = await log.read(
+                LogQuery(
+                    types=TYPES,
+                    session=self.address.session,
+                    before=read[-1].position if read else before,
+                    newest_first=True,
+                    limit=size,
+                )
+            )
+            scanned = max(len(read), limit - 1)  # what was looked through already, and what is too new to open it
+            read += batch
+            # the latest opening with at least `limit` from it: the turn it opens stays whole on this page
+            start = next((i for i in range(scanned, len(read)) if read[i].type in OPENINGS), None)
+            # the thread's very first entry opens no page before it
+            if start is not None and (start < len(read) - 1 or len(batch) == size):
+                return read[start::-1], read[start].position
+            if len(batch) < size:
+                return read[::-1], None
+            if len(read) >= PAGE_SCAN:
+                return read[::-1], read[-1].position
+            size *= 2
+
+    async def unread(self, log: EventLog, seen: int) -> ChatUnreadOut:
+        """How far it was read (`seen`), and Nestor's messages in it since (an answer that failed included), up to
+        `UNREAD_LIMIT`."""
+        query = LogQuery(types=SAID, session=self.address.session, after=seen, limit=UNREAD_LIMIT)
+        return ChatUnreadOut(session=self.address.session, seen=seen, unread=await log.count(query))
+
+    def messages(self, entries: Sequence[Entry], words: Phrasebook, assistant: str) -> list[ChatMessageOut]:
+        """Its messages in the order they were written; `assistant` is its name. What Nestor brought by itself reads
+        as any of its messages, and the tools it used on the way are not shown."""
+        messages: list[ChatMessageOut] = []
+        answers: dict[str, ChatMessageOut] = {}
+        for entry in entries:
+            event = entry.event()
+            match event:
+                case UserTurn():
+                    said = [a.transcript for a in event.attachments if a.kind is AttachmentKind.VOICE and a.transcript]
+                    text = event.text.removesuffix("\n".join(said)).strip() if said else event.text
+                    files = [ChatFileOut.at(entry.position, i, a) for i, a in enumerate(event.attachments)]
+                    mentions = [MentionOut.of(m) for m in event.mentions]
+                    messages.append(_message(entry, event, ChatRole.PERSON, text, files=files, mentions=mentions))
+                case AssistantTurn():
+                    answer = _message(entry, event, ChatRole.ASSISTANT, event.text, interrupted=event.interrupted)
+                    messages.append(answers.setdefault(event.id, answer))
+                case AnswerAttached():
+                    if (answer := answers.get(event.answer)) is not None:
+                        answer.files += [ChatFileOut.at(entry.position, i, a) for i, a in enumerate(event.files)]
+                case AnswerFailed():
+                    said = words.text(Message.of("journal-answer-failed", assistant=assistant))
+                    messages.append(_message(entry, event, ChatRole.FAILED, said))
+        return messages
+
+
+def _message(
+    entry: Entry,
+    event: Event,
+    role: ChatRole,
+    text: str,
+    *,
+    files: list[ChatFileOut] | None = None,
+    mentions: list[MentionOut] | None = None,
+    interrupted: bool = False,
+) -> ChatMessageOut:
+    return ChatMessageOut(
+        position=entry.position,
+        id=event.id,
+        at=event.at,
+        role=role,
+        text=text,
+        files=files or [],
+        mentions=mentions or [],
+        interrupted=interrupted,
+    )

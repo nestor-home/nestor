@@ -11,7 +11,7 @@ function signInAs(role: Role) {
   db.signedIn = account.id;
 }
 
-const SPACES = ["Today", "Talk", "Ongoing", "The house", "Settings"];
+const SPACES = ["Richie", "Today", "Ongoing", "The house", "Settings"];
 
 /** The spaces the navigation offers, by accessible name. */
 async function spaces() {

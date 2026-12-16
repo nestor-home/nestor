@@ -25,8 +25,6 @@ import { Route as InvitationTokenRouteImport } from './routes/invitation.$token'
 import { Route as AppAccountsIndexRouteImport } from './routes/_app/accounts/index'
 import { Route as AppAccountsAccountIdRouteImport } from './routes/_app/accounts/$accountId'
 import { Route as AppAlertsAlertIdRouteImport } from './routes/_app/alerts/$alertId'
-import { Route as AppChatIndexRouteImport } from './routes/_app/chat/index'
-import { Route as AppChatChatRouteImport } from './routes/_app/chat/$chat'
 import { Route as AppConfigIndexRouteImport } from './routes/_app/config/index'
 import { Route as AppConfigSectionRouteImport } from './routes/_app/config/$section'
 import { Route as AppConfigHistoryRouteImport } from './routes/_app/config/history'
@@ -130,16 +128,6 @@ const AppAlertsAlertIdRoute = AppAlertsAlertIdRouteImport.update({
   id: '/alerts/$alertId',
   path: '/alerts/$alertId',
   getParentRoute: () => AppRoute,
-} as any)
-const AppChatIndexRoute = AppChatIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => AppChatRoute,
-} as any)
-const AppChatChatRoute = AppChatChatRouteImport.update({
-  id: '/$chat',
-  path: '/$chat',
-  getParentRoute: () => AppChatRoute,
 } as any)
 const AppConfigIndexRoute = AppConfigIndexRouteImport.update({
   id: '/',
@@ -279,7 +267,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/login': typeof LoginRoute
   '/activity': typeof AppActivityRoute
-  '/chat': typeof AppChatRouteWithChildren
+  '/chat': typeof AppChatRoute
   '/config': typeof AppConfigRouteWithChildren
   '/house': typeof AppHouseRoute
   '/journal': typeof AppJournalRoute
@@ -290,7 +278,6 @@ export interface FileRoutesByFullPath {
   '/invitation/$token': typeof InvitationTokenRoute
   '/accounts/$accountId': typeof AppAccountsAccountIdRoute
   '/alerts/$alertId': typeof AppAlertsAlertIdRoute
-  '/chat/$chat': typeof AppChatChatRoute
   '/config/$section': typeof AppConfigSectionRoute
   '/config/history': typeof AppConfigHistoryRoute
   '/config/secrets': typeof AppConfigSecretsRoute
@@ -301,7 +288,6 @@ export interface FileRoutesByFullPath {
   '/satellites/$satelliteId': typeof AppSatellitesSatelliteIdRouteWithChildren
   '/tasks/$taskId': typeof AppTasksTaskIdRoute
   '/accounts/': typeof AppAccountsIndexRoute
-  '/chat/': typeof AppChatIndexRoute
   '/config/': typeof AppConfigIndexRoute
   '/connections/': typeof AppConnectionsIndexRoute
   '/satellites/': typeof AppSatellitesIndexRoute
@@ -321,6 +307,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/activity': typeof AppActivityRoute
+  '/chat': typeof AppChatRoute
   '/house': typeof AppHouseRoute
   '/journal': typeof AppJournalRoute
   '/memories': typeof AppMemoriesRoute
@@ -331,7 +318,6 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/accounts/$accountId': typeof AppAccountsAccountIdRoute
   '/alerts/$alertId': typeof AppAlertsAlertIdRoute
-  '/chat/$chat': typeof AppChatChatRoute
   '/config/$section': typeof AppConfigSectionRoute
   '/config/history': typeof AppConfigHistoryRoute
   '/config/secrets': typeof AppConfigSecretsRoute
@@ -339,7 +325,6 @@ export interface FileRoutesByTo {
   '/connections/failed': typeof AppConnectionsFailedRoute
   '/tasks/$taskId': typeof AppTasksTaskIdRoute
   '/accounts': typeof AppAccountsIndexRoute
-  '/chat': typeof AppChatIndexRoute
   '/config': typeof AppConfigIndexRoute
   '/connections': typeof AppConnectionsIndexRoute
   '/satellites': typeof AppSatellitesIndexRoute
@@ -361,7 +346,7 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
   '/_app/activity': typeof AppActivityRoute
-  '/_app/chat': typeof AppChatRouteWithChildren
+  '/_app/chat': typeof AppChatRoute
   '/_app/config': typeof AppConfigRouteWithChildren
   '/_app/house': typeof AppHouseRoute
   '/_app/journal': typeof AppJournalRoute
@@ -373,7 +358,6 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/accounts/$accountId': typeof AppAccountsAccountIdRoute
   '/_app/alerts/$alertId': typeof AppAlertsAlertIdRoute
-  '/_app/chat/$chat': typeof AppChatChatRoute
   '/_app/config/$section': typeof AppConfigSectionRoute
   '/_app/config/history': typeof AppConfigHistoryRoute
   '/_app/config/secrets': typeof AppConfigSecretsRoute
@@ -384,7 +368,6 @@ export interface FileRoutesById {
   '/_app/satellites/$satelliteId': typeof AppSatellitesSatelliteIdRouteWithChildren
   '/_app/tasks/$taskId': typeof AppTasksTaskIdRoute
   '/_app/accounts/': typeof AppAccountsIndexRoute
-  '/_app/chat/': typeof AppChatIndexRoute
   '/_app/config/': typeof AppConfigIndexRoute
   '/_app/connections/': typeof AppConnectionsIndexRoute
   '/_app/satellites/': typeof AppSatellitesIndexRoute
@@ -418,7 +401,6 @@ export interface FileRouteTypes {
     | '/invitation/$token'
     | '/accounts/$accountId'
     | '/alerts/$alertId'
-    | '/chat/$chat'
     | '/config/$section'
     | '/config/history'
     | '/config/secrets'
@@ -429,7 +411,6 @@ export interface FileRouteTypes {
     | '/satellites/$satelliteId'
     | '/tasks/$taskId'
     | '/accounts/'
-    | '/chat/'
     | '/config/'
     | '/connections/'
     | '/satellites/'
@@ -449,6 +430,7 @@ export interface FileRouteTypes {
   to:
     | '/login'
     | '/activity'
+    | '/chat'
     | '/house'
     | '/journal'
     | '/memories'
@@ -459,7 +441,6 @@ export interface FileRouteTypes {
     | '/'
     | '/accounts/$accountId'
     | '/alerts/$alertId'
-    | '/chat/$chat'
     | '/config/$section'
     | '/config/history'
     | '/config/secrets'
@@ -467,7 +448,6 @@ export interface FileRouteTypes {
     | '/connections/failed'
     | '/tasks/$taskId'
     | '/accounts'
-    | '/chat'
     | '/config'
     | '/connections'
     | '/satellites'
@@ -500,7 +480,6 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/accounts/$accountId'
     | '/_app/alerts/$alertId'
-    | '/_app/chat/$chat'
     | '/_app/config/$section'
     | '/_app/config/history'
     | '/_app/config/secrets'
@@ -511,7 +490,6 @@ export interface FileRouteTypes {
     | '/_app/satellites/$satelliteId'
     | '/_app/tasks/$taskId'
     | '/_app/accounts/'
-    | '/_app/chat/'
     | '/_app/config/'
     | '/_app/connections/'
     | '/_app/satellites/'
@@ -648,20 +626,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/alerts/$alertId'
       preLoaderRoute: typeof AppAlertsAlertIdRouteImport
       parentRoute: typeof AppRoute
-    }
-    '/_app/chat/': {
-      id: '/_app/chat/'
-      path: '/'
-      fullPath: '/chat/'
-      preLoaderRoute: typeof AppChatIndexRouteImport
-      parentRoute: typeof AppChatRoute
-    }
-    '/_app/chat/$chat': {
-      id: '/_app/chat/$chat'
-      path: '/$chat'
-      fullPath: '/chat/$chat'
-      preLoaderRoute: typeof AppChatChatRouteImport
-      parentRoute: typeof AppChatRoute
     }
     '/_app/config/': {
       id: '/_app/config/'
@@ -834,19 +798,6 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface AppChatRouteChildren {
-  AppChatChatRoute: typeof AppChatChatRoute
-  AppChatIndexRoute: typeof AppChatIndexRoute
-}
-
-const AppChatRouteChildren: AppChatRouteChildren = {
-  AppChatChatRoute: AppChatChatRoute,
-  AppChatIndexRoute: AppChatIndexRoute,
-}
-
-const AppChatRouteWithChildren =
-  AppChatRoute._addFileChildren(AppChatRouteChildren)
-
 interface AppConfigRouteChildren {
   AppConfigSectionRoute: typeof AppConfigSectionRoute
   AppConfigHistoryRoute: typeof AppConfigHistoryRoute
@@ -928,7 +879,7 @@ const AppSatellitesSatelliteIdRouteWithChildren =
 
 interface AppRouteChildren {
   AppActivityRoute: typeof AppActivityRoute
-  AppChatRoute: typeof AppChatRouteWithChildren
+  AppChatRoute: typeof AppChatRoute
   AppConfigRoute: typeof AppConfigRouteWithChildren
   AppHouseRoute: typeof AppHouseRoute
   AppJournalRoute: typeof AppJournalRoute
@@ -952,7 +903,7 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppActivityRoute: AppActivityRoute,
-  AppChatRoute: AppChatRouteWithChildren,
+  AppChatRoute: AppChatRoute,
   AppConfigRoute: AppConfigRouteWithChildren,
   AppHouseRoute: AppHouseRoute,
   AppJournalRoute: AppJournalRoute,

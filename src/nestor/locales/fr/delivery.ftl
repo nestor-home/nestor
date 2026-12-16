@@ -12,3 +12,7 @@ delivery-no-satellite = aucun satellite là où { $person } peut se trouver
 delivery-do-not-disturb = ne pas déranger dans la pièce « { $room } », où est { $person } : par écrit
 delivery-answer-after-conversation = une réponse, demandée à voix haute dans une conversation finie : par écrit
 delivery-answer-asked-elsewhere = une réponse, demandée là où aucune ne revient : par écrit
+
+# a notification on a person's devices for what Nestor wrote on their thread
+push-private = Vous avez reçu quelque chose de privé
+push-files = Vous a envoyé un fichier

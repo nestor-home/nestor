@@ -20,6 +20,10 @@ async function start() {
     const { startMocks } = await import("./mocks/browser");
     await startMocks();
   }
+  // the worker that shows notifications; in development the mock API's own worker holds the same scope
+  if (import.meta.env.PROD && "serviceWorker" in navigator) {
+    void navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
+  }
   const queryClient = createQueryClient();
   const router = createAppRouter({ queryClient });
   const root = document.getElementById("root");

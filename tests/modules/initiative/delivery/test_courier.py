@@ -40,6 +40,7 @@ from nestor.modules.journal import FileRef, Journal
 from nestor.testing.channels import OGG, InMemoryChannel, ScriptedSpeech
 from nestor.testing.cognition import ScriptedModel
 from nestor.testing.home import StaticPresence
+from nestor.testing.household import NOWHERE
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
 TELEGRAM = Address("telegram", "42")
@@ -93,6 +94,7 @@ def courier(
             agent,
             [voice, telegram],
             policy=DeliveryPolicy(main_room="salon"),
+            reach=NOWHERE,
             presence=presence,
             silenced=silenced,
             follow_up_after_s=follow_up_after_s,
@@ -150,7 +152,9 @@ async def test_a_private_message_is_only_announced_aloud_and_written_at_once() -
     sender, journal, voice, telegram = courier(presence, follow_up_after_s=10)
     async with sender:
         assert await sender.deliver(
-            MATHIS, Notification("Mail de la banque.", About(Source.ALERT, "banque")), private=True, unprompted=True
+            MATHIS,
+            Notification("Mail de la banque.", About(Source.ALERT, "banque"), private="Relevé de décembre"),
+            unprompted=True,
         ) == Sent(TELEGRAM, said=True)
         assert sender.scheduled() == (), "already written: no follow-up"
     assert [a for a, _ in voice.sent] == [SALON] and [a for a, _ in telegram.sent] == [TELEGRAM]
@@ -197,8 +201,8 @@ async def test_a_private_message_that_cannot_be_written_is_never_said_aloud_in_f
     assert isinstance(telegram, Messaging)
     telegram.refuses = True
     async with sender:
-        bank = Notification("Mail de la banque.", About(Source.ALERT, "banque"))
-        assert await sender.deliver(MATHIS, bank, private=True, unprompted=True) is None
+        bank = Notification("Mail de la banque.", About(Source.ALERT, "banque"), private="Relevé de décembre")
+        assert await sender.deliver(MATHIS, bank, unprompted=True) is None
     assert voice.sent == [] and len(await journal.history(DeliveryFailed)) == 1
 
 
@@ -207,8 +211,8 @@ async def test_a_private_message_with_nothing_to_tell_is_neither_written_nor_ann
     model = ScriptedModel(f"{SILENT} une publicité", "Mail de la banque.")
     sender, journal, voice, telegram = courier(StaticPresence().set("mathis", home=True), model=model)
     async with sender:
-        bank = Notification("Mail de la banque.", About(Source.ALERT, "banque"))
-        assert await sender.deliver(MATHIS, bank, private=True, unprompted=True) == Sent(TELEGRAM, said=False)
+        bank = Notification("Mail de la banque.", About(Source.ALERT, "banque"), private="Relevé de décembre")
+        assert await sender.deliver(MATHIS, bank, unprompted=True) == Sent(TELEGRAM, said=False)
     assert voice.sent == telegram.sent == [] and len(model.requests) == 1
     assert [w.reason for w in await journal.history(DeliveryWithheld)] == ["une publicité"]
 
@@ -351,7 +355,9 @@ async def test_a_result_asked_in_writing_goes_back_there_while_that_conversation
     in_salon = StaticPresence().set("mathis", home=True, room="salon")
     sender, journal, voice, telegram = courier(in_salon, model=model)
     web, chat = Messaging("web"), Address("web", "mathis")
-    here = Courier(journal, sender.agent, [voice, telegram, web], policy=DeliveryPolicy(), presence=in_salon)
+    here = Courier(
+        journal, sender.agent, [voice, telegram, web], policy=DeliveryPolicy(), reach=NOWHERE, presence=in_salon
+    )
     async with here:
         await sender.agent.respond(
             InboundMessage(address=chat, sender=Sender("mathis", person=MATHIS.id), text="Lance la mise à jour")

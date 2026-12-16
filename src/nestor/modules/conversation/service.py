@@ -30,6 +30,7 @@ from nestor.modules.channels import (
     Signal,
     Surface,
     Surfaces,
+    Working,
 )
 from nestor.modules.channels import surfaces as surfaces_of
 from nestor.modules.cognition.model import (
@@ -124,7 +125,11 @@ class ModelChoice:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AgentSettings:
     max_tool_rounds: int = 6
-    history_events: int = 60
+    history_events: int = 60  # the latest events of a session a turn reads its conversation from
+    # a conversation whose events since its summary pass this many is summed up again, in the background
+    # (`Compaction`); below `history_events` by more than a turn, so that a summary that keeps up leaves nothing out
+    compact_after_events: int = 40
+    compact_keeps_events: int = 16  # what stays word for word: the latest turns, a person's first, this many events
     slow_after_s: float = 4.0  # the surface shows again that the turn was heard when the first words take longer
     # how long a turn waits for a tool before it goes on in the background: a voice cannot stay silent long
     spoken_tool_wait_s: float = 3.0
@@ -436,7 +441,7 @@ class AgentReply(Reply):
         self._final = ""  # what the model wrote in its last round, once it asked for no more tools
         self._mentions: tuple[Mentioned, ...] = ()  # what the person's message names, once it is read
         self._voiced = False  # the answer goes back as voice messages (`_by_voice`), once the turn starts
-        self._chunks: asyncio.Queue[str | MessageEnd | Signal | None] = asyncio.Queue()
+        self._chunks: asyncio.Queue[str | MessageEnd | Signal | Working | None] = asyncio.Queue()
         self._message: list[str] = []  # the message being written
         self._ended: list[tuple[str, AssistantTurn | None]] = []  # the messages written, logged if recorded
         self._made: list[FileRef] = []  # files the tools made, to go with the last message
@@ -468,7 +473,7 @@ class AgentReply(Reply):
         self._waiting: str | None = "" if self._may_keep_silent else None
         self._silence: str | None = None
 
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
+    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal | Working]:
         if self._worker is not None:
             raise ContractError("a reply can only be read once")
         self._worker = asyncio.create_task(self._produce(), name=f"reply {self._address}")
@@ -686,7 +691,7 @@ class AgentReply(Reply):
         if self._turn is None:
             self._turn = await self._agent.conversations.turn(self._address, self._medium, turn_id=self._turn_id)
         written = await self._turn.said(
-            said.words, self._medium, self._speaker, said.files, self._mentions, message.language
+            said.words, self._medium, self._speaker, said.files, self._mentions, message.language, message.id
         )
         self._agent.speakers.remember(message, written)
         return written
@@ -848,6 +853,8 @@ class AgentReply(Reply):
             agent.replies.set(self, ReplyPhase.THINKING)
             self._acted = True
             context = self._context()
+            for call in calls:
+                self._working(call, context)
             done = await asyncio.gather(*(agent.toolbox.call(call, context, wait_s=wait_s) for call in calls))
             self._made += [file for called in done for file in called.files]
             shown = await self._look(seen_attached([f for called in done for f in called.seen]), model, messages)
@@ -947,6 +954,12 @@ class AgentReply(Reply):
         if self._heard:
             self._chunks.put_nowait(signal)
 
+    def _working(self, call: ToolCall, context: ToolContext) -> None:
+        """Show the surface which tool it begins to use, and the public site it reads, as its signals: only for a
+        message said to it."""
+        if self._heard:
+            self._chunks.put_nowait(Working(call.name, self._agent.toolbox.site(call, context)))
+
     def _say(self, text: str) -> None:
         self._message.append(text)
         if self._held():
@@ -997,15 +1010,16 @@ class AgentReply(Reply):
             return
         # a draft (no turn) takes its files and its recording along once delivered (`Agent.compose`)
         attaching = self._turn is not None and (self._voiced or (last and bool(self._made)))
+        logged = new_id() if self._turn is not None else None  # its id, told the surface before it is logged
         if not attaching:
-            self._chunks.put_nowait(MessageEnd(last=last))
-        answer = await self._turn.answered(text) if self._turn else None
+            self._chunks.put_nowait(MessageEnd(last=last, answer=logged))
+        answer = await self._turn.answered(text, answer_id=logged) if self._turn else None
         self._ended.append((text, answer))
         if attaching:  # with its files once logged: a voice message is sent whole, a picture with its message
             files = await self._files(text, last=last)
             if files.kept and self._turn is not None and answer is not None:
                 await self._turn.attached(answer, files.kept)
-            self._chunks.put_nowait(MessageEnd(last=last, attachments=files.sent))
+            self._chunks.put_nowait(MessageEnd(last=last, attachments=files.sent, answer=logged))
 
     async def _files(self, text: str, *, last: bool) -> Outgoing:
         """What goes with a message: its recording, when the answer goes back in voice, and on the last one the files

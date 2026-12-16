@@ -30,6 +30,7 @@ export interface EditorHandle {
   clear: () => void;
   focus: () => void;
   mention: () => void; // writes `@`, which opens the list
+  write: (text: string) => void; // at the end, keeping the focus there
 }
 
 interface Offer {
@@ -81,6 +82,7 @@ export function ChatEditor({
   onChange,
   onSubmit,
   onFiles,
+  onFocusChange,
 }: {
   ref?: Ref<EditorHandle>;
   initial: string;
@@ -88,6 +90,7 @@ export function ChatEditor({
   onChange: (text: string) => void;
   onSubmit: () => void;
   onFiles: (files: File[]) => void;
+  onFocusChange?: (focused: boolean) => void;
 }) {
   const { data: mentions = [] } = useQuery(mentionsQuery);
   const known = useRef(mentions);
@@ -145,7 +148,7 @@ export function ChatEditor({
         "aria-multiline": "true",
         role: "textbox",
         class:
-          "chat-editor max-h-60 min-h-12 overflow-y-auto px-4 pt-3.5 pb-1 text-body leading-relaxed text-ink outline-none [overflow-wrap:anywhere]",
+          "chat-editor max-h-48 min-h-9 overflow-y-auto px-1.5 py-[0.4rem] text-body leading-normal text-ink outline-none [overflow-wrap:anywhere]",
       },
       handlePaste: (_view, event) => {
         const files = [...(event.clipboardData?.files ?? [])];
@@ -155,6 +158,8 @@ export function ChatEditor({
       },
     },
     onUpdate: ({ editor }) => onChange(editor.getText({ blockSeparator: "\n" })),
+    onFocus: () => onFocusChange?.(true),
+    onBlur: () => onFocusChange?.(false),
   });
 
   /** The list's keys while it is open; true when the key was its. */
@@ -184,6 +189,9 @@ export function ChatEditor({
     },
     focus: () => {
       editor?.commands.focus("end");
+    },
+    write: (text) => {
+      editor?.chain().focus("end").insertContent(text).run();
     },
     mention: () => {
       if (!editor) return;

@@ -37,7 +37,7 @@ describe("a person's page", () => {
     odile.reach = null;
     renderApp("/people/odile");
     const reach = await screen.findByRole("region", { name: /^How .* reaches them$/ });
-    expect(reach).toHaveTextContent(/No channel comes first: .* answers where it was asked\./);
+    expect(reach).toHaveTextContent(/has nowhere to write to them first: it answers where it was asked\./);
     expect(within(reach).queryByText("first")).not.toBeInTheDocument();
     expect(reach).toHaveTextContent("no account");
   });

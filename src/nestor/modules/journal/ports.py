@@ -14,6 +14,7 @@ class EventLog(Component, ABC):
     - an event id is logged once: appending it again is a `ContractError`;
     - `read` returns entries matching every criterion of the query (positions strictly between
       `after` and `before`), in log order (or reversed), at most `limit` of them from that end;
+    - `count` says how many `read` would return for the same query, without reading them;
     - entries are never rewritten; records keep the exact payload that was appended.
     """
 
@@ -22,6 +23,9 @@ class EventLog(Component, ABC):
 
     @abstractmethod
     async def read(self, query: LogQuery) -> list[Entry]: ...
+
+    @abstractmethod
+    async def count(self, query: LogQuery) -> int: ...
 
 
 class BlobStore(Component, ABC):

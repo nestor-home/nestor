@@ -42,14 +42,10 @@ class Person:
     id: PersonId
     name: str
     accounts: tuple[Account, ...] = ()
-    reach: Address | None = None  # where to write when they are not in the conversation
+    reach: Address | None = None  # where to write when they are not in the conversation (`Reach` otherwise)
     may_message: tuple[str, ...] = (ANYONE,)  # whom else they may have the agent write to: person ids, or everyone
     location: Location = Location.HOME  # what others are told of where they are
 
     def may_write_to(self, other: PersonId) -> bool:
         """Anyone may have the agent write to themselves (a reminder); `may_message` says whom else."""
         return other == self.id or ANYONE in self.may_message or other in self.may_message
-
-    def address_on(self, channel: str) -> Address | None:
-        """Where to write to them on `channel`: their account there."""
-        return next((Address(a.channel, a.sender) for a in self.accounts if a.channel == channel), None)

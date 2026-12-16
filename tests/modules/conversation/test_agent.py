@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from nestor.core import ContractError, Event, ModelType, PersonId, ProviderError, utc_now
+from nestor.core import ContractError, Event, ModelType, PersonId, ProviderError, new_id, utc_now
 from nestor.core.i18n import Locale
-from nestor.modules.channels import Address, Medium, MessageEnd, Reply, Sender, Signal, Surface
+from nestor.modules.channels import Address, Medium, MessageEnd, Reply, Sender, Signal, Surface, Working
 from nestor.modules.cognition.model import (
     Finished,
     FinishReason,
@@ -1006,7 +1006,8 @@ async def test_a_message_s_surface_is_the_device_it_came_from(make_agent: MakeAg
     said = message("Allume la lumière du salon", VOICE)
     assert await read(agent.respond(replace(said, device="enceinte"))) == ("C'est allumé.", [Signal.HEARD])
     assert home.asked == [], "the speaker cannot show it done"
-    assert await read(agent.respond(replace(said, device="reachy"))) == ("", [Signal.HEARD, Signal.DONE])
+    again = replace(said, device="reachy", id=new_id())  # said again, on the other device
+    assert await read(agent.respond(again)) == ("", [Signal.HEARD, Signal.DONE])
 
 
 async def test_where_the_surface_cannot_show_it_done_the_home_is_never_asked(make_agent: MakeAgent) -> None:
@@ -1045,13 +1046,15 @@ async def test_questions_and_what_the_home_does_not_understand_go_to_the_model(
 ) -> None:
     home = Home()
     model = ScriptedModel("Il fait 21 degrés.", "Une blague.")
-    agent = make_agent(model=model, commands=home, surfaces=NODS, settings=AgentSettings(history_events=1))
+    agent = make_agent(model=model, commands=home, surfaces=NODS, settings=AgentSettings(history_events=2))
     assert await agent.respond(message("Quelle température au salon ?", VOICE)).collect() == ("Il fait 21 degrés.",)
     assert await agent.respond(message("Raconte une blague", VOICE)).collect() == ("Une blague.",)
     assert await journal.history(HandledAtHome) == []
     assert [p.reason for p in await journal.history(PassedByHome)] == [Passed.QUESTION, Passed.NOT_UNDERSTOOD]
     read_by_model = [m.content for m in model.requests[-1].messages[1:]]
-    assert read_by_model == ["Il fait 21 degrés.", "Raconte une blague"], "what the home passed takes no room"
+    assert read_by_model == ["Quelle température au salon ?", "Il fait 21 degrés.", "Raconte une blague"], (
+        "what the home passed takes no room"
+    )
 
 
 async def test_why_the_home_left_the_words_to_the_model_is_kept_when_the_answer_is_cut_before_it_is_written(
@@ -1160,9 +1163,9 @@ async def test_an_interrupted_turn_frees_the_conversation_for_the_next(make_agen
 CONVERSATION = (UserTurn, AssistantTurn, AnswerCut, AnswerFailed, AnswerWithheld, HandledAtHome, PassedByHome)
 
 
-def reading(reply: Reply) -> tuple[asyncio.Task[None], list[str | MessageEnd | Signal]]:
+def reading(reply: Reply) -> tuple[asyncio.Task[None], list[str | MessageEnd | Signal | Working]]:
     """Read `reply` in the background, as a voice channel does from the pause on; what came out so far."""
-    parts: list[str | MessageEnd | Signal] = []
+    parts: list[str | MessageEnd | Signal | Working] = []
 
     async def read() -> None:
         async for part in reply:
@@ -1178,7 +1181,7 @@ async def started(model: ScriptedModel, requests: int = 1) -> None:
     await asyncio.sleep(0.05)
 
 
-def heard(parts: list[str | MessageEnd | Signal]) -> tuple[str, list[Signal]]:
+def heard(parts: list[str | MessageEnd | Signal | Working]) -> tuple[str, list[Signal]]:
     return "".join(p for p in parts if isinstance(p, str)), [p for p in parts if isinstance(p, Signal)]
 
 

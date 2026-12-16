@@ -388,9 +388,9 @@ async def test_a_conversation_threads_its_turns_and_the_journal_keeps_one(tmp_pa
         agent.conversations = Conversations(admin.nestor.journal, ends_after_s=lambda a, m: 300, clock=lambda: now)
         said = InboundMessage(address=TELEGRAM, sender=Sender("user"), text="Quelle heure est-il ?")
         await agent.respond(said).collect()
-        await agent.respond(replace(said, text="Où ça ?")).collect()
+        await agent.respond(replace(said, text="Où ça ?", id=new_id())).collect()
         now += timedelta(minutes=6)
-        await agent.respond(replace(said, text="Bonsoir")).collect()
+        await agent.respond(replace(said, text="Bonsoir", id=new_id())).collect()
         api = await admin.api()
 
         everything = by_type(await items(api, session=TELEGRAM.session))

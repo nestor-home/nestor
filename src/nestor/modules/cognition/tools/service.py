@@ -122,6 +122,11 @@ class Toolbox(Component):
         found = self._found_in(context) if context is not None else frozenset()
         return tuple(_spec(t) for name, t in tools.items() if name not in aside or name in found)
 
+    def site(self, call: ToolCall, context: ToolContext) -> str | None:
+        """The public site `call` reads, as its tool says (`Tool.site`); `None` when it says none."""
+        tool = self._tools(context)[0].get(call.name)
+        return tool.site_of(call.arguments) if tool is not None else None
+
     async def call(
         self, call: ToolCall, context: ToolContext, *, confirmed: bool = False, wait_s: float | None = None
     ) -> Called:
