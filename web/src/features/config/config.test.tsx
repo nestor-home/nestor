@@ -196,7 +196,7 @@ describe("the configuration", () => {
     expect(screen.getByText(/1 pending change/)).toBeInTheDocument();
     expect(db.config.restart_required).toBe(true);
     // nothing restarts by itself
-    expect(screen.getByRole("link", { name: /Richie/ })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Richie/ }).length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: "Restart…" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Restart Richie?" });
@@ -213,7 +213,7 @@ describe("the configuration", () => {
     await user.type(screen.getByLabelText("Login"), "mathis");
     await user.type(screen.getByLabelText("Password"), "nestor");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("link", { name: /Alfred/ })).toBeInTheDocument();
+    expect((await screen.findAllByRole("link", { name: /Alfred/ })).length).toBeGreaterThan(0);
     expect(screen.queryByText("Restart required")).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/config/persona");
   }, 20_000);

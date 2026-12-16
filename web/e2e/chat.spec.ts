@@ -20,9 +20,9 @@ test.describe("the thread", () => {
     await page.keyboard.press("Enter");
 
     const thread = page.getByRole("list", { name: "Messages with Richie" });
-    const sent = thread.getByRole("listitem").filter({ hasText: "mathis.martin@outlook.com" });
+    const sent = thread.getByRole("listitem").filter({ hasText: "ask codex to update the SDK" });
     await expect(sent).toBeInViewport();
-    await expect(sent).toContainText("codex");
+    await expect(sent).toContainText("mathis.martin@outlook.com");
     const answer = page.getByText("It's in hand; I'll come back here when it's done.");
     await expect(answer).toBeInViewport();
     await expect(sent).toBeInViewport(); // the view stayed at the bottom
