@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.23.0](https://github.com/nestor-home/nestor/compare/v0.22.3...v0.23.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* one thread with nestor on the web, compaction and web push ([#367](https://github.com/nestor-home/nestor/issues/367))
+* satellite permission, household languages, provisional replies and the listening filter ([#360](https://github.com/nestor-home/nestor/issues/360))
+* a satellite turn's surface is the device that heard it ([#359](https://github.com/nestor-home/nestor/issues/359))
+* one situation and one voice per turn, with a context budget ([#354](https://github.com/nestor-home/nestor/issues/354))
+
+### Features
+
+* a bench of how soon the voice answers after a person stops speaking ([#366](https://github.com/nestor-home/nestor/issues/366)) ([8ee7f13](https://github.com/nestor-home/nestor/commit/8ee7f135df83ff1151b666b5ff663608cc0a26c5))
+* a follow-up the listening filter finds said to the assistant is vouched for ([#363](https://github.com/nestor-home/nestor/issues/363)) ([dbf3d7c](https://github.com/nestor-home/nestor/commit/dbf3d7caee30318617408e89de9f64995bf40222))
+* a satellite turn's surface is the device that heard it ([#359](https://github.com/nestor-home/nestor/issues/359)) ([a38aa62](https://github.com/nestor-home/nestor/commit/a38aa62eab052e0936d25fc81110ee9b60ff8f67))
+* one situation and one voice per turn, with a context budget ([#354](https://github.com/nestor-home/nestor/issues/354)) ([a3a04a7](https://github.com/nestor-home/nestor/commit/a3a04a7e179f82fa3272df0c5d21bafb40ef820e))
+* one thread with nestor on the web, compaction and web push ([#367](https://github.com/nestor-home/nestor/issues/367)) ([bfe3856](https://github.com/nestor-home/nestor/commit/bfe3856d9f3baaab0aa39febc153b26969fcfbab))
+* satellite permission, household languages, provisional replies and the listening filter ([#360](https://github.com/nestor-home/nestor/issues/360)) ([dab9c48](https://github.com/nestor-home/nestor/commit/dab9c48ae75a41e97b95f7af488cce36283c5bc5))
+
+
+### Bug Fixes
+
+* **deps:** update dependency @base-ui/react to v1.10.0 ([#384](https://github.com/nestor-home/nestor/issues/384)) ([c820a4f](https://github.com/nestor-home/nestor/commit/c820a4fedb125d4dfb13f3a3ad233db1d172818e))
+* **deps:** update dependency @fontsource-variable/fraunces to v5.3.2 ([#353](https://github.com/nestor-home/nestor/issues/353)) ([793dd3f](https://github.com/nestor-home/nestor/commit/793dd3f884219d68806681b6739d2e25ece0e4e2))
+* **deps:** update dependency @tanstack/react-query to v5.108.8 ([#381](https://github.com/nestor-home/nestor/issues/381)) ([744fb14](https://github.com/nestor-home/nestor/commit/744fb14c1f8e96988d6e54e1bfad45759c48d023))
+* **deps:** update dependency lucide-react to v1.90.0 ([#350](https://github.com/nestor-home/nestor/issues/350)) ([79d83d3](https://github.com/nestor-home/nestor/commit/79d83d33d68affda58dd91490c1d3fea02aff38d))
+* **deps:** update dependency lucide-react to v1.91.0 ([#352](https://github.com/nestor-home/nestor/issues/352)) ([5671a68](https://github.com/nestor-home/nestor/commit/5671a684318c8bbd02a48bd138085d87567ce8ab))
+* **deps:** update dependency lucide-react to v1.92.0 ([#371](https://github.com/nestor-home/nestor/issues/371)) ([d439a74](https://github.com/nestor-home/nestor/commit/d439a746b40ba61e361fa78cf6384a6b316122f7))
+* **deps:** update dependency lucide-react to v1.93.0 ([#374](https://github.com/nestor-home/nestor/issues/374)) ([d6c8514](https://github.com/nestor-home/nestor/commit/d6c8514aa3ccb9802f88735fdbdc5f9f0bc47ded))
+* **deps:** update dependency lucide-react to v1.94.0 ([#380](https://github.com/nestor-home/nestor/issues/380)) ([607b441](https://github.com/nestor-home/nestor/commit/607b441a13ae17bc53dde4a628538beed5317cd2))
+* **deps:** update dependency pipecat-ai to v1.18.0 ([#295](https://github.com/nestor-home/nestor/issues/295)) ([1f43303](https://github.com/nestor-home/nestor/commit/1f43303db7b16478530db740aca093a8cf917c81))
+* **deps:** update dependency react-day-picker to v10.0.3 ([#358](https://github.com/nestor-home/nestor/issues/358)) ([a87ed8b](https://github.com/nestor-home/nestor/commit/a87ed8b98e001ed20b9810b9e3e4913deb94aedc))
+* **deps:** update dependency simple-icons to v16.41.0 ([#356](https://github.com/nestor-home/nestor/issues/356)) ([fab01b6](https://github.com/nestor-home/nestor/commit/fab01b6bc85351de1a800edc322c53c9500379d8))
+* **deps:** update dependency streamdown to v2.8.3 ([#362](https://github.com/nestor-home/nestor/issues/362)) ([83d892e](https://github.com/nestor-home/nestor/commit/83d892e3b8331f8cbb32af1fe79dfcea7324c9f5))
+
 ## [0.22.3](https://github.com/nestor-home/nestor/compare/v0.22.2...v0.22.3) (2026-12-10)
 
 
