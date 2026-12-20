@@ -138,6 +138,13 @@ class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
         await super()._reset()
         await self._withdraw()  # a turn that ended unresolved (the stop watchdog, the session's end)
 
+    async def _discard_pending_end_of_turn(self) -> None:
+        # Pipecat forgets the transcript when speech starts again, so a turn whose last speech brought no words (a
+        # cough) would wait for the stop watchdog. The turn's words still answer it: the speech since is covered by
+        # its own finalization, which Pipecat still waits for.
+        await super()._discard_pending_end_of_turn()
+        self._text = concatenate_aggregated_text(self._parts)
+
     async def process_frame(self, frame: Frame) -> None:
         if isinstance(frame, TranscriptionFrame):  # before the turn may end on it: the confirmation reads it
             self._parts.append(TextPartForConcatenation(frame.text, frame.includes_inter_frame_spaces))
