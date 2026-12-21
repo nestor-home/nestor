@@ -140,6 +140,9 @@ async def test_it_rings_once_the_page_that_showed_it_is_closed(tmp_path: Path) -
         async with EventStream(api) as page:
             _, hello = await page.next("hello")
             await api.put(f"/api/v1/live/{hello['stream']}/viewing", {"viewing": True})
+        async with asyncio.timeout(5):  # the server sees it closed once it next writes to it
+            while (await api.put(f"/api/v1/live/{hello['stream']}/viewing", {"viewing": False})).status_code != 404:
+                await asyncio.sleep(0.05)
         await api.post("/api/v1/chat/messages", {"id": uuid4().hex, "text": "Allume le salon"})
         async with asyncio.timeout(5):
             while not await admin.nestor.journal.history(PushSent):

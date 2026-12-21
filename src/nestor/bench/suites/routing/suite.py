@@ -43,7 +43,7 @@ from nestor.bench.ports import Knobs, Suite, Trial
 from nestor.bench.types import Better, Case, CaseResult, Dataset, Finding, Metric, Summary, Unit
 from nestor.core import PersonId
 from nestor.core.i18n import Message
-from nestor.modules.channels import Address, InboundMessage, Sender
+from nestor.modules.channels import Address, Answer, InboundMessage, Sender
 from nestor.modules.cognition import TurnStatus
 from nestor.modules.cognition.delegation import TaskCreated, TurnEnded
 from nestor.modules.cognition.delegation.assistant import Delegation
@@ -175,7 +175,7 @@ class Routing(Suite[None, RoutingKnobs]):
             reply = agent.respond(
                 InboundMessage(address=CHAT, sender=Sender("bench", person=person.id), text=str(case.data["said"]))
             )
-            said = "".join([chunk async for chunk in reply if isinstance(chunk, str)]).strip()
+            said = "\n".join([part.text async for part in reply.answers() if isinstance(part, Answer)]).strip()
         events.close()
         calls = [event async for event in events]
         failed = any(isinstance(e, AnswerFailed) for e in calls)
