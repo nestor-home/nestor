@@ -3,8 +3,8 @@
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Protocol, TypeGuard
 
-from nestor.core import Event, byte_size
-from nestor.modules.channels import AttachmentKind, Exchange
+from nestor.core import Event, byte_size, shorten
+from nestor.modules.channels import AttachmentKind, Exchange, Quoted
 from nestor.modules.cognition.model import Document, Image, Message, Role, ToolCall
 from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolDeferred
 from nestor.modules.conversation.events import (
@@ -19,6 +19,7 @@ from nestor.modules.conversation.types import Attached, Handled, Notification
 from nestor.modules.identity import Identified, Speaker
 from nestor.modules.journal import FileRef
 
+QUOTE_CHARS = 500  # of the message a message answers, as the model reads it
 IMAGE_BYTES = 5_000_000  # the most providers take for one image (Anthropic): a larger one is only mentioned
 HISTORY_EVENTS = (
     UserTurn,
@@ -146,21 +147,30 @@ def user_message(
     names: Names | None = None,
     shown: Shown | None = None,
     sees: bool = False,
+    replies_to: Quoted | None = None,
 ) -> Message:
-    """A person's message as the model reads it (a `UserTurn`, or one not written yet): their words, labelled on a
-    shared device with who said it when `names` knows, and a note for each file that came with it. `shown` are the
-    files the model looks at itself, by digest; `sees` tells whether it sees images at all. What it cannot see or hear
-    is said, so that it tells the person rather than ignore it."""
+    """A person's message as the model reads it (a `UserTurn`, or one not written yet): what it answers when the
+    person chose a message (`replies_to`), their words, labelled on a shared device with who said it when `names`
+    knows, and a note for each file that came with it. `shown` are the files the model looks at itself, by digest;
+    `sees` tells whether it sees images at all. What it cannot see or hear is said, so that it tells the person rather
+    than ignore it."""
     shown = shown or {}
     name = names(speaker) if names and speaker.by is not Identified.ACCOUNT else None
     files = [shown[a.blob.digest] for a in attachments if a.blob.digest in shown]
     notes = [_note(a, shown, sees) for a in attachments]
     words = f"[{name}] {text}" if name and text else text
+    quoted = _quoted(replies_to) if replies_to else None
     return Message.user(
-        "\n".join(part for part in (*notes, words) if part),
+        "\n".join(part for part in (quoted, *notes, words) if part),
         images=tuple(f for f in files if isinstance(f, Image)),
         documents=tuple(f for f in files if isinstance(f, Document)),
     )
+
+
+def _quoted(quoted: Quoted) -> str:
+    """The message a person's message answers, as the model reads it before their words."""
+    whose = "your message" if quoted.person is None else "an earlier message of theirs"
+    return f'[In reply to {whose}: "{shorten(quoted.text, QUOTE_CHARS)}"]'
 
 
 def _note(attached: Attached, shown: Shown, sees: bool) -> str:
@@ -215,7 +225,15 @@ def to_messages(
     messages: list[Message] = []
     for event in events:
         if isinstance(event, UserTurn):
-            said = user_message(event.text, event.attachments, event.speaker, names=names, shown=shown, sees=sees)
+            said = user_message(
+                event.text,
+                event.attachments,
+                event.speaker,
+                names=names,
+                shown=shown,
+                sees=sees,
+                replies_to=event.replies_to,
+            )
             messages.append(said)
         elif isinstance(event, NotificationTurn):
             notification = Notification(event.text, event.about, seen=event.seen)

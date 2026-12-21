@@ -28,6 +28,8 @@ journal-passed-by-home = { $reason ->
     [question] Left to the model: a question, which takes words
    *[not_understood] Left to the model: the home system did not understand
 }
+journal-reacted = { $who } reacted { $emoji }
+journal-reaction-removed = { $who } took a reaction away
 journal-answer-abandoned = { $assistant } stopped writing
 journal-answer-failed = { $assistant } could not answer: no model answered
 journal-answer-cut = Answer interrupted

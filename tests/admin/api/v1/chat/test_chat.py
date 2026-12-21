@@ -4,7 +4,7 @@ files sent; what Nestor wrote to them on the web, and not elsewhere; and how far
 
 import asyncio
 import base64
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -16,7 +16,7 @@ from nestor.admin.api.v1.chat.schemas import FILE_LIMIT, ChatFileIn
 from nestor.core import PersonId, SessionId
 from nestor.modules.accounts import Role
 from nestor.modules.channels import Address, Exchange, Medium
-from nestor.modules.cognition.model import ToolCall, ToolSpec
+from nestor.modules.cognition.model import ModelRequest, ToolCall, ToolSpec
 from nestor.modules.cognition.tools import Made, Risk, Tool, ToolContext
 from nestor.modules.conversation import About, AssistantTurn, NotificationTurn, Source, UserTurn
 from nestor.modules.identity import Speaker
@@ -25,7 +25,7 @@ from nestor.testing.channels import DEVIS, SONG
 from ....harness import Api, EventStream, Harness
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
-THREAD = ("received", "message", "read", "typing")  # what a page hears of its thread
+THREAD = ("received", "message", "reaction", "read", "typing")  # what a page hears of its thread
 
 
 async def heard(stream: EventStream, said: str) -> list[dict[str, Any]]:
@@ -430,3 +430,86 @@ def test_a_file_is_measured_as_sent_not_as_its_base64() -> None:
     assert len(sent(FILE_LIMIT).data) == FILE_LIMIT, "20 MB of file, 27 MB of base64"
     with pytest.raises(ValidationError):
         sent(FILE_LIMIT + 1)
+
+
+async def test_a_reaction_shows_under_its_message_everywhere_and_nestor_hears_of_it_without_answering(
+    tmp_path: Path,
+) -> None:
+    asked: list[ModelRequest] = []
+
+    def answer(text: str) -> Callable[[ModelRequest], str]:
+        return lambda request: asked.append(request) or text
+
+    async with Harness(tmp_path, chat=True, replies=(answer("Bonjour Mathis."), answer("Demain, soleil."))) as admin:
+        api = await admin.api()
+        await say(api, "Salut")
+        mine, nestors = (await api.get("/api/v1/chat")).json()["messages"]
+        async with EventStream(api) as phone:
+            await phone.next("hello")
+            loved = await api.put(f"/api/v1/chat/messages/{nestors['position']}/reaction", {"emoji": "❤️"})
+            liked = await api.put(f"/api/v1/chat/messages/{nestors['position']}/reaction", {"emoji": "👍"})
+            await api.put(f"/api/v1/chat/messages/{mine['position']}/reaction", {"emoji": "😂"})
+            await api.delete(f"/api/v1/chat/messages/{mine['position']}/reaction")
+            heard_live = [(await phone.next("reaction"))[1] for _ in range(4)]
+        await asyncio.sleep(0.1)
+        answered_before = len(asked)
+        reacted = (await api.get("/api/v1/chat")).json()["messages"]
+        await say(api, "Et demain ?")
+        wrong = await api.put(f"/api/v1/chat/messages/{nestors['position']}/reaction", {"emoji": "ok"})
+        elsewhere = await api.put("/api/v1/chat/messages/999999/reaction", {"emoji": "👍"})
+
+    assert (loved.status_code, liked.status_code) == (204, 204)
+    assert [(e["message"], e["by"], e["emoji"]) for e in heard_live] == [
+        (nestors["id"], "person", "❤️"),
+        (nestors["id"], "person", "👍"),
+        (mine["id"], "person", "😂"),
+        (mine["id"], "person", None),
+    ], "every page hears each reaction given or taken away"
+    assert [m["reactions"] for m in reacted] == [[], [{"by": "person", "emoji": "👍"}]], "one each, the last"
+    assert answered_before == 1, "a reaction asks for no answer"
+    told = asked[-1].messages[0].content
+    assert 'Mathis: 👍 to your message "Bonjour Mathis."' in told, "told in the next turn"
+    assert "❤️" not in told and "😂" not in told, "only what stands"
+    assert (wrong.status_code, elsewhere.status_code) == (422, 404)
+
+
+async def test_nestor_may_only_react_and_then_no_message_is_sent(tmp_path: Path) -> None:
+    replies = (ToolCall("c1", "react", {"emoji": "🙏"}), "")
+    async with Harness(tmp_path, chat=True, replies=replies) as admin:
+        api = await admin.api()
+        async with EventStream(api) as page:
+            await page.next("hello")
+            said = await send(api, "Merci !")
+            events = await heard(page, said)
+        thread = (await api.get("/api/v1/chat")).json()
+
+    [reaction] = [e for e in events if e["type"] == "reaction"]
+    assert (reaction["message"], reaction["by"], reaction["emoji"]) == (said, "assistant", "🙏")
+    assert sent_by_nestor(events) == [], "no empty message"
+    assert [(m["role"], m["text"], m["reactions"]) for m in thread["messages"]] == [
+        ("person", "Merci !", [{"by": "assistant", "emoji": "🙏"}])
+    ]
+    assert thread["unread"]["unread"] == 0, "nothing to read: nothing rings"
+
+
+async def test_a_message_answers_another_which_the_thread_quotes_and_nestor_reads(tmp_path: Path) -> None:
+    asked: list[ModelRequest] = []
+
+    def answer(request: ModelRequest) -> str:
+        asked.append(request)
+        return "Entendu."
+
+    async with Harness(tmp_path, chat=True, replies=("On dîne à 20 h ou à 21 h ?", answer, answer)) as admin:
+        api = await admin.api()
+        await say(api, "Organise le dîner")
+        _, question = (await api.get("/api/v1/chat")).json()["messages"]
+        await say(api, "À 21 h", reply_to=question["position"])
+        await say(api, "Merci")
+        reply = (await api.get("/api/v1/chat")).json()["messages"][2]
+        nowhere = await api.post("/api/v1/chat/messages", {"id": uuid4().hex, "text": "Oui", "reply_to": 999999})
+
+    assert reply["reply_to"] == {"id": question["id"], "role": "assistant", "text": "On dîne à 20 h ou à 21 h ?"}
+    quoted = '[In reply to your message: "On dîne à 20 h ou à 21 h ?"]\nÀ 21 h'
+    assert asked[0].messages[-1].content == quoted, "with the message it answers"
+    assert quoted in [m.content for m in asked[1].messages], "and so on, in the conversation"
+    assert nowhere.status_code == 404

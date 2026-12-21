@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 
 from nestor.core import Event, PersonId, SessionId, new_id, utc_now
 from nestor.core.i18n import Locale
-from nestor.modules.channels import LONGEST_SILENCE_S, Address, AttachmentKind, Exchange, Medium
+from nestor.modules.channels import LONGEST_SILENCE_S, Address, AttachmentKind, Exchange, Medium, Quoted
 from nestor.modules.cognition.model import Message, reads_whole
 from nestor.modules.cognition.tools import ToolCompleted
 from nestor.modules.conversation.events import (
@@ -42,6 +42,7 @@ from nestor.modules.conversation.events import (
     AssistantTurn,
     ConversationCompacted,
     HandledAtHome,
+    MessageReacted,
     NotificationTurn,
     PassedByHome,
     UserTurn,
@@ -67,6 +68,7 @@ from nestor.modules.journal import Journal
 SOURCE = "agent"
 TOLD = 3  # the last answers of a thread read back before its next notification is answered
 SAID_LOOKBACK = 20  # the latest turns of a session looked through for what one person said last
+REACTIONS_LOOKBACK = 60  # the latest turns and reactions of a session looked through for those since its last turn
 ELSEWHERE = 5  # the other open conversations a turn is told of
 OPENINGS = 6  # the latest turns of a conversation whose opening words are kept: what a turn looks things up with
 SWITCH_WORDS = 3  # a spoken turn in another of the household's languages this long or longer changes the conversation's
@@ -96,9 +98,11 @@ class Turn:
         mentions: tuple[Mentioned, ...] = (),
         language: Locale | None = None,
         message_id: str | None = None,
+        *,
+        replies_to: Quoted | None = None,
     ) -> UserTurn:
         """A person opened the turn, said in `language` as its transcription heard it; logged under `message_id`, the
-        id of the message that opened it, when there is one (`InboundMessage.id`)."""
+        id of the message that opened it, when there is one (`InboundMessage.id`), answering `replies_to`."""
         return await self._publish(
             UserTurn(
                 id=message_id or new_id(),
@@ -112,6 +116,7 @@ class Turn:
                 attachments=attachments,
                 mentions=mentions,
                 language=language,
+                replies_to=replies_to,
             )
         )
 
@@ -233,6 +238,17 @@ class Ongoing:
     medium: Medium
     people: tuple[PersonId | None, ...]
     last: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Reaction:
+    """A person's reaction to a message (`MessageReacted`): the emoji, and the message's words when they are known,
+    `mine` when it is one of the assistant's."""
+
+    person: PersonId
+    emoji: str
+    text: str | None
+    mine: bool
 
 
 @dataclass(slots=True)
@@ -397,6 +413,27 @@ class Conversations:
         if current is None or current.id != conversation:
             return []
         return [text for turn, text in current.opened.items() if turn != besides][-limit:]
+
+    async def reactions(self, address: Address, *, besides: str | None = None) -> list[Reaction]:
+        """What people reacted with in the session since its latest turn but `besides` (the one being answered) was
+        opened, oldest first: each person's last reaction to each message, those taken away left out, with the words
+        of the message when it is among the session's latest."""
+        events = await self.journal.history(
+            UserTurn, NotificationTurn, AssistantTurn, MessageReacted,
+            session=address.session, newest_first=True, limit=REACTIONS_LOOKBACK,
+        )  # fmt: skip
+        said = {e.id: (e.text, isinstance(e, AssistantTurn)) for e in events if isinstance(e, UserTurn | AssistantTurn)}
+        latest: dict[tuple[PersonId, str], MessageReacted] = {}
+        for event in events:
+            if isinstance(event, UserTurn | NotificationTurn) and event.exchange.turn_id != besides:
+                break
+            if isinstance(event, MessageReacted) and event.person is not None:
+                latest.setdefault((event.person, event.message), event)
+        return [
+            Reaction(e.person, e.emoji, *said.get(e.message, (None, False)))
+            for e in reversed(latest.values())
+            if e.person is not None and e.emoji is not None
+        ]
 
     async def ongoing(self, *, besides: Address, limit: int = ELSEWHERE) -> list[Ongoing]:
         """The conversations still open in the other sessions, the most recent first, at most `limit`: what Nestor is

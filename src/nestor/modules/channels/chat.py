@@ -9,19 +9,25 @@ that opens while Nestor writes hears it at once. What Nestor sends there unpromp
 logged too, which is how `send` delivers it. Someone without `reach` is written to there (`Reach`).
 
 A message that comes while an answer is being written is handed to the assistant all the same: the core decides what
-becomes of the answer. Whether someone is looking at their thread (`viewing`) is what their open pages say.
+becomes of the answer. A person reacts to a message of their thread with an emoji (`react`), and so may Nestor, to the
+message it answers (its own tool, `Reacting`): both are logged, read from the journal as the messages are. Whether
+someone is looking at their thread (`viewing`) is what their open pages say.
 """
 
 import asyncio
 import logging
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from nestor.core import PersonId, ProviderError, new_id
 from nestor.modules.channels.ports import Assistant, Channel, MessageEnd, Reply
 from nestor.modules.channels.types import Address, Attachment, AttachmentKind, InboundMessage, Medium, Signal, Working
+
+if TYPE_CHECKING:
+    from nestor.modules.cognition.tools import ToolProvider
 
 logger = logging.getLogger(__name__)
 
@@ -221,6 +227,24 @@ class ChatChannel(Channel):
         thread.answers.append(_Answer(self._assistant.respond(message), received, thread))
         thread.typing()
         return True
+
+    async def react(self, person: PersonId, message: str, emoji: str | None) -> None:
+        """`person` reacted to the message `message` of their thread with `emoji` (`None`: took their reaction away).
+        Raises `ProviderError` when the channel is not served."""
+        if self._assistant is None or self._closing.is_set():
+            raise ProviderError(self.name, "the chat is not served", transient=True)
+        await self._assistant.react(self.thread(person), message, emoji, person)
+
+    def tool_providers(self) -> "Sequence[ToolProvider]":
+        """`react`: Nestor reacts to the message it answers, as the person does."""
+        from nestor.modules.channels.reacting import Reacting  # the tools import the channels' types
+
+        return (Reacting(self._reacted),)
+
+    async def _reacted(self, address: Address, message: str, emoji: str) -> None:
+        if self._assistant is None:
+            raise ProviderError(self.name, "the chat is not served", transient=True)
+        await self._assistant.react(address, message, emoji, None)
 
     def taken(self, message_id: str) -> bool:
         """Whether a message under this id was taken since the channel started."""

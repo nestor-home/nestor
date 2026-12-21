@@ -47,15 +47,31 @@ from nestor.modules.cognition.model import (
 from nestor.modules.cognition.tools import Toolbox, ToolContext
 from nestor.modules.conversation.addressed import Addressed, AddressedCheck
 from nestor.modules.conversation.attachments import Attachments
-from nestor.modules.conversation.conversations import IMAGES, SHOWN_BYTES, Conversations, Turn, to_show
-from nestor.modules.conversation.events import AssistantTurn, UserTurn
-from nestor.modules.conversation.history import Shown, notification_message, seen_attached, tool_message, user_message
+from nestor.modules.conversation.conversations import (
+    IMAGES,
+    SHOWN_BYTES,
+    SOURCE,
+    Conversations,
+    Reaction,
+    Turn,
+    to_show,
+)
+from nestor.modules.conversation.events import AssistantTurn, MessageReacted, UserTurn
+from nestor.modules.conversation.history import (
+    QUOTE_CHARS,
+    Shown,
+    notification_message,
+    seen_attached,
+    tool_message,
+    user_message,
+)
 from nestor.modules.conversation.mentions import Mentions
 from nestor.modules.conversation.persona import (
     ALREADY_TOLD,
     FILES_GO,
     MUST_TELL,
     OVERHEARD,
+    REACTED,
     STEERED,
     VOICE_ANSWER,
     Instructions,
@@ -225,6 +241,13 @@ class Agent(Assistant):
 
     def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
         return AgentReply(self, message.address, message.medium, message, provisional=provisional)
+
+    async def react(self, address: Address, message: str, emoji: str | None, person: PersonId | None) -> None:
+        await self.journal.publish(
+            MessageReacted(
+                source=SOURCE, session=address.session, address=address, message=message, emoji=emoji, person=person
+            )
+        )
 
     def anticipate(self, message: InboundMessage) -> None:
         """What the turn of `message` will look things up with is known before its speaker: the modules start on it."""
@@ -644,6 +667,7 @@ class AgentReply(Reply):
             drafted_in=self._drafted_in,
             thread=opening.thread if isinstance(opening, Notification) else None,
             asked=not isinstance(opening, Notification),  # a person's message, not what Nestor brought by itself
+            message=opening.id if isinstance(opening, InboundMessage) else None,
             shared=self._surface.shared,
             aside=self._may_keep_silent and not self._said_to_it,
             sees=self._agent.models.of(self._medium).vision,
@@ -727,7 +751,14 @@ class AgentReply(Reply):
         if self._turn is None:
             self._turn = await self._agent.conversations.turn(self._address, self._medium, turn_id=self._turn_id)
         written = await self._turn.said(
-            said.words, self._medium, self._speaker, said.files, self._mentions, message.language, message.id
+            said.words,
+            self._medium,
+            self._speaker,
+            said.files,
+            self._mentions,
+            message.language,
+            message.id,
+            replies_to=message.replies_to,
         )
         self._agent.speakers.remember(message, written)
         return written
@@ -831,8 +862,10 @@ class AgentReply(Reply):
                 language=self._language,
             )
 
-        history, instructions = await asyncio.gather(
-            asyncio.shield(unwritten.before) if unwritten else self._history(conversation), instructed()
+        history, instructions, reactions = await asyncio.gather(
+            asyncio.shield(unwritten.before) if unwritten else self._history(conversation),
+            instructed(),
+            agent.conversations.reactions(self._address, besides=self._turn_id),
         )
         earlier = list(history)
         if isinstance(opening, Notification):
@@ -847,6 +880,7 @@ class AgentReply(Reply):
                 names=agent.speakers.name_of,
                 shown=shown,
                 sees=model.vision,
+                replies_to=opening.replies_to if isinstance(opening, InboundMessage) else None,
             )
             history = (*earlier, said)
         rules = [instructions.turn]
@@ -859,6 +893,8 @@ class AgentReply(Reply):
                 rules.append(FILES_GO.format(names=", ".join(f.name for f in opening.files)))
             if opening.thread and (told := await self._told(opening.thread)):
                 rules.append(ALREADY_TOLD.format(told=told))
+        if reactions:
+            rules.append(REACTED.format(reactions="\n".join(self._reaction(r) for r in reactions)))
         if self._voiced:
             rules.append(VOICE_ANSWER)
         if self._steers is not None and self._steers.stopped_short:
@@ -904,6 +940,13 @@ class AgentReply(Reply):
             messages += [
                 tool_message(c.id, d.output, d.seen, shown, model.vision) for c, d in zip(calls, done, strict=True)
             ]
+
+    def _reaction(self, reaction: Reaction) -> str:
+        """A person's reaction as the model is told it: who, the emoji, and to which message."""
+        who = self._agent.household.name_of(reaction.person, "someone")
+        whose = "your message" if reaction.mine else "their message"
+        what = f' "{shorten(reaction.text, QUOTE_CHARS)}"' if reaction.text else ""
+        return f"- {who}: {reaction.emoji} to {whose}{what}"
 
     async def _look(self, files: Sequence[Attached], model: LanguageModel, request: list[Message]) -> Shown:
         """The files the model looks at now (none it cannot see or read). They come first: the oldest pictures of the

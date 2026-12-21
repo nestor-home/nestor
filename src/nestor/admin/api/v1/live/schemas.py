@@ -1,7 +1,7 @@
 """What the live stream sends (`GET /live`): one event per Server-Sent Event, as JSON, named by its `type`. Those read
-from the journal carry its position as their `id`, where the stream resumes (`Last-Event-ID`); the others say how
-things stand now, and a page that comes back hears them again: what the agent does, whether Nestor is writing in the
-thread, how far it was read."""
+from the journal (an entry, a message, a reaction) carry its position as their `id`, where the stream resumes
+(`Last-Event-ID`); the others say how things stand now, and a page that comes back hears them again: what the agent
+does, whether Nestor is writing in the thread, how far it was read."""
 
 from datetime import datetime
 from typing import Annotated, Literal
@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, RootModel
 
 from nestor.admin.api.v1.agent.schemas import AgentActivityOut
-from nestor.admin.api.v1.chat.schemas import ChatMessageOut, ChatUnreadOut
+from nestor.admin.api.v1.chat.schemas import ChatMessageOut, ChatRole, ChatUnreadOut
 from nestor.admin.api.v1.journal.schemas import JournalItem
 from nestor.modules.channels import AttachmentKind
 
@@ -45,6 +45,16 @@ class LiveMessageOut(BaseModel):
 
     type: Literal["message"] = "message"
     message: ChatMessageOut
+
+
+class LiveReactionOut(BaseModel):
+    """A reaction given or taken away in the caller's thread, by them or by Nestor: `by`'s reaction to the message
+    `message` (its id) is now `emoji`, none when `None`."""
+
+    type: Literal["reaction"] = "reaction"
+    message: str
+    by: ChatRole  # `person` or `assistant`
+    emoji: str | None
 
 
 class LiveFileOut(BaseModel):
@@ -84,7 +94,14 @@ class LiveReadOut(BaseModel):
 
 
 LiveEvent = Annotated[
-    LiveHelloOut | LiveActivityOut | LiveItemOut | LiveMessageOut | LiveReceivedOut | LiveTypingOut | LiveReadOut,
+    LiveHelloOut
+    | LiveActivityOut
+    | LiveItemOut
+    | LiveMessageOut
+    | LiveReactionOut
+    | LiveReceivedOut
+    | LiveTypingOut
+    | LiveReadOut,
     Field(discriminator="type"),
 ]
 

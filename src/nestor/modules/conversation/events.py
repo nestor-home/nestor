@@ -3,7 +3,7 @@ and the turn it belongs to (`exchange`)."""
 
 from nestor.core import Event, PersonId
 from nestor.core.i18n import Locale
-from nestor.modules.channels import Address, Exchange, Medium
+from nestor.modules.channels import Address, Exchange, Medium, Quoted
 from nestor.modules.conversation.types import About, Attached, Handled, Mentioned, Passed
 from nestor.modules.identity import Speaker
 from nestor.modules.journal import FileRef
@@ -15,7 +15,8 @@ class UserTurn(Event, event_type="conversation.turn.user"):
 
     `text` is the person's words: what they typed, then what their voice messages said. `attachments` are the files
     that came with it, voice messages included; `mentions` what the words name with `@`. `language`: of the household's,
-    the one its transcription heard it said in, when it says one."""
+    the one its transcription heard it said in, when it says one. `replies_to`: the message it answers, as it was,
+    when the person chose one."""
 
     address: Address
     text: str
@@ -25,6 +26,7 @@ class UserTurn(Event, event_type="conversation.turn.user"):
     attachments: tuple[Attached, ...] = ()
     mentions: tuple[Mentioned, ...] = ()
     language: Locale | None = None
+    replies_to: Quoted | None = None
 
     @property
     def person(self) -> PersonId | None:
@@ -113,6 +115,17 @@ class AnswerAbandoned(Event, event_type="conversation.turn.abandoned"):
 
     address: Address
     exchange: Exchange
+
+
+class MessageReacted(Event, event_type="conversation.reaction"):
+    """Someone reacted to a message of the session with an emoji, as on a messaging app: `person`, or the assistant
+    (`None`). One reaction each per message: a new one takes the place of theirs, and `emoji` `None` takes it away. A
+    reaction opens no turn and asks for no answer: the model is told a person's in its next turn."""
+
+    address: Address
+    message: str  # the id of the message: a `UserTurn`'s or an `AssistantTurn`'s
+    emoji: str | None
+    person: PersonId | None = None
 
 
 class ConversationCompacted(Event, event_type="conversation.compacted"):

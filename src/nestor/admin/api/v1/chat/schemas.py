@@ -7,7 +7,7 @@ from enum import StrEnum
 from pydantic import Base64Bytes, BaseModel, Field, field_validator, model_validator
 
 from nestor.admin.api.v1.journal.schemas import AttachmentOut
-from nestor.modules.channels import AttachmentKind
+from nestor.modules.channels import AttachmentKind, is_emoji
 from nestor.modules.conversation import Attached, Mentioned, MentionKind
 
 FILE_LIMIT = 20_000_000  # what a message may carry, per file (20 MB), as a messaging app takes it
@@ -46,6 +46,21 @@ class ChatFileOut(AttachmentOut):
         return cls(position=position, **AttachmentOut.of(index, attached).model_dump())
 
 
+class ChatReactionOut(BaseModel):
+    """A reaction under a message, as on a messaging app: one each at most, the person's or Nestor's."""
+
+    by: ChatRole  # `person` or `assistant`
+    emoji: str
+
+
+class ChatQuoteOut(BaseModel):
+    """The message a person's message answers, as it was then: the thread scrolls to it by its `id`, when it shows."""
+
+    id: str
+    role: ChatRole  # whose it is: `person` or `assistant`
+    text: str
+
+
 class ChatMessageOut(BaseModel):
     position: int  # in the journal: what `before` and `POST /chat/seen` take
     id: str  # what the live stream names it by before it is logged (`received`, `said`, an answer's message)
@@ -55,6 +70,8 @@ class ChatMessageOut(BaseModel):
     files: list[ChatFileOut]
     mentions: list[MentionOut]  # what a person's message names with `@`, as it was when written
     interrupted: bool  # stopped before its end
+    reply_to: ChatQuoteOut | None  # what a person's message answers, when they chose a message
+    reactions: list[ChatReactionOut]  # in the order they were given
 
 
 class ChatUnreadOut(BaseModel):
@@ -93,6 +110,7 @@ class ChatMessageIn(BaseModel):
     id: str = Field(pattern=MESSAGE_ID)
     text: str = Field(default="", max_length=32_000)
     files: list[ChatFileIn] = Field(default=[], max_length=10)
+    reply_to: int | None = Field(default=None, ge=1)  # the position of the message of the thread it answers
 
     @model_validator(mode="after")
     def _says_something(self) -> "ChatMessageIn":
@@ -103,3 +121,14 @@ class ChatMessageIn(BaseModel):
 
 class ChatSentOut(BaseModel):
     id: str  # the message's, as it was given: the live stream names it so, and so does the thread once it is logged
+
+
+class ChatReactionIn(BaseModel):
+    emoji: str  # one emoji: the caller's reaction, in place of theirs if they had one
+
+    @field_validator("emoji")
+    @classmethod
+    def _one_emoji(cls, emoji: str) -> str:
+        if not is_emoji(emoji):
+            raise ValueError("one emoji")
+        return emoji

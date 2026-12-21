@@ -3062,7 +3062,7 @@
           "chat"
         ],
         "summary": "Post Chat Message",
-        "description": "Write in the thread, under the id the page gave the message: taken at once, answered in the background, what\nhappens told on the live stream. Sent again under the same id, it is taken once. A message that comes while an\nanswer is being written is taken all the same.",
+        "description": "Write in the thread, under the id the page gave the message: taken at once, answered in the background, what\nhappens told on the live stream. Sent again under the same id, it is taken once. A message that comes while an\nanswer is being written is taken all the same. `reply_to`: the message of the thread it answers, which Nestor\nreads with it; 404 when the thread has none there.",
         "operationId": "postChatMessage",
         "requestBody": {
           "content": {
@@ -3176,6 +3176,226 @@
         "summary": "Stop Chat Answer",
         "description": "Stop the answer being written: what was written so far stays, marked as stopped.",
         "operationId": "stopChatAnswer",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/messages/{position}/reaction": {
+      "put": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "React In Chat",
+        "description": "React to the message of the thread at `position` (the caller's or Nestor's) with an emoji, in place of the\ncaller's reaction to it if they had one. Every page of the thread hears it (`reaction`); Nestor is told in its next\nturn, and does not answer it.",
+        "operationId": "reactInChat",
+        "parameters": [
+          {
+            "name": "position",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Position"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatReactionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Unreact In Chat",
+        "description": "Take the caller's reaction to the message of the thread at `position` away.",
+        "operationId": "unreactInChat",
+        "parameters": [
+          {
+            "name": "position",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Position"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -16317,6 +16537,18 @@
             "maxItems": 10,
             "title": "Files",
             "default": []
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply To"
           }
         },
         "type": "object",
@@ -16364,6 +16596,23 @@
           "interrupted": {
             "type": "boolean",
             "title": "Interrupted"
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatQuoteOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reactions": {
+            "items": {
+              "$ref": "#/components/schemas/ChatReactionOut"
+            },
+            "type": "array",
+            "title": "Reactions"
           }
         },
         "type": "object",
@@ -16375,9 +16624,65 @@
           "text",
           "files",
           "mentions",
-          "interrupted"
+          "interrupted",
+          "reply_to",
+          "reactions"
         ],
         "title": "ChatMessageOut"
+      },
+      "ChatQuoteOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ChatRole"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "text"
+        ],
+        "title": "ChatQuoteOut",
+        "description": "The message a person's message answers, as it was then: the thread scrolls to it by its `id`, when it shows."
+      },
+      "ChatReactionIn": {
+        "properties": {
+          "emoji": {
+            "type": "string",
+            "title": "Emoji"
+          }
+        },
+        "type": "object",
+        "required": [
+          "emoji"
+        ],
+        "title": "ChatReactionIn"
+      },
+      "ChatReactionOut": {
+        "properties": {
+          "by": {
+            "$ref": "#/components/schemas/ChatRole"
+          },
+          "emoji": {
+            "type": "string",
+            "title": "Emoji"
+          }
+        },
+        "type": "object",
+        "required": [
+          "by",
+          "emoji"
+        ],
+        "title": "ChatReactionOut",
+        "description": "A reaction under a message, as on a messaging app: one each at most, the person's or Nestor's."
       },
       "ChatRole": {
         "type": "string",
@@ -17359,6 +17664,7 @@
               "attachment_unknown",
               "audio_format",
               "bad_token",
+              "chat_message_unknown",
               "chat_needs_person",
               "chat_off",
               "client_incomplete",
@@ -18910,6 +19216,9 @@
             "$ref": "#/components/schemas/LiveMessageOut"
           },
           {
+            "$ref": "#/components/schemas/LiveReactionOut"
+          },
+          {
             "$ref": "#/components/schemas/LiveReceivedOut"
           },
           {
@@ -18928,6 +19237,7 @@
             "hello": "#/components/schemas/LiveHelloOut",
             "item": "#/components/schemas/LiveItemOut",
             "message": "#/components/schemas/LiveMessageOut",
+            "reaction": "#/components/schemas/LiveReactionOut",
             "read": "#/components/schemas/LiveReadOut",
             "received": "#/components/schemas/LiveReceivedOut",
             "typing": "#/components/schemas/LiveTypingOut"
@@ -19032,6 +19342,42 @@
         ],
         "title": "LiveMessageOut",
         "description": "A message of the caller's thread, logged or changed (files attached to an answer): the thread's message of the\nsame id takes its place."
+      },
+      "LiveReactionOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "reaction",
+            "title": "Type",
+            "default": "reaction"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "by": {
+            "$ref": "#/components/schemas/ChatRole"
+          },
+          "emoji": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emoji"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "by",
+          "emoji"
+        ],
+        "title": "LiveReactionOut",
+        "description": "A reaction given or taken away in the caller's thread, by them or by Nestor: `by`'s reaction to the message\n`message` (its id) is now `emoji`, none when `None`."
       },
       "LiveReadOut": {
         "properties": {

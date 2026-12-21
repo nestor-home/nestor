@@ -63,6 +63,7 @@ from nestor.modules.conversation import (
     Attached,
     ConversationCompacted,
     HandledAtHome,
+    MessageReacted,
     NotificationTurn,
     PassedByHome,
     SpeakerDeclared,
@@ -177,6 +178,7 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         AnswerWithheld,
         HandledAtHome,
         PassedByHome,
+        MessageReacted,
         ConversationCompacted,
         ModelFellBack,
     ),
@@ -363,6 +365,16 @@ class EventDescriber:
                 e,
                 Message.of("journal-answer-withheld", assistant=self.assistant, checked=_yes(e.checked)),
                 detail=e.reason,
+                channels=[e.address],
+            ),
+            MessageReacted: lambda e: self._line(
+                e,
+                Message.of(
+                    "journal-reacted" if e.emoji else "journal-reaction-removed",
+                    who=self.name(e.person) or self.assistant,
+                    emoji=e.emoji or "",
+                ),
+                people=[e.person],
                 channels=[e.address],
             ),
             AnswerAbandoned: lambda e: self._line(

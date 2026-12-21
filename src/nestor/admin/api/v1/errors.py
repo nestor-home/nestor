@@ -39,6 +39,7 @@ ErrorCode = Literal[
     "attachment_unknown",
     "audio_format",
     "bad_token",
+    "chat_message_unknown",
     "chat_needs_person",
     "chat_off",
     "client_incomplete",

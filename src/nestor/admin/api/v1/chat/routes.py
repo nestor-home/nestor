@@ -14,17 +14,19 @@ from fastapi import APIRouter, Depends, Query, Request
 from nestor.admin.api.v1.access import Member, member
 from nestor.admin.api.v1.chat.schemas import (
     ChatMessageIn,
+    ChatReactionIn,
     ChatSeenIn,
     ChatSentOut,
     ChatThreadOut,
     ChatUnreadOut,
     MentionOut,
 )
-from nestor.admin.api.v1.chat.thread import Thread
-from nestor.admin.api.v1.errors import ApiError
+from nestor.admin.api.v1.chat.thread import Thread, quoted
+from nestor.admin.api.v1.errors import ApiError, not_found
 from nestor.admin.api.v1.security import Caller
 from nestor.admin.state import state
 from nestor.modules.channels import Attachment, ChatChannel, InboundMessage, Sender
+from nestor.modules.conversation import AssistantTurn, UserTurn
 from nestor.modules.household import Person
 
 router = APIRouter(tags=["chat"])
@@ -67,8 +69,9 @@ async def get_chat(
     (entries, earlier), seen = await asyncio.gather(
         thread.page(nestor.journal.log, before=before, limit=limit), nestor.read_marks.seen(chat.account)
     )
+    reactions = await thread.reactions(nestor.journal.log, entries)
     return ChatThreadOut(
-        messages=thread.messages(entries, chat.caller.phrasebook, nestor.config.persona.name),
+        messages=thread.messages(entries, chat.caller.phrasebook, nestor.config.persona.name, reactions=reactions),
         before=earlier,
         unread=await thread.unread(nestor.journal.log, seen),
     )
@@ -101,10 +104,12 @@ async def list_chat_mentions(request: Request, chat: Chat) -> list[MentionOut]:
 async def post_chat_message(request: Request, chat: Chat, body: ChatMessageIn) -> ChatSentOut:
     """Write in the thread, under the id the page gave the message: taken at once, answered in the background, what
     happens told on the live stream. Sent again under the same id, it is taken once. A message that comes while an
-    answer is being written is taken all the same."""
+    answer is being written is taken all the same. `reply_to`: the message of the thread it answers, which Nestor
+    reads with it; 404 when the thread has none there."""
     nestor = state(request).nestor
     if chat.web.taken(body.id) or await chat.thread.holds(nestor.journal.log, body.id):
         return ChatSentOut(id=body.id)
+    answered = await _message(request, chat, body.reply_to) if body.reply_to is not None else None
     message = InboundMessage(
         address=chat.thread.address,
         sender=Sender(chat.account, chat.person.name, chat.person.id),
@@ -112,6 +117,7 @@ async def post_chat_message(request: Request, chat: Chat, body: ChatMessageIn) -
         attachments=tuple(
             Attachment(kind=f.kind, data=f.data, media_type=f.media_type, name=f.name) for f in body.files
         ),
+        replies_to=quoted(answered) if answered else None,
         id=body.id,
     )
     chat.web.say(message)
@@ -122,3 +128,27 @@ async def post_chat_message(request: Request, chat: Chat, body: ChatMessageIn) -
 async def stop_chat_answer(chat: Chat) -> None:
     """Stop the answer being written: what was written so far stays, marked as stopped."""
     await chat.web.stop(chat.person.id)
+
+
+@router.put("/chat/messages/{position}/reaction", status_code=204)
+async def react_in_chat(request: Request, chat: Chat, position: int, body: ChatReactionIn) -> None:
+    """React to the message of the thread at `position` (the caller's or Nestor's) with an emoji, in place of the
+    caller's reaction to it if they had one. Every page of the thread hears it (`reaction`); Nestor is told in its next
+    turn, and does not answer it."""
+    message = await _message(request, chat, position)
+    await chat.web.react(chat.person.id, message.id, body.emoji)
+
+
+@router.delete("/chat/messages/{position}/reaction", status_code=204)
+async def unreact_in_chat(request: Request, chat: Chat, position: int) -> None:
+    """Take the caller's reaction to the message of the thread at `position` away."""
+    message = await _message(request, chat, position)
+    await chat.web.react(chat.person.id, message.id, None)
+
+
+async def _message(request: Request, chat: Chatting, position: int) -> UserTurn | AssistantTurn:
+    """The thread's message at `position`; 404 when there is none."""
+    found = await chat.thread.message(state(request).nestor.journal.log, position)
+    if found is None:
+        raise not_found("chat_message_unknown")
+    return found

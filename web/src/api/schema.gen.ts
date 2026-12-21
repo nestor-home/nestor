@@ -519,7 +519,8 @@ export interface paths {
          * Post Chat Message
          * @description Write in the thread, under the id the page gave the message: taken at once, answered in the background, what
          *     happens told on the live stream. Sent again under the same id, it is taken once. A message that comes while an
-         *     answer is being written is taken all the same.
+         *     answer is being written is taken all the same. `reply_to`: the message of the thread it answers, which Nestor
+         *     reads with it; 404 when the thread has none there.
          */
         post: operations["postChatMessage"];
         delete?: never;
@@ -543,6 +544,32 @@ export interface paths {
          */
         post: operations["stopChatAnswer"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/messages/{position}/reaction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * React In Chat
+         * @description React to the message of the thread at `position` (the caller's or Nestor's) with an emoji, in place of the
+         *     caller's reaction to it if they had one. Every page of the thread hears it (`reaction`); Nestor is told in its next
+         *     turn, and does not answer it.
+         */
+        put: operations["reactInChat"];
+        post?: never;
+        /**
+         * Unreact In Chat
+         * @description Take the caller's reaction to the message of the thread at `position` away.
+         */
+        delete: operations["unreactInChat"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2452,6 +2479,8 @@ export interface components {
              * @default []
              */
             files: components["schemas"]["ChatFileIn"][];
+            /** Reply To */
+            reply_to?: number | null;
         };
         /** ChatMessageOut */
         ChatMessageOut: {
@@ -2473,6 +2502,34 @@ export interface components {
             mentions: components["schemas"]["MentionOut"][];
             /** Interrupted */
             interrupted: boolean;
+            reply_to: components["schemas"]["ChatQuoteOut"] | null;
+            /** Reactions */
+            reactions: components["schemas"]["ChatReactionOut"][];
+        };
+        /**
+         * ChatQuoteOut
+         * @description The message a person's message answers, as it was then: the thread scrolls to it by its `id`, when it shows.
+         */
+        ChatQuoteOut: {
+            /** Id */
+            id: string;
+            role: components["schemas"]["ChatRole"];
+            /** Text */
+            text: string;
+        };
+        /** ChatReactionIn */
+        ChatReactionIn: {
+            /** Emoji */
+            emoji: string;
+        };
+        /**
+         * ChatReactionOut
+         * @description A reaction under a message, as on a messaging app: one each at most, the person's or Nestor's.
+         */
+        ChatReactionOut: {
+            by: components["schemas"]["ChatRole"];
+            /** Emoji */
+            emoji: string;
         };
         /**
          * ChatRole
@@ -2792,7 +2849,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "addition_over" | "addition_unknown" | "attachment_unknown" | "audio_format" | "bad_token" | "chat_needs_person" | "chat_off" | "client_incomplete" | "client_missing" | "client_required" | "config_history_unknown" | "config_invalid" | "config_unavailable" | "conflict" | "connection_unknown" | "connector_unknown" | "cross_origin" | "csrf_failed" | "do_not_disturb_unknown" | "empty_memory" | "executor_unavailable" | "executor_unknown" | "executors_unreachable" | "fields_missing" | "forbidden" | "http_error" | "identify_unsupported" | "invalid" | "invalid_code" | "invalid_credentials" | "invalid_login" | "invalid_request" | "invitation_expired" | "invitation_revoked" | "invitation_unknown" | "invitation_used" | "journal_entry_unknown" | "live_stream_unknown" | "media_camera_off" | "privacy_needs_presence" | "media_forbidden" | "media_off" | "media_offline" | "media_unable" | "media_unreachable" | "last_owner" | "memory_shared" | "memory_unknown" | "unknown_place" | "method_not_allowed" | "no_connectors" | "no_secret_key" | "not_a_device_code_method" | "not_found" | "not_oauth" | "oauth" | "own_connections_only" | "pairing_refused" | "pending_unknown" | "person_required" | "person_unknown" | "provider_error" | "provider_refused" | "push_device_unknown" | "push_subscription_invalid" | "push_unavailable" | "restart_unconfirmed" | "satellite_offline" | "satellite_unknown" | "secret_in_use" | "secret_unknown" | "task_not_stopped" | "task_unknown" | "throttled" | "too_many_additions" | "unauthenticated" | "unknown_locale" | "unknown_person" | "unknown_tool" | "unsupported_media_type" | "update_not_installable" | "update_unavailable" | "update_unconfirmed" | "update_unsupported" | "use_me_password" | "voice_not_yours" | "voices_off" | "wake_model_too_large" | "wake_model_unknown" | "alert_unknown" | "service_refused" | "confirmation_unknown" | "weak_password" | "wrong_password";
+            code: "addition_over" | "addition_unknown" | "attachment_unknown" | "audio_format" | "bad_token" | "chat_message_unknown" | "chat_needs_person" | "chat_off" | "client_incomplete" | "client_missing" | "client_required" | "config_history_unknown" | "config_invalid" | "config_unavailable" | "conflict" | "connection_unknown" | "connector_unknown" | "cross_origin" | "csrf_failed" | "do_not_disturb_unknown" | "empty_memory" | "executor_unavailable" | "executor_unknown" | "executors_unreachable" | "fields_missing" | "forbidden" | "http_error" | "identify_unsupported" | "invalid" | "invalid_code" | "invalid_credentials" | "invalid_login" | "invalid_request" | "invitation_expired" | "invitation_revoked" | "invitation_unknown" | "invitation_used" | "journal_entry_unknown" | "live_stream_unknown" | "media_camera_off" | "privacy_needs_presence" | "media_forbidden" | "media_off" | "media_offline" | "media_unable" | "media_unreachable" | "last_owner" | "memory_shared" | "memory_unknown" | "unknown_place" | "method_not_allowed" | "no_connectors" | "no_secret_key" | "not_a_device_code_method" | "not_found" | "not_oauth" | "oauth" | "own_connections_only" | "pairing_refused" | "pending_unknown" | "person_required" | "person_unknown" | "provider_error" | "provider_refused" | "push_device_unknown" | "push_subscription_invalid" | "push_unavailable" | "restart_unconfirmed" | "satellite_offline" | "satellite_unknown" | "secret_in_use" | "secret_unknown" | "task_not_stopped" | "task_unknown" | "throttled" | "too_many_additions" | "unauthenticated" | "unknown_locale" | "unknown_person" | "unknown_tool" | "unsupported_media_type" | "update_not_installable" | "update_unavailable" | "update_unconfirmed" | "update_unsupported" | "use_me_password" | "voice_not_yours" | "voices_off" | "wake_model_too_large" | "wake_model_unknown" | "alert_unknown" | "service_refused" | "confirmation_unknown" | "weak_password" | "wrong_password";
             /** Message Id */
             message_id: string;
             /** Args */
@@ -3278,7 +3335,7 @@ export interface components {
          * LiveEventOut
          * @description One event of the live stream, the `data` of a Server-Sent Event.
          */
-        LiveEventOut: components["schemas"]["LiveHelloOut"] | components["schemas"]["LiveActivityOut"] | components["schemas"]["LiveItemOut"] | components["schemas"]["LiveMessageOut"] | components["schemas"]["LiveReceivedOut"] | components["schemas"]["LiveTypingOut"] | components["schemas"]["LiveReadOut"];
+        LiveEventOut: components["schemas"]["LiveHelloOut"] | components["schemas"]["LiveActivityOut"] | components["schemas"]["LiveItemOut"] | components["schemas"]["LiveMessageOut"] | components["schemas"]["LiveReactionOut"] | components["schemas"]["LiveReceivedOut"] | components["schemas"]["LiveTypingOut"] | components["schemas"]["LiveReadOut"];
         /** LiveFileOut */
         LiveFileOut: {
             kind: components["schemas"]["AttachmentKind"];
@@ -3329,6 +3386,23 @@ export interface components {
              */
             type: "message";
             message: components["schemas"]["ChatMessageOut"];
+        };
+        /**
+         * LiveReactionOut
+         * @description A reaction given or taken away in the caller's thread, by them or by Nestor: `by`'s reaction to the message
+         *     `message` (its id) is now `emoji`, none when `None`.
+         */
+        LiveReactionOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "reaction";
+            /** Message */
+            message: string;
+            by: components["schemas"]["ChatRole"];
+            /** Emoji */
+            emoji: string | null;
         };
         /**
          * LiveReadOut
@@ -7484,6 +7558,194 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    reactInChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                position: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatReactionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    unreactInChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                position: number;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -16365,7 +16627,7 @@ export const chatRoleValues: ReadonlyArray<FlattenedDeepRequired<components>["sc
 export const costBasisValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CostBasis"]> = ["reported", "priced", "free", "nothing", "unknown"];
 export const dayValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Day"]> = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 export const dimensionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Dimension"]> = ["consumer", "kind", "provider", "served", "purpose", "person", "channel", "medium", "basis", "outcome", "origin", "conversation"];
-export const errorDetailCodeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ErrorDetail"]["code"]> = ["addition_over", "addition_unknown", "attachment_unknown", "audio_format", "bad_token", "chat_needs_person", "chat_off", "client_incomplete", "client_missing", "client_required", "config_history_unknown", "config_invalid", "config_unavailable", "conflict", "connection_unknown", "connector_unknown", "cross_origin", "csrf_failed", "do_not_disturb_unknown", "empty_memory", "executor_unavailable", "executor_unknown", "executors_unreachable", "fields_missing", "forbidden", "http_error", "identify_unsupported", "invalid", "invalid_code", "invalid_credentials", "invalid_login", "invalid_request", "invitation_expired", "invitation_revoked", "invitation_unknown", "invitation_used", "journal_entry_unknown", "live_stream_unknown", "media_camera_off", "privacy_needs_presence", "media_forbidden", "media_off", "media_offline", "media_unable", "media_unreachable", "last_owner", "memory_shared", "memory_unknown", "unknown_place", "method_not_allowed", "no_connectors", "no_secret_key", "not_a_device_code_method", "not_found", "not_oauth", "oauth", "own_connections_only", "pairing_refused", "pending_unknown", "person_required", "person_unknown", "provider_error", "provider_refused", "push_device_unknown", "push_subscription_invalid", "push_unavailable", "restart_unconfirmed", "satellite_offline", "satellite_unknown", "secret_in_use", "secret_unknown", "task_not_stopped", "task_unknown", "throttled", "too_many_additions", "unauthenticated", "unknown_locale", "unknown_person", "unknown_tool", "unsupported_media_type", "update_not_installable", "update_unavailable", "update_unconfirmed", "update_unsupported", "use_me_password", "voice_not_yours", "voices_off", "wake_model_too_large", "wake_model_unknown", "alert_unknown", "service_refused", "confirmation_unknown", "weak_password", "wrong_password"];
+export const errorDetailCodeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ErrorDetail"]["code"]> = ["addition_over", "addition_unknown", "attachment_unknown", "audio_format", "bad_token", "chat_message_unknown", "chat_needs_person", "chat_off", "client_incomplete", "client_missing", "client_required", "config_history_unknown", "config_invalid", "config_unavailable", "conflict", "connection_unknown", "connector_unknown", "cross_origin", "csrf_failed", "do_not_disturb_unknown", "empty_memory", "executor_unavailable", "executor_unknown", "executors_unreachable", "fields_missing", "forbidden", "http_error", "identify_unsupported", "invalid", "invalid_code", "invalid_credentials", "invalid_login", "invalid_request", "invitation_expired", "invitation_revoked", "invitation_unknown", "invitation_used", "journal_entry_unknown", "live_stream_unknown", "media_camera_off", "privacy_needs_presence", "media_forbidden", "media_off", "media_offline", "media_unable", "media_unreachable", "last_owner", "memory_shared", "memory_unknown", "unknown_place", "method_not_allowed", "no_connectors", "no_secret_key", "not_a_device_code_method", "not_found", "not_oauth", "oauth", "own_connections_only", "pairing_refused", "pending_unknown", "person_required", "person_unknown", "provider_error", "provider_refused", "push_device_unknown", "push_subscription_invalid", "push_unavailable", "restart_unconfirmed", "satellite_offline", "satellite_unknown", "secret_in_use", "secret_unknown", "task_not_stopped", "task_unknown", "throttled", "too_many_additions", "unauthenticated", "unknown_locale", "unknown_person", "unknown_tool", "unsupported_media_type", "update_not_installable", "update_unavailable", "update_unconfirmed", "update_unsupported", "use_me_password", "voice_not_yours", "voices_off", "wake_model_too_large", "wake_model_unknown", "alert_unknown", "service_refused", "confirmation_unknown", "weak_password", "wrong_password"];
 export const familyValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Family"]> = ["model", "executor", "channel", "home", "tools", "inbound", "connector"];
 export const frequencyValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Frequency"]> = ["once", "every_time", "until_rung"];
 export const granularityValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Granularity"]> = ["home", "occupied_rooms", "person_room"];
@@ -16379,6 +16641,7 @@ export const liveActivityOutTypeValues: ReadonlyArray<FlattenedDeepRequired<comp
 export const liveHelloOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveHelloOut"]["type"]> = ["hello"];
 export const liveItemOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveItemOut"]["type"]> = ["item"];
 export const liveMessageOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveMessageOut"]["type"]> = ["message"];
+export const liveReactionOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveReactionOut"]["type"]> = ["reaction"];
 export const liveReadOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveReadOut"]["type"]> = ["read"];
 export const liveReceivedOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveReceivedOut"]["type"]> = ["received"];
 export const liveTypingOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveTypingOut"]["type"]> = ["typing"];

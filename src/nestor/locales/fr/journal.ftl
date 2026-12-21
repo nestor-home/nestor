@@ -27,6 +27,8 @@ journal-passed-by-home = { $reason ->
     [question] Laissé au modèle : une question, qui demande des mots
    *[not_understood] Laissé au modèle : la maison n'a pas compris
 }
+journal-reacted = { $who } a réagi { $emoji }
+journal-reaction-removed = { $who } a retiré une réaction
 journal-answer-abandoned = { $assistant } a cessé d'écrire
 journal-answer-failed = { $assistant } n'a pas pu répondre : aucun modèle n'a répondu
 journal-answer-cut = Réponse interrompue

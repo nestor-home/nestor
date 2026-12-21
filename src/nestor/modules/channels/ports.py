@@ -191,6 +191,12 @@ class Assistant(ABC):
         is abandoned, and this reply answers both. So a written channel hands each message over as soon as it comes,
         reading its reply at once, and delivers the answers in the order the messages came."""
 
+    async def react(self, address: Address, message: str, emoji: str | None, person: PersonId | None) -> None:
+        """`person` (the assistant itself: `None`) reacted to the message `message` at `address` with `emoji`, as on a
+        messaging app; `None` takes their reaction away. Kept for the next turn, never answered. An assistant that
+        keeps no reactions refuses them."""
+        raise ContractError("this assistant keeps no reactions")
+
     def anticipate(self, message: InboundMessage) -> None:
         """`message` is about to be answered, once something else is known (who said it, from their voice): start
         what does not depend on it, so that `respond` finds it ready. Returns at once; nothing by default."""

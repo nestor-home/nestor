@@ -1,5 +1,6 @@
 """One live stream per open page, as Server-Sent Events: the journal's new entries the caller may read, what the agent
-does, and the caller's thread (its messages as they are logged, whether Nestor writes, how far it was read).
+does, and the caller's thread (its messages and reactions as they are logged, whether Nestor writes, how far it was
+read).
 
 The journal is read from its log after the stream's position: the subscription only wakes the loop, so nothing is
 missed, and a page that comes back resumes after the last entry it had (`Last-Event-ID`). What is not logged (the
@@ -14,7 +15,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from nestor.admin.api.v1.agent.schemas import AgentActivityOut
-from nestor.admin.api.v1.chat.thread import Thread
+from nestor.admin.api.v1.chat.thread import Thread, reactor
 from nestor.admin.api.v1.journal.feed import Feed
 from nestor.admin.api.v1.live.schemas import (
     LiveActivityOut,
@@ -22,6 +23,7 @@ from nestor.admin.api.v1.live.schemas import (
     LiveHelloOut,
     LiveItemOut,
     LiveMessageOut,
+    LiveReactionOut,
     LiveReadOut,
     LiveReceivedOut,
     LiveTypingOut,
@@ -30,7 +32,7 @@ from nestor.admin.api.v1.security import Caller
 from nestor.admin.state import AdminState
 from nestor.modules.accounts import Scope
 from nestor.modules.channels import Page, Received, ThreadNews, ThreadSeen, Typing
-from nestor.modules.conversation import AnswerFailed, AssistantTurn
+from nestor.modules.conversation import AnswerFailed, AssistantTurn, MessageReacted
 from nestor.modules.journal import LogQuery
 
 BATCH = 200  # journal entries read at once
@@ -101,6 +103,7 @@ async def events(
             if thread is not None:
                 changes = await thread.thread.changes(log, entries, words, assistant)
                 frames += [(at, frame(LiveMessageOut(message=message), at)) for at, message in changes]
+                frames += [(at, frame(_reaction(event), at)) for at, event in thread.thread.reacted(entries)]
             for _, text in sorted(frames, key=lambda f: f[0]):
                 yield text
             if entries:
@@ -144,6 +147,10 @@ async def _said(news: ThreadNews, unread: Callable[[], Awaitable[str]]) -> str |
         case ThreadSeen():
             return await unread()
     return None
+
+
+def _reaction(event: MessageReacted) -> LiveReactionOut:
+    return LiveReactionOut(message=event.message, by=reactor(event), emoji=event.emoji)
 
 
 def signed_in(admin: AdminState, caller: Caller) -> bool:

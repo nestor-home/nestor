@@ -47,6 +47,10 @@ know is not news."""
 STEERED = """Their new message interrupted your answer to the previous one: what you wrote of it was seen, and what \
 your tools did stands. Answer with both in mind, without starting over."""
 
+REACTED = """Reactions since your last turn, as on a messaging app: they ask for no answer of their own; keep them in \
+mind when they matter.
+{reactions}"""
+
 VOICE_ANSWER = """Your answer goes back as a voice message: write it to be heard, briefly, without Markdown, lists, \
 URLs or emoji."""
 
