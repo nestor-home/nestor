@@ -75,6 +75,7 @@ class ToolContext:
     drafted_in: str | None = None
     thread: str | None = None  # what the turn continues, when a notification opened it (`Notification.thread`)
     asked: bool = False  # a person opened the turn, rather than Nestor: what the call starts is theirs to hear of
+    message: str | None = None  # the id of the person's message the turn answers, when one opened it
     shared: bool = False  # the turn's surface is a device anyone at home may use (`Surface.shared`): a satellite
     aside: bool = False  # heard there without being said to the assistant for sure (`InboundMessage.aside`)
     sees: bool = False

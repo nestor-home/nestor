@@ -1,29 +1,15 @@
 /**
  * This browser and Web Push: whether it can take Nestor's notifications, and subscribing it with the key the server
  * gives. The service worker (`public/sw.js`, registered by `main.tsx` in a build) shows every one it receives; the
- * server sends none while the page of the thread says it is in front of the person (`useViewingThread`).
+ * server sends none while one of the person's pages has the thread in front of them (`useViewing`), and what rang is
+ * closed once the thread is read on any of their devices (`closeNotifications`).
  */
-import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
-import { api, pushDevicesQuery } from "@/api";
 
-/** How often a page in front of the person says so: the server forgets it after 45 seconds. */
-export const VIEWING_EVERY_MS = 20_000;
-
-/**
- * For the page of the person's thread: while it is in front of them (`useInFront`), tells the server (as it comes in
- * front, then every 20 s), which then rings none of their devices; nothing when they have none to ring. A word lost
- * on the way only lets one ring.
- */
-export function useViewingThread(inFront: boolean): void {
-  const rung = Boolean(useQuery(pushDevicesQuery).data?.length);
-  useEffect(() => {
-    if (!inFront || !rung) return;
-    const tell = () => void api.viewingThread().catch(() => {});
-    tell();
-    const timer = setInterval(tell, VIEWING_EVERY_MS);
-    return () => clearInterval(timer);
-  }, [inFront, rung]);
+/** Close what rang on this device: the thread was read, here or on another of the person's devices. */
+export async function closeNotifications(): Promise<void> {
+  if (!("serviceWorker" in navigator)) return;
+  const registration = await navigator.serviceWorker.getRegistration();
+  for (const notification of (await registration?.getNotifications()) ?? []) notification.close();
 }
 
 /** Why this browser cannot take notifications. */

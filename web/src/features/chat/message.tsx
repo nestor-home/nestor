@@ -1,20 +1,19 @@
 /**
  * The pieces of the thread, as a messaging app draws them: bubbles (the person's on the right in ember, the agent's on
- * the left on paper, shaped by their neighbours), the agent's words as Markdown rendered while they stream, its dots
- * while it works (with what it is at), the time between two moments, and the files of a message.
+ * the left on paper, shaped by their neighbours), the agent's words as Markdown, whole, its dots while it works (with
+ * what it is at), the time between two moments, and the files of a message.
  */
-import { AlertCircle, Check, Copy, FileText } from "lucide-react";
+import { AlertCircle, FileText } from "lucide-react";
 import { memo, type ReactNode, useMemo } from "react";
 import { Streamdown, type StreamdownTranslations } from "streamdown";
 import type { ChatFile } from "@/api";
-import { useCopy } from "@/components/copy-field";
 import { IconTile } from "@/components/marks";
 import { attachmentUrl } from "@/features/journal/attachments";
 import { useT } from "@/i18n";
 import { stamp } from "@/lib/dates";
 import { fileSize } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import type { Doing } from "./live";
+import type { Doing } from "./state";
 
 /** How what has just been written comes in: rising a little, fading in; still under reduced motion. */
 export const ARRIVES = "animate-in fade-in-0 slide-in-from-bottom-2 duration-300 ease-out motion-reduce:animate-none";
@@ -61,15 +60,13 @@ export function Bubble({
   );
 }
 
-/** The agent's words: Markdown, rendered as it streams (an unclosed list or code block shows as it will be). */
-export const Answer = memo(function Answer({ text, streaming }: { text: string; streaming?: boolean }) {
+/** The agent's words, whole: Markdown. */
+export const Answer = memo(function Answer({ text }: { text: string }) {
   const translations = useTranslations();
   return (
     <Streamdown
       className="chat-markdown min-w-0"
-      isAnimating={streaming}
-      animated={streaming ? { animation: "fadeIn", duration: 220 } : false}
-      caret={streaming ? "block" : undefined}
+      mode="static"
       controls={{ code: true, table: true, mermaid: false }}
       translations={translations}
     >
@@ -101,24 +98,6 @@ function useTranslations(): Partial<StreamdownTranslations> {
       openLink: t("chat-md-open-link"),
     }),
     [t],
-  );
-}
-
-/** Copy an answer: beside its bubble, shown on hover or focus where there is a pointer. */
-export function CopyAnswer({ text }: { text: string }) {
-  const t = useT();
-  const { copied, copy } = useCopy(text);
-  const label = t(copied ? "action-copied" : "action-copy");
-  return (
-    <button
-      type="button"
-      onClick={() => void copy()}
-      aria-label={label}
-      title={label}
-      className="grid size-8 shrink-0 place-items-center self-end rounded-full text-ink-faint opacity-0 transition-opacity group-hover/bubble:opacity-100 hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ember max-md:hidden"
-    >
-      {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
-    </button>
   );
 }
 

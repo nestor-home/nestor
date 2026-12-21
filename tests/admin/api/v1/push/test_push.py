@@ -1,19 +1,21 @@
 """Notifications from the admin: a person turns them on for the browser they use, sees their own devices and turns one
 off; nobody sees or turns off another's. Only an https push service is taken, and without the web nothing can ring.
-Nothing rings while their page says the thread is in front of them; once it stops saying so, it rings again."""
+Nothing rings while one of their open pages has the thread in front of them; once it is hidden or closed, it rings."""
 
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
-import nestor.modules.push.service
 from nestor.modules.accounts import Role
+from nestor.modules.channels import chat
 from nestor.modules.conversation import AssistantTurn
 from nestor.modules.push import PushSent, PushSubscribed, PushUnavailable, PushUnsubscribed
 from nestor.testing.push import subscription
 
-from ....harness import Api, Harness
+from ....harness import Api, EventStream, Harness
 
 PHONE = subscription(endpoint="https://fcm.googleapis.com/fcm/send/phone")
 
@@ -83,16 +85,26 @@ async def test_without_the_web_notifications_cannot_be_turned_on(tmp_path: Path)
 UNREACHABLE = "https://127.0.0.1/push/laptop"
 
 
-async def answered(admin: Harness, api: Api, viewing: bool) -> list[PushSent]:
-    """Mathis writes on his thread, his page saying it is in front of him or not; the notifications his answer rang."""
+async def answered(
+    admin: Harness, api: Api, *, viewing: bool, hidden: bool = False, then: Callable[[], None] = lambda: None
+) -> list[PushSent]:
+    """Mathis writes on his thread from a page that has it in front of him or not (shown, then hidden), `then`
+    happening before he writes; the notifications his answer rang."""
     await api.post("/api/v1/push/devices", device(UNREACHABLE))
-    if viewing:
-        assert (await api.post("/api/v1/chat/viewing")).status_code == 204
-    assert (await api.post("/api/v1/chat/messages", {"text": "Allume le salon"})).status_code == 200
-    async with asyncio.timeout(5):
-        while not await admin.nestor.journal.history(AssistantTurn):
-            await asyncio.sleep(0.01)
-    await asyncio.sleep(0.1)  # what the answer rings, if anything
+    async with EventStream(api) as page:
+        _, hello = await page.next("hello")
+        if viewing:
+            put = await api.put(f"/api/v1/live/{hello['stream']}/viewing", {"viewing": True})
+            assert put.status_code == 204
+        if hidden:
+            await api.put(f"/api/v1/live/{hello['stream']}/viewing", {"viewing": False})
+        then()
+        sent = await api.post("/api/v1/chat/messages", {"id": uuid4().hex, "text": "Allume le salon"})
+        assert sent.status_code == 202
+        async with asyncio.timeout(5):
+            while not await admin.nestor.journal.history(AssistantTurn):
+                await asyncio.sleep(0.01)
+        await asyncio.sleep(0.1)  # what the answer rings, if anything
     return await admin.nestor.journal.history(PushSent)
 
 
@@ -101,8 +113,48 @@ async def test_nothing_rings_while_the_thread_is_in_front_of_the_person(tmp_path
         assert await answered(admin, await admin.api(), viewing=True) == []
 
 
-async def test_it_rings_once_the_page_stopped_saying_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(nestor.modules.push.service, "VIEWING_S", 0.0)  # its word is already stale
+async def test_it_rings_once_the_page_is_hidden(tmp_path: Path) -> None:
     async with Harness(tmp_path, chat=True, replies=("C'est allumé.",)) as admin:
-        [sent] = await answered(admin, await admin.api(), viewing=True)
+        [sent] = await answered(admin, await admin.api(), viewing=True, hidden=True)
     assert (sent.person, sent.reached, len(sent.failed)) == ("mathis", (), 1), "tried: its push service is refused"
+
+
+async def test_it_rings_once_the_page_stopped_saying_the_thread_is_in_front(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page frozen in the background (a phone asleep) cannot say it stopped, and its stream may look open."""
+    async with Harness(tmp_path, chat=True, replies=("C'est allumé.",)) as admin:
+        later = chat.monotonic() + chat.VIEWING_S + 1
+
+        def asleep() -> None:
+            monkeypatch.setattr(chat, "monotonic", lambda: later)
+
+        [sent] = await answered(admin, await admin.api(), viewing=True, then=asleep)
+    assert sent.person == "mathis"
+
+
+async def test_it_rings_once_the_page_that_showed_it_is_closed(tmp_path: Path) -> None:
+    async with Harness(tmp_path, chat=True, replies=("C'est allumé.",)) as admin:
+        api = await admin.api()
+        await api.post("/api/v1/push/devices", device(UNREACHABLE))
+        async with EventStream(api) as page:
+            _, hello = await page.next("hello")
+            await api.put(f"/api/v1/live/{hello['stream']}/viewing", {"viewing": True})
+        async with asyncio.timeout(5):  # the server sees it closed once it next writes to it
+            while (await api.put(f"/api/v1/live/{hello['stream']}/viewing", {"viewing": False})).status_code != 404:
+                await asyncio.sleep(0.05)
+        await api.post("/api/v1/chat/messages", {"id": uuid4().hex, "text": "Allume le salon"})
+        async with asyncio.timeout(5):
+            while not await admin.nestor.journal.history(PushSent):
+                await asyncio.sleep(0.01)
+
+
+async def test_a_page_says_only_for_its_own_account_whether_the_thread_is_in_front(tmp_path: Path) -> None:
+    async with Harness(tmp_path, chat=True) as admin:
+        await admin.account("mathilde", Role.MEMBER, "mathilde")
+        async with EventStream(await admin.api()) as page:
+            _, hello = await page.next("hello")
+            hers = await (await admin.api("mathilde")).put(f"/api/v1/live/{hello['stream']}/viewing", {"viewing": True})
+        closed = await (await admin.api()).put(f"/api/v1/live/{hello['stream']}/viewing", {"viewing": True})
+    assert (hers.status_code, hers.json()["error"]["code"]) == (404, "live_stream_unknown")
+    assert closed.status_code == 404, "a page closed with its stream"

@@ -1,22 +1,21 @@
 /**
  * How the thread is laid out, from what it holds: the time when it picks up after a while, the line above what was
  * not read when it opened, and for each message its side and whether it touches a bubble of the same side above
- * and below (the bubbles of one turn read as one). What is still being written comes last, as it will be logged.
+ * and below (the bubbles of one turn read as one). What is not logged yet comes last: the messages taken, the agent
+ * typing.
  */
-import type { ChatMessage, ChatMessageIn } from "@/api";
+import type { ChatMessage } from "@/api";
 import { daysBefore } from "@/lib/dates";
-import type { Doing } from "./live";
 import type { Side } from "./message";
+import type { Doing, Pending } from "./state";
 
 /** A pause longer than this, or another day, and the thread shows the time again. */
 const PAUSE_MS = 60 * 60 * 1000;
 
 export type Entry =
   | { kind: "message"; key: string; at: string; message: ChatMessage }
-  | { kind: "sent"; key: string; at: string; sent: ChatMessageIn } // sent, not logged yet
-  | { kind: "writing"; key: string; at: string; text: string; streaming: boolean } // an answer being written
-  | { kind: "typing"; key: string; at: string; doing: Doing | null } // the agent at work, nothing written yet
-  | { kind: "failed"; key: string; at: string; text: string }; // the answer broke off
+  | { kind: "sent"; key: string; at: string; sent: Pending } // taken, not logged yet
+  | { kind: "typing"; key: string; at: string; doing: Doing | null }; // the agent writing
 
 export type Row =
   | { kind: "stamp"; key: string; at: string }
@@ -55,17 +54,15 @@ function pause(before: string, after: string): boolean {
 export function layout(entries: Entry[], seen: number | null): Row[] {
   const rows: Row[] = [];
   const unreadAt = seen === null ? -1 : entries.findIndex((e) => unread(e, seen));
-  let asideAbove = false; // the entry above says something under it, which keeps it apart
   entries.forEach((entry, i) => {
     const previous = entries[i - 1];
     const next = entries[i + 1];
     const stamped = !previous || pause(previous.at, entry.at);
     if (stamped) rows.push({ kind: "stamp", key: `stamp-${entry.key}`, at: entry.at });
     if (i === unreadAt) rows.push({ kind: "unread", key: "unread" });
-    const apart = stamped || i === unreadAt || asideAbove;
+    const apart = stamped || i === unreadAt;
     const side = sideOf(entry);
-    const aside = entry.kind === "message" && entry.message.interrupted; // "Stopped" under it
-    const nextApart = !next || pause(entry.at, next.at) || i + 1 === unreadAt || aside;
+    const nextApart = !next || pause(entry.at, next.at) || i + 1 === unreadAt;
     rows.push({
       kind: "entry",
       key: entry.key,
@@ -75,7 +72,6 @@ export function layout(entries: Entry[], seen: number | null): Row[] {
       joinsAbove: !apart && previous !== undefined && sideOf(previous) === side && bubbled(previous) && bubbled(entry),
       joinsBelow: !nextApart && next !== undefined && sideOf(next) === side && bubbled(next) && bubbled(entry),
     });
-    asideAbove = aside;
   });
   return rows;
 }

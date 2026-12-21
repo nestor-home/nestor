@@ -1,17 +1,19 @@
 /**
  * The thread with the agent: read from the journal (Markdown and files, never its tools), paged backwards, what was
- * not read counted on the rail and marked once seen, a message sent that stays where it appeared, what the agent is
- * at while it works, its face following its answer, a first meeting, and when the thread is off.
+ * not read counted on the rail and marked once seen, a message sent that stays where it appeared, the agent typing
+ * (and what it is at) until its answer comes whole, its face following it, a first meeting, and when the thread is off.
  */
+
+import type { InfiniteData } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
+import { type ChatMessage, type ChatThread, keys, type LiveEvent } from "@/api";
 import { addMessage } from "@/mocks/chats";
 import { db } from "@/mocks/db";
 import { server } from "@/mocks/server";
-import { liveItem, renderApp } from "@/test/render";
-import { dismiss } from "./live";
+import { renderApp } from "@/test/render";
 
 const WIDTH = window.innerWidth;
 
@@ -38,30 +40,30 @@ function railLink() {
   return within(nav).getByRole("link", { name: /^Richie/ });
 }
 
-/** The server answers the next message as the test says, part by part (`null` ends it); the message is logged. */
-function holdAnswer(): (part: object | null) => void {
-  let say: (part: object | null) => void = () => undefined;
+/** The server takes the next message and leaves the rest to the test, which tells the pages what happens; its id. */
+function holdAnswer(): { said: () => string } {
+  let id = "";
   server.use(
     http.post("/api/v1/chat/messages", async ({ request }) => {
-      const { text } = (await request.json()) as { text: string };
-      const sent = addMessage(db.thread, "person", text);
-      const encoder = new TextEncoder();
-      const body = new ReadableStream({
-        start(controller) {
-          say = (part) => (part ? controller.enqueue(encoder.encode(`${JSON.stringify(part)}\n`)) : controller.close());
-          say({ type: "said", id: sent.id });
-        },
-      });
-      return new HttpResponse(body, { headers: { "Content-Type": "application/x-ndjson" } });
+      ({ id } = (await request.json()) as { id: string });
+      return HttpResponse.json({ id }, { status: 202 });
     }),
   );
-  return (part) => say(part);
+  return { said: () => id };
 }
+
+const typing = (tool: string | null = null, site: string | null = null): LiveEvent => ({
+  type: "typing",
+  typing: true,
+  tool,
+  site,
+});
+const done: LiveEvent = { type: "typing", typing: false, tool: null, site: null };
+const logged = (message: ChatMessage): LiveEvent => ({ type: "message", message });
 
 describe("the thread", () => {
   afterEach(() => {
     window.innerWidth = WIDTH;
-    dismiss();
     localStorage.clear();
   });
 
@@ -72,36 +74,181 @@ describe("the thread", () => {
     expect(screen.getByText("The dishwasher has finished.")).toBeInTheDocument();
   });
 
-  it("keeps a message sent where it appeared, under it what the agent is at, then its answer, all in place", async () => {
-    const say = holdAnswer();
+  it("keeps a message sent where it appeared, under it what the agent is at, then its answer whole", async () => {
+    const answer = holdAnswer();
     const user = userEvent.setup();
-    renderApp("/chat");
+    const { stream } = renderApp("/chat");
     await screen.findByRole("table");
     act(() => screen.getByRole("textbox", { name: "Message Richie" }).focus()); // jsdom cannot place a click in it
     await user.keyboard("Any news today?{Enter}");
     const thread = screen.getByRole("list", { name: "Messages with Richie" });
     const sent = (await within(thread).findByText("Any news today?")).closest("li");
+    expect(within(thread).getByText("Any news today?")).toHaveClass("opacity-80"); // not taken yet
 
-    act(() => say({ type: "working", tool: "web_search", site: null }));
-    expect(await screen.findByRole("status", { name: "Richie is at work" })).toHaveTextContent("🔎");
-    act(() => say({ type: "working", tool: "read_page", site: "bbc.co.uk" }));
-    expect(await screen.findByRole("status", { name: "Richie is reading bbc.co.uk" })).toHaveTextContent("🌐");
-    act(() => say({ type: "text", text: "Mild and dry until Thursday." }));
-    const said = (_: string, element: Element | null) => element?.textContent === "Mild and dry until Thursday.";
-    const answer = (await within(thread).findByText(said, { selector: "p" })).closest("li");
-    expect(screen.queryByRole("status", { name: /Richie/ })).not.toBeInTheDocument();
-
-    const logged = addMessage(db.thread, "assistant", "Mild and dry until Thursday.");
-    act(() => {
-      say({ type: "end", last: true, id: logged.id });
-      say({ type: "done" });
-      say(null);
-    });
-    await waitFor(() => expect(db.thread.messages.at(-1)?.text).toBe("Mild and dry until Thursday."));
-    // the journal's versions took their places: the same rows, nothing drawn twice
+    await waitFor(() => expect(answer.said()).not.toBe(""));
+    stream.live(typing());
+    expect(await screen.findByRole("status", { name: "Richie is writing" })).toBeInTheDocument();
+    stream.live(logged(addMessage(db.thread, "person", "Any news today?", { id: answer.said() })));
     await waitFor(() => expect(within(thread).getByText("Any news today?")).not.toHaveClass("opacity-80"));
-    expect([thread.isConnected, sent?.isConnected, answer?.isConnected]).toEqual([true, true, true]);
-    expect(within(thread).getAllByText(said, { selector: "p" })).toHaveLength(1);
+    stream.live(typing("web_search"));
+    expect(await screen.findByRole("status", { name: "Richie is at work" })).toHaveTextContent("🔎");
+    stream.live(typing("read_page", "bbc.co.uk"));
+    expect(await screen.findByRole("status", { name: "Richie is reading bbc.co.uk" })).toHaveTextContent("🌐");
+    expect(within(thread).queryByText(/Mild and dry/)).not.toBeInTheDocument(); // nothing of it before it is sent
+
+    stream.live(logged(addMessage(db.thread, "assistant", "Mild and dry until Thursday.")));
+    stream.live(done);
+    const said = (_: string, element: Element | null) => element?.textContent === "Mild and dry until Thursday.";
+    expect(await within(thread).findByText(said, { selector: "p" })).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: /Richie/ })).not.toBeInTheDocument();
+    // the journal's version took its place: the same row, nothing drawn twice
+    expect([thread.isConnected, sent?.isConnected]).toEqual([true, true]);
+    expect(within(thread).getAllByText("Any news today?")).toHaveLength(1);
+  });
+
+  it("shows on every device what is sent from another, and the agent typing there too", async () => {
+    const { stream } = renderApp("/chat");
+    const thread = await screen.findByRole("list", { name: "Messages with Richie" });
+    stream.live(logged(addMessage(db.thread, "person", "From my phone", { id: "a".repeat(32) })));
+    stream.live(typing());
+    expect(await within(thread).findByText("From my phone")).not.toHaveClass("opacity-80");
+    expect(await screen.findByRole("status", { name: "Richie is writing" })).toBeInTheDocument();
+    stream.live(done); // an answer abandoned: nothing of it shows
+    await waitFor(() => expect(screen.queryByRole("status", { name: /Richie/ })).not.toBeInTheDocument());
+  });
+
+  it("lets one write while the agent writes: Stop until there is something to send, which then goes", async () => {
+    const user = userEvent.setup();
+    const { stream } = renderApp("/chat");
+    const thread = await screen.findByRole("list", { name: "Messages with Richie" });
+    stream.live(typing());
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
+    act(() => screen.getByRole("textbox", { name: "Message Richie" }).focus());
+    await user.keyboard("Actually, the other room");
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(await within(thread).findByText("Actually, the other room")).toBeInTheDocument();
+  });
+
+  it("reacts to a message from its actions, held or from the keyboard, and shows the agent's reaction everywhere", async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.put("/api/v1/chat/messages/:position/reaction", async ({ request, params }) => {
+        sent.push([Number(params.position), await request.json()]);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    const { stream } = renderApp("/chat");
+    const thread = await screen.findByRole("list", { name: "Messages with Richie" });
+    const dishwasher = db.thread.messages.find((m) => m.text === "The dishwasher has finished.");
+    const row = (await within(thread).findByText("The dishwasher has finished.")).closest("li") as HTMLElement;
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message Richie" })).toHaveFocus()); // it takes it first
+
+    act(() => row.focus()); // the arrows lead from message to message; Enter opens its actions
+    await user.keyboard("{Enter}");
+    const menu = await screen.findByRole("dialog", { name: "Message actions" });
+    await user.click(within(menu).getByRole("button", { name: "React with ❤️" }));
+    expect(await within(row).findByRole("button", { name: "Your reaction, ❤️: take it back" })).toBeInTheDocument();
+    await waitFor(() => expect(sent).toEqual([[dishwasher?.position, { emoji: "❤️" }]]));
+    expect(screen.queryByRole("dialog", { name: "Message actions" })).not.toBeInTheDocument();
+
+    // the agent reacts to the person's message, on every page: shown under it and said aloud
+    const mine = db.thread.messages.findLast((m) => m.role === "person");
+    if (!mine) throw new Error("no message of the person's in the mock thread");
+    stream.live({ type: "reaction", message: mine.id, by: "assistant", emoji: "🎉" });
+    expect(await within(thread).findByRole("img", { name: "Richie reacted 🎉" })).toBeInTheDocument();
+    expect(screen.getByText("Richie reacted 🎉", { selector: "[aria-live]" })).toBeInTheDocument(); // said aloud
+  });
+
+  it("answers a message: quoted over the composer until sent or Escape, then above the message sent", async () => {
+    let body: { reply_to?: number | null } = {};
+    server.use(
+      http.post("/api/v1/chat/messages", async ({ request }) => {
+        body = (await request.json()) as typeof body;
+        return HttpResponse.json({ id: "b".repeat(32) }, { status: 202 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/chat");
+    const thread = await screen.findByRole("list", { name: "Messages with Richie" });
+    const dishwasher = db.thread.messages.find((m) => m.text === "The dishwasher has finished.");
+    const row = (await within(thread).findByText("The dishwasher has finished.")).closest("li") as HTMLElement;
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message Richie" })).toHaveFocus()); // it takes it first
+    const reply = async () => {
+      act(() => row.focus());
+      await user.keyboard("{Enter}");
+      await user.click(
+        within(await screen.findByRole("dialog", { name: "Message actions" })).getByRole("button", { name: "Reply" }),
+      );
+      // once the actions have closed, the composer has the focus, to write the answer
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Message Richie" })).toHaveFocus());
+    };
+
+    await reply();
+    expect(await screen.findByText("Replying to Richie")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText("Replying to Richie")).not.toBeInTheDocument();
+
+    await reply();
+    await user.keyboard("Empty it then{Enter}");
+    await waitFor(() => expect(body.reply_to).toBe(dishwasher?.position));
+    expect(screen.queryByText("Replying to Richie")).not.toBeInTheDocument();
+    const sent = (await within(thread).findByText("Empty it then")).closest("li") as HTMLElement;
+    expect(within(sent).getByText("The dishwasher has finished.")).toBeInTheDocument();
+  });
+
+  it("reads the thread again when the stream starts after where it was read, only then", async () => {
+    const { stream, queryClient } = renderApp("/chat");
+    await screen.findByRole("table");
+    const reading = () => queryClient.isFetching({ queryKey: keys.chat });
+    const readAt = queryClient.getQueryData<InfiniteData<ChatThread>>(keys.chat)?.pages[0]?.position ?? 0;
+    stream.live({ type: "hello", stream: "page-test", resumed: true, position: readAt + 5 }); // nothing missed
+    stream.live({ type: "hello", stream: "page-test", resumed: false, position: readAt }); // nothing logged since
+    await act(() => Promise.resolve());
+    expect(reading()).toBe(0);
+    // logged between the thread read and the stream starting: the stream will never bring it
+    const between = addMessage(db.thread, "assistant", "Logged in between");
+    stream.live({ type: "hello", stream: "page-test", resumed: false, position: between.position });
+    expect(await screen.findByText("Logged in between")).toBeInTheDocument();
+    await waitFor(() => expect(reading()).toBe(0));
+  });
+
+  it("reads the thread again with a message the stream brought while it was being read", async () => {
+    const before = await (await fetch("http://localhost:3000/api/v1/chat")).json(); // as read, before the message
+    let answer: (() => void) | undefined;
+    const read = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let asked = 0;
+    server.use(
+      http.get("/api/v1/chat", async () => {
+        if (asked++) return undefined; // read again: the mock's own
+        await read;
+        return HttpResponse.json(before);
+      }),
+    );
+    const { stream } = renderApp("/chat");
+    await waitFor(() => expect(asked).toBe(1));
+    stream.live(logged(addMessage(db.thread, "assistant", "Came while it was read")));
+    answer?.();
+    expect(await screen.findByText("Came while it was read")).toBeInTheDocument();
+  });
+
+  it("gives a message an id where the page is not served over https, and the browser has no randomUUID", async () => {
+    const answer = holdAnswer();
+    const user = userEvent.setup();
+    Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+    try {
+      renderApp("/chat");
+      const thread = await screen.findByRole("list", { name: "Messages with Richie" });
+      act(() => screen.getByRole("textbox", { name: "Message Richie" }).focus());
+      await user.keyboard("Over plain http{Enter}");
+      expect(await within(thread).findByText("Over plain http")).toBeInTheDocument();
+      await waitFor(() => expect(answer.said()).toMatch(/^[0-9a-f]{32}$/));
+    } finally {
+      Reflect.deleteProperty(crypto, "randomUUID");
+    }
   });
 
   it("goes back in time, page by page, as far as the first message", async () => {
@@ -121,9 +268,9 @@ describe("the thread", () => {
     await waitFor(() => expect(railLink()).toHaveAccessibleName("Richie, 2 unread messages"));
     expect(document.title).toMatch(/^\(2\)/);
 
-    // the agent comes back by itself: the journal says so, the count follows
-    addMessage(db.thread, "assistant", "Bread!");
-    stream.emit(liveItem({ type: "conversation.turn.assistant", links: { session: "web:mathis" } }));
+    // the agent comes back by itself: the stream says how far the thread is read now, the count follows
+    stream.live(logged(addMessage(db.thread, "assistant", "Bread!")));
+    stream.live({ type: "read", seen: db.thread.seen, unread: 3 });
     await waitFor(() => expect(railLink()).toHaveAccessibleName("Richie, 3 unread messages"));
 
     await user.click(railLink());
@@ -147,28 +294,22 @@ describe("the thread", () => {
     expect(db.thread.messages.map((m) => m.role)).toEqual(["person", "assistant"]);
   });
 
-  it("shows the agent listening while one writes, thinking, at work, writing its answer, then at rest", async () => {
-    const say = holdAnswer();
+  it("shows the agent listening while one writes, thinking, at work, then at rest once its answer is sent", async () => {
+    holdAnswer();
     const user = userEvent.setup();
-    renderApp("/chat");
+    const { stream } = renderApp("/chat");
     await screen.findByRole("table");
     expect(face()).toBe("idle");
     act(() => screen.getByRole("textbox", { name: "Message Richie" }).focus()); // jsdom cannot place a click in it
     await user.keyboard("Turn on the lights");
     expect(face()).toBe("listening");
     await user.keyboard("{Enter}");
+    stream.live(typing());
     await waitFor(() => expect(face()).toBe("thinking"));
-    act(() => say({ type: "working", tool: "intent__HassTurnOn", site: null }));
+    stream.live(typing("intent__HassTurnOn"));
     await waitFor(() => expect(face()).toBe("working"));
-    act(() => say({ type: "text", text: "Done, " }));
-    await waitFor(() => expect(face()).toBe("speaking"));
-    const logged = addMessage(db.thread, "assistant", "Done, the lights are on.");
-    act(() => {
-      say({ type: "text", text: "the lights are on." });
-      say({ type: "end", last: true, id: logged.id });
-      say({ type: "done" });
-      say(null);
-    });
+    stream.live(logged(addMessage(db.thread, "assistant", "Done, the lights are on.")));
+    stream.live(done);
     await waitFor(() => expect(face()).toBe("idle"));
   });
 

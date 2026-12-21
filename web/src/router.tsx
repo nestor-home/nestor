@@ -1,11 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
-import { ApiError, eventSourceStream, type JournalStream } from "@/api";
+import { ApiError, eventSourceStream, type LiveStream } from "@/api";
 import { routeTree } from "./routeTree.gen";
 
 export interface RouterContext {
   queryClient: QueryClient;
-  stream: JournalStream;
+  stream: LiveStream;
 }
 
 export function createQueryClient(): QueryClient {

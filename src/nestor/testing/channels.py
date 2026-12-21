@@ -9,13 +9,13 @@ from dataclasses import replace
 from nestor.core import PersonId, ProviderError, Unit, Usage, report
 from nestor.modules.channels import (
     Address,
+    Answer,
     Assistant,
     Attachment,
     AttachmentKind,
     Channel,
     InboundMessage,
     Medium,
-    MessageEnd,
     ReadMarks,
     Reply,
     Sender,
@@ -31,9 +31,10 @@ OGG = b"OggS"  # how an OGG recording starts
 
 
 class ScriptedReply(Reply):
-    """Signals the message heard, then streams `text` word by word, as one message, with `attachments`; stops as soon
-    as it is interrupted. `ending`: what it signals then, as the agent does (`Signal.DONE`: done without a word,
-    `Signal.FAILED`: no answer could be written). `provisional`: nothing comes out of it until it is confirmed."""
+    """Signals the message heard, then gives `text` word by word, as a spoken reply does, then whole as one message,
+    with `attachments`; stops as soon as it is interrupted. `ending`: what it signals then, as the agent does
+    (`Signal.DONE`: done without a word, `Signal.FAILED`: no answer could be written). `provisional`: nothing comes
+    out of it until it is confirmed."""
 
     def __init__(
         self,
@@ -53,8 +54,9 @@ class ScriptedReply(Reply):
             self._released.set()
         self.confirmed = not provisional
         self.heard: str | None = None
+        self.closed = False  # nobody would read it any more
 
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
+    async def __aiter__(self) -> AsyncIterator[str | Answer | Signal]:
         await self._released.wait()
         if self.dropped:
             return
@@ -64,7 +66,8 @@ class ScriptedReply(Reply):
                 return
             await asyncio.sleep(self._word_delay_s)
             yield word if i == 0 else f" {word}"
-        yield MessageEnd(attachments=self._attachments)
+        if self._words:  # a turn without words gives no message, as the agent's
+            yield Answer(" ".join(self._words), self._attachments)
         if self._ending is not None:
             yield self._ending
 
@@ -72,6 +75,10 @@ class ScriptedReply(Reply):
         if not self.confirmed:
             await self.drop()
         self.heard = heard
+
+    async def close(self) -> None:
+        self.closed = True
+        self.heard = ""
 
     async def _on_confirm(self) -> None:
         self._released.set()
@@ -350,6 +357,24 @@ class MessagingChannelContract:
         assert [(a.kind, a.data, a.media_type) for a in message.attachments] == [
             (photo.kind, photo.data, photo.media_type)
         ]
+
+    async def test_a_message_reaches_the_assistant_while_the_answer_before_is_written_and_answers_keep_their_order(
+        self,
+    ) -> None:
+        """Handed over at once, so that it may interrupt the answer being written (`Assistant.respond`); a quick answer
+        to it still goes out after the slow one before."""
+        long = "Une longue réponse écrite mot à mot"
+        assistant = ScriptedAssistant(lambda message: long if message.text == "un" else "Court.", word_delay_s=0.05)
+        async with self.serving(assistant) as platform:
+            await platform.send("un")
+            await platform.send("deux")
+            for _ in range(100):
+                if len(assistant.messages) == 2:
+                    break
+                await asyncio.sleep(0.01)
+            assert ([m.text for m in assistant.messages], platform.texts()) == (["un", "deux"], []), "both, at once"
+            await platform.answered(2)
+            assert platform.texts() == [long, "Court."]
 
     async def test_a_document_or_an_audio_file_made_for_an_answer_goes_with_it_by_its_name(self) -> None:
         assistant = ScriptedAssistant(lambda message: "Voici le devis corrigé.", files=(DEVIS, SONG))

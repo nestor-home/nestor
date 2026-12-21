@@ -156,12 +156,21 @@ export type DoNotDisturb = S["DoNotDisturbOut"];
 // -- the admin's chat -----------------------------------------------------------------------------
 
 export type ChatThread = S["ChatThreadOut"];
-export type ChatUnread = S["ChatUnreadOut"];
+/** How far the thread was read, and what the agent wrote there since: the live stream's `read`. */
+export type ChatUnread = Omit<S["LiveReadOut"], "type">;
 export type ChatMessage = S["ChatMessageOut"];
 export type ChatFile = S["ChatFileOut"];
+export type ChatReaction = S["ChatReactionOut"];
+export type ChatQuote = S["ChatQuoteOut"];
 export type ChatFileIn = S["ChatFileIn"];
 export type ChatMessageIn = S["ChatMessageIn"];
-export type ChatStreamPart = S["ChatStreamOut"];
+/** A message as the composer writes it: its id is given as it is sent. */
+export type ChatDraft = Omit<ChatMessageIn, "id">;
+/** One event of the live stream (`GET /live`), named by its `type`. */
+export type LiveEvent = S["LiveEventOut"];
+export type LiveHello = S["LiveHelloOut"];
+export type LiveTyping = S["LiveTypingOut"];
+export type LiveReaction = S["LiveReactionOut"];
 export type Mention = S["MentionOut"];
 
 // -- what Nestor costs -----------------------------------------------------------------------------

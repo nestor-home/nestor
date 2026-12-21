@@ -3,11 +3,12 @@
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Protocol, TypeGuard
 
-from nestor.core import Event, byte_size
-from nestor.modules.channels import AttachmentKind, Exchange
+from nestor.core import Event, byte_size, shorten
+from nestor.modules.channels import AttachmentKind, Exchange, Quoted
 from nestor.modules.cognition.model import Document, Image, Message, Role, ToolCall
 from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolDeferred
 from nestor.modules.conversation.events import (
+    AnswerAbandoned,
     AnswerCut,
     AnswerWithheld,
     AssistantTurn,
@@ -19,11 +20,17 @@ from nestor.modules.conversation.types import Attached, Handled, Notification
 from nestor.modules.identity import Identified, Speaker
 from nestor.modules.journal import FileRef
 
+ABANDONED = (
+    "[Your answer stopped here, cut short by them: what you were still writing was never sent; what you sent before "
+    "and what your tools did stand]"
+)
+QUOTE_CHARS = 500  # of the message a message answers, as the model reads it
 IMAGE_BYTES = 5_000_000  # the most providers take for one image (Anthropic): a larger one is only mentioned
 HISTORY_EVENTS = (
     UserTurn,
     NotificationTurn,
     AssistantTurn,
+    AnswerAbandoned,
     AnswerCut,
     AnswerWithheld,
     HandledAtHome,
@@ -35,6 +42,7 @@ type HistoryEvent = (
     UserTurn
     | NotificationTurn
     | AssistantTurn
+    | AnswerAbandoned
     | AnswerCut
     | AnswerWithheld
     | HandledAtHome
@@ -71,11 +79,14 @@ def opens(event: object) -> TypeGuard[UserTurn | NotificationTurn]:
 
 
 def after[E: InExchange](events: Sequence[E], through: str | None) -> list[E]:
-    """The events of one conversation, in order, after those of turn `through`, the last its summary covers (the
-    events of a turn follow each other: one turn at a time per session). All of them when nothing is summed up or when
-    that turn is earlier than they are."""
-    covered = [i for i, e in enumerate(events) if e.exchange is not None and e.exchange.turn_id == through]
-    return list(events[covered[-1] + 1 :] if covered else events)
+    """The events of one conversation, in order, without those of turn `through`, the last its summary covers, nor of
+    the turns opened before it: a person's message is written as it comes, so a turn may open while the one before it
+    goes on, and its events mix with that one's. All of them when nothing is summed up, but for that turn's."""
+    opened = [e.exchange.turn_id for e in events if opens(e)]
+    if through in opened:  # with those opened before it, and what is left of turns opened earlier than `events`
+        later = set(opened) - set(opened[: opened.index(through) + 1])  # a turn may open twice (words in a second go)
+        return [e for e in events if e.exchange is None or e.exchange.turn_id in later]
+    return [e for e in events if e.exchange is None or e.exchange.turn_id != through]
 
 
 def from_a_turn[E](events: Sequence[E]) -> list[E]:
@@ -146,21 +157,30 @@ def user_message(
     names: Names | None = None,
     shown: Shown | None = None,
     sees: bool = False,
+    replies_to: Quoted | None = None,
 ) -> Message:
-    """A person's message as the model reads it (a `UserTurn`, or one not written yet): their words, labelled on a
-    shared device with who said it when `names` knows, and a note for each file that came with it. `shown` are the
-    files the model looks at itself, by digest; `sees` tells whether it sees images at all. What it cannot see or hear
-    is said, so that it tells the person rather than ignore it."""
+    """A person's message as the model reads it (a `UserTurn`, or one not written yet): what it answers when the
+    person chose a message (`replies_to`), their words, labelled on a shared device with who said it when `names`
+    knows, and a note for each file that came with it. `shown` are the files the model looks at itself, by digest;
+    `sees` tells whether it sees images at all. What it cannot see or hear is said, so that it tells the person rather
+    than ignore it."""
     shown = shown or {}
     name = names(speaker) if names and speaker.by is not Identified.ACCOUNT else None
     files = [shown[a.blob.digest] for a in attachments if a.blob.digest in shown]
     notes = [_note(a, shown, sees) for a in attachments]
     words = f"[{name}] {text}" if name and text else text
+    quoted = _quoted(replies_to) if replies_to else None
     return Message.user(
-        "\n".join(part for part in (*notes, words) if part),
+        "\n".join(part for part in (quoted, *notes, words) if part),
         images=tuple(f for f in files if isinstance(f, Image)),
         documents=tuple(f for f in files if isinstance(f, Document)),
     )
+
+
+def _quoted(quoted: Quoted) -> str:
+    """The message a person's message answers, as the model reads it before their words."""
+    whose = "your message" if quoted.person is None else "an earlier message of theirs"
+    return f'[In reply to {whose}: "{shorten(quoted.text, QUOTE_CHARS)}"]'
 
 
 def _note(attached: Attached, shown: Shown, sees: bool) -> str:
@@ -215,7 +235,15 @@ def to_messages(
     messages: list[Message] = []
     for event in events:
         if isinstance(event, UserTurn):
-            said = user_message(event.text, event.attachments, event.speaker, names=names, shown=shown, sees=sees)
+            said = user_message(
+                event.text,
+                event.attachments,
+                event.speaker,
+                names=names,
+                shown=shown,
+                sees=sees,
+                replies_to=event.replies_to,
+            )
             messages.append(said)
         elif isinstance(event, NotificationTurn):
             notification = Notification(event.text, event.about, seen=event.seen)
@@ -224,6 +252,8 @@ def to_messages(
             messages.append(Message(role=Role.ASSISTANT, content=text))
         elif isinstance(event, HandledAtHome):  # what the home did for the turn: the model knows it
             messages.append(Message.user(_done_at_home(event)))
+        elif isinstance(event, AnswerAbandoned):  # cut short by them: the model knows what they saw of it
+            messages.append(Message.user(ABANDONED))
         elif isinstance(event, ToolCalled) and (result := results.get(event.call_id)):
             call = ToolCall(event.call_id, event.name, event.arguments)
             before = messages[-1] if messages else None

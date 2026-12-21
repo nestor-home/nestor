@@ -73,6 +73,7 @@ error-memory-shared = Seuls les administrateurs modifient les souvenirs communs.
 error-empty-memory = Un souvenir ne peut pas être vide. Pour l'effacer, oubliez-le.
 error-attachment-unknown = Ce fichier n'est pas disponible.
 error-journal-entry-unknown = Entrée du journal introuvable.
+error-live-stream-unknown = Ce flux en direct est fermé : la page en rouvre un toute seule.
 error-media-camera-off = { $off ->
     [quiet_hours] La caméra de cet appareil ne filme pas pendant ses heures calmes.
     [someone_home] La caméra de cet appareil ne filme pas tant qu'une des personnes choisies est à la maison.
@@ -102,6 +103,6 @@ error-update-not-installable = Cette version ne peut pas être installée d'ici.
 error-voices-off = La reconnaissance des voix est désactivée : choisissez un modèle sous voices dans la configuration.
 error-voice-not-yours = Chacun enregistre sa propre voix. Un propriétaire peut le faire pour quelqu'un sans compte.
 error-audio-format = L'enregistrement doit être un WAV mono 16 bits à 16 kHz.
-error-chat-busy = Nestor répond encore dans cette discussion.
+error-chat-message-unknown = Ce message ne fait pas partie de votre fil.
 error-chat-needs-person = Ce compte n'est lié à personne du foyer : demandez à un administrateur de le relier à une personne.
 error-chat-off = Le chat est désactivé : ajoutez un canal de type web sous channels dans la configuration.

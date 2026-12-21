@@ -585,75 +585,92 @@ const voiceHandlers = [
 
 // -- the thread with the agent ------------------------------------------------------------------
 
-const SESSION = "web:mathis";
+/** How far the thread was read, and Nestor's messages in it since, up to 100: the stream's `read`. */
+export const readOf = (): In<"LiveReadOut"> => {
+  const { seen, messages } = db.thread;
+  const unread = messages.filter((m) => m.role === "assistant" && m.position > seen).length;
+  return { type: "read", seen, unread: Math.min(unread, 100) };
+};
 
-/** The answer being written, as the server keeps it: its lines so far, and the pages that follow it. */
+/** Where the mock's journal is, for the thread: its last message. */
+const threadPosition = () => db.thread.messages.at(-1)?.position ?? 0;
+
+/** A stream that opens now: its journal is the thread's, as far as the stream and the thread's pages tell. */
+export const helloOf = (stream: string): In<"LiveHelloOut"> => ({
+  type: "hello",
+  stream,
+  resumed: false,
+  position: threadPosition(),
+});
+
+type LiveEvent = In<"LiveEventOut">;
+const pages = new Set<(event: LiveEvent) => void>();
+
+/** What every open page hears of the thread and the agent, as the server's live stream tells it. */
+export function onLive(page: (event: LiveEvent) => void): () => void {
+  pages.add(page);
+  return () => pages.delete(page);
+}
+
+const tell = (event: LiveEvent) => {
+  for (const page of pages) page(event);
+};
+
+/** The answer being written, as the server keeps it: whether Nestor writes, and whether it was stopped. */
 interface MockAnswer {
-  lines: string[];
-  followers: Set<(line: string | null) => void>;
+  doing: { tool: string; site: string | null } | null;
   stopped: boolean;
 }
 
 let answer: MockAnswer | null = null;
 
-/** How far the thread was read, and Nestor's messages in it since, up to 100. */
-const unreadOf = (): In<"ChatUnreadOut"> => {
-  const { seen, messages } = db.thread;
-  const unread = messages.filter((m) => m.role === "assistant" && m.position > seen).length;
-  return { session: SESSION, seen, unread: Math.min(unread, 100) };
-};
+const typingOf = (): LiveEvent => ({
+  type: "typing",
+  typing: answer !== null,
+  tool: answer?.doing?.tool ?? null,
+  site: answer?.doing?.site ?? null,
+});
 
-/** The answer as one more page reads it: what was written so far, then each line as it comes, `done` last. */
-function following(current: MockAnswer): ReadableStream<Uint8Array> {
-  const encoder = new TextEncoder();
-  let leave = () => undefined as unknown;
-  return new ReadableStream({
-    start(controller) {
-      for (const line of current.lines) controller.enqueue(encoder.encode(line));
-      const follower = (line: string | null) => {
-        try {
-          if (line === null) controller.close();
-          else controller.enqueue(encoder.encode(line));
-        } catch {
-          // the page left
-        }
-      };
-      current.followers.add(follower);
-      leave = () => current.followers.delete(follower);
-    },
-    cancel() {
-      leave();
-    },
-  });
+/** `by`'s reaction to the message `id` is now `emoji` (none when `null`), as the server keeps it, told to every page. */
+function react(id: string, by: "person" | "assistant", emoji: string | null): void {
+  const message = db.thread.messages.find((m) => m.id === id);
+  if (!message) return;
+  const others = message.reactions.filter((r) => r.by !== by);
+  message.reactions = emoji === null ? others : [...others, { by, emoji }];
+  save();
+  tell({ type: "reaction", message: id, by, emoji });
 }
 
-/** Write the answer to `text` in the background, as the server does: it goes on if the page is left. */
-async function write(current: MockAnswer, text: string, files: number): Promise<void> {
-  const emit = (part: In<"ChatStreamOut">) => {
-    const line = `${JSON.stringify(part)}\n`;
-    current.lines.push(line);
-    for (const follower of current.followers) follower(line);
-  };
+/**
+ * Write the answer to the message `asked` (`text`) in the background, as the server does: it goes on if the page is
+ * left, and comes whole. A thanks or an acknowledgement is only reacted to, as Nestor does with its `react` tool.
+ */
+async function write(current: MockAnswer, asked: string, text: string, files: number): Promise<void> {
   const reply = answerTo(text, files);
   const said = lang === "fr" ? inFrench(reply.answer) : reply.answer;
+  tell(typingOf());
   await delay(700);
+  if (reply.reaction) {
+    if (!current.stopped) react(asked, "assistant", reply.reaction);
+    answer = null;
+    tell(typingOf());
+    return;
+  }
   for (const working of reply.working) {
-    emit(working);
+    if (current.stopped) break;
+    current.doing = working;
+    tell(typingOf());
     await delay(900);
   }
-  let written = "";
-  for (const word of said.split(/(?<= )/)) {
-    if (current.stopped) break;
-    written += word;
-    emit({ type: "text", text: word });
-    await delay(35);
-  }
-  const added = addMessage(db.thread, "assistant", written.trim(), { interrupted: current.stopped });
-  emit({ type: "end", last: true, id: added.id });
+  if (!current.stopped) await delay(Math.min(2_000, said.length * 8)); // the time it takes to write it
   answer = null;
-  save();
-  emit({ type: "done" });
-  for (const follower of current.followers) follower(null);
+  if (!current.stopped) {
+    const added = addMessage(db.thread, "assistant", said.trim());
+    save();
+    tell({ type: "message", message: added });
+  }
+  tell(typingOf());
+  if (!current.stopped) tell(readOf());
 }
 
 const chatHandlers = [
@@ -673,15 +690,9 @@ const chatHandlers = [
     return json({
       messages,
       before: start > 0 ? (messages[0]?.position ?? null) : null,
-      answering: answer !== null,
-      unread: unreadOf(),
+      seen: db.thread.seen,
+      position: threadPosition(),
     } satisfies In<"ChatThreadOut">);
-  }),
-
-  http.get(`${API}/chat/unread`, ({ request }) => {
-    const refused = guard(request) ?? needsPerson();
-    if (refused) return refused;
-    return json(unreadOf());
   }),
 
   http.post(`${API}/chat/seen`, async ({ request }) => {
@@ -690,7 +701,8 @@ const chatHandlers = [
     const { position } = (await request.json()) as In<"ChatSeenIn">;
     db.thread.seen = Math.max(db.thread.seen, position); // never moves back
     save();
-    return json(unreadOf());
+    tell(readOf());
+    return noContent();
   }),
 
   http.get(`${API}/chat/mentions`, ({ request }) => {
@@ -702,8 +714,8 @@ const chatHandlers = [
   http.post(`${API}/chat/messages`, async ({ request }) => {
     const refused = guard(request) ?? needsPerson();
     if (refused) return refused;
-    if (answer) return fail(409, "chat_busy");
     const body = (await request.json()) as In<"ChatMessageIn">;
+    if (db.thread.messages.some((m) => m.id === body.id)) return new HttpResponse(null, { status: 202 }); // sent again
     const files = (body.files ?? []).map((f, index) => ({
       position: 0,
       index,
@@ -715,26 +727,44 @@ const chatHandlers = [
     }));
     const said = [body.text ?? "", ...files.map((f) => f.transcript ?? "")].join(" ");
     const mentions = mentionedIn(body.text ?? "");
-    const sent = addMessage(db.thread, "person", body.text ?? "", { files, mentions });
+    const quoted = body.reply_to ? db.thread.messages.find((m) => m.position === body.reply_to) : undefined;
+    if (body.reply_to && !quoted) return fail(404, "chat_message_unknown");
+    const reply_to = quoted ? { id: quoted.id, role: quoted.role, text: quoted.text } : null;
+    const sent = addMessage(db.thread, "person", body.text ?? "", { files, mentions, id: body.id, reply_to });
     save();
-    const current: MockAnswer = { lines: [], followers: new Set(), stopped: false };
+    tell({ type: "message", message: sent });
+    if (answer) answer.stopped = true; // a new message: what was being written is abandoned
+    const current: MockAnswer = { doing: null, stopped: false };
     answer = current;
-    current.lines.push(`${JSON.stringify({ type: "said", id: sent.id })}\n`);
-    void write(current, said, files.length);
-    return new HttpResponse(following(current), { headers: { "Content-Type": "application/x-ndjson" } });
+    void write(current, sent.id, said, files.length);
+    return new HttpResponse(null, { status: 202 });
   }),
 
-  http.get(`${API}/chat/answer`, ({ request }) => {
+  http.put(`${API}/chat/messages/:position/reaction`, async ({ request, params }) => {
     const refused = guard(request) ?? needsPerson();
     if (refused) return refused;
-    if (!answer) return noContent();
-    return new HttpResponse(following(answer), { headers: { "Content-Type": "application/x-ndjson" } });
+    const message = db.thread.messages.find((m) => m.position === Number(params.position));
+    if (!message || message.role === "failed") return fail(404, "chat_message_unknown");
+    const { emoji } = (await request.json()) as In<"ChatReactionIn">;
+    react(message.id, "person", emoji);
+    return noContent();
+  }),
+
+  http.delete(`${API}/chat/messages/:position/reaction`, ({ request, params }) => {
+    const refused = guard(request) ?? needsPerson();
+    if (refused) return refused;
+    const message = db.thread.messages.find((m) => m.position === Number(params.position));
+    if (!message || message.role === "failed") return fail(404, "chat_message_unknown");
+    react(message.id, "person", null);
+    return noContent();
   }),
 
   http.post(`${API}/chat/stop`, ({ request }) => {
     const refused = guard(request) ?? needsPerson();
     if (refused) return refused;
-    if (answer) answer.stopped = true;
+    if (answer) answer.stopped = true; // abandoned: nothing of it shows
+    answer = null;
+    tell(typingOf());
     return noContent();
   }),
 ];
@@ -938,7 +968,8 @@ export const handlers = [
     return json(facets(journal(), filters));
   }),
 
-  http.get(`${API}/journal/stream`, () => new HttpResponse(null, { status: 204 })),
+  http.get(`${API}/live`, () => new HttpResponse(null, { status: 204 })), // in Node: tests drive a fake stream
+  http.put(`${API}/live/:stream/viewing`, ({ request }) => guard(request) ?? noContent()),
 
   http.get(`${API}/journal/:position/attachments/:index`, ({ request, params }) => {
     const refused = guard(request);
@@ -1019,8 +1050,6 @@ export const handlers = [
     const { account_id: _, ...out } = device;
     return json(out satisfies In<"PushDeviceOut">, { status: 201 });
   }),
-
-  http.post(`${API}/chat/viewing`, ({ request }) => guard(request) ?? noContent()),
 
   http.delete(`${API}/push/devices/:id`, ({ request, params }) => {
     const refused = guard(request);
@@ -2098,18 +2127,27 @@ function plug(
 }
 
 /**
- * The live journal: one line from `LIVE` every nine seconds. Built on demand because msw refuses
- * to create an SSE handler where there is no EventSource (Node); tests drive a fake stream instead.
+ * The live stream: how things stand, what the thread says as it happens, and one line from `LIVE` every nine seconds.
+ * Built on demand because msw refuses to create an SSE handler where there is no EventSource (Node); tests drive a
+ * fake stream instead, which hears the thread through `onLive`.
  */
-export function liveJournal() {
-  return sse<{ item: string; activity: string }>(`${API}/journal/stream`, ({ client, request }) => {
-    client.send({ event: "activity", data: JSON.stringify(activityOut()) });
+export function liveStream() {
+  return sse(`${API}/live`, ({ client, request }) => {
+    const send = (event: LiveEvent) => client.send({ data: JSON.stringify(event) });
+    send(helloOf(`page-${Math.random().toString(16).slice(2)}`));
+    send({ type: "activity", activity: activityOut() });
+    send(typingOf());
+    send(readOf());
+    const leave = onLive(send);
     let turn = 0;
     const timer = setInterval(() => {
       const next = LIVE[turn++ % LIVE.length];
-      if (next) client.send({ event: "item", data: JSON.stringify(itemOut(journalize(next))) });
+      if (next) send({ type: "item", item: itemOut(journalize(next)) });
     }, 9_000);
-    request.signal.addEventListener("abort", () => clearInterval(timer));
+    request.signal.addEventListener("abort", () => {
+      clearInterval(timer);
+      leave();
+    });
   });
 }
 

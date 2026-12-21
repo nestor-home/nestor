@@ -22,7 +22,7 @@ class AdminSettings:
     relay_url: str = DEFAULT_RELAY  # OAuth redirect page used when the admin is not served over HTTPS
     session_ttl_s: float = 12 * 3600.0
     front_dir: Path = FRONT
-    heartbeat_s: float = 15.0  # comment lines keeping a live journal stream open through proxies
+    heartbeat_s: float = 15.0  # comment lines keeping a live stream open through proxies
 
     def __post_init__(self) -> None:
         for name, url in (("public_url", self.public_url), ("relay_url", self.relay_url)):

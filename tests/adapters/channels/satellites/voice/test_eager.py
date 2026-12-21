@@ -11,7 +11,7 @@ from nestor.adapters.channels.satellites.voice.replay import ScenarioClock
 from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.adapters.models.pipecat.eager import ResponseWatcher, SentenceFlushFrame
 from nestor.core import PersonId
-from nestor.modules.channels import Address, Assistant, InboundMessage, MessageEnd, Reply, Sender
+from nestor.modules.channels import Address, Answer, Assistant, InboundMessage, Reply, Sender
 from nestor.modules.satellites import Wake
 
 from .doubles import FakeLink, ToneTTS
@@ -20,12 +20,12 @@ from .doubles import FakeLink, ToneTTS
 class _ThinkingAloud(Reply):
     """Says a short sentence, then goes quiet while it calls a tool."""
 
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
+    async def __aiter__(self) -> AsyncIterator[str | Answer]:
         yield "Je regarde ça."
-        yield MessageEnd()
+        yield Answer("Je regarde ça.", last=False)
         await asyncio.sleep(1.0)
         yield "Il fait beau."
-        yield MessageEnd()
+        yield Answer("Il fait beau.")
 
     async def interrupt(self, heard: str) -> None: ...
 

@@ -21,7 +21,8 @@ class ToolProvider(Component, ABC):
 
     @abstractmethod
     def tools(self) -> Sequence[Tool]:
-        """The tools offered in every conversation."""
+        """The tools offered in every conversation; a channel's own provider (`Channel.tool_providers`), in every
+        conversation of that channel."""
 
     def tools_for(self, context: ToolContext) -> Sequence[Tool]:
         """The tools offered only where and to whom `context` says, besides `tools` (a device's own, in its room's

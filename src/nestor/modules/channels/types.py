@@ -3,6 +3,7 @@
 import codecs
 import mimetypes
 import posixpath
+import unicodedata
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -160,6 +161,28 @@ class Attachment:
         return plain_name(self.name, self.media_type)
 
 
+@dataclass(frozen=True, slots=True)
+class Quoted:
+    """The message another one answers, as it was when it was answered (as a messaging app quotes it): its id, its
+    words, and whose they are, `None` for the assistant's."""
+
+    id: str
+    text: str
+    person: PersonId | None = None
+
+
+EMOJI_LENGTH = 16  # code points of one emoji at most: a family, a flag, skin tones and their joiners
+
+
+def is_emoji(text: str) -> bool:
+    """Whether `text` is one emoji, as a reaction takes it: a few symbols with their modifiers and joiners, no letter
+    nor space."""
+    if not 0 < len(text) <= EMOJI_LENGTH or text.isascii():
+        return False
+    kinds = [unicodedata.category(c) for c in text]
+    return not any(k[0] in "LZ" or k == "Cc" for k in kinds) and any(k in ("So", "Po", "Sm", "Sk", "Me") for k in kinds)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class InboundMessage:
     """A message to the assistant. `sender` is the account the channel authenticated; `None` on a shared device (a
@@ -179,6 +202,7 @@ class InboundMessage:
     aside: bool = False
     device: str | None = None
     language: Locale | None = None
+    replies_to: Quoted | None = None  # the message of the conversation it answers, when the person chose one
     id: str = field(default_factory=new_id)
     at: datetime = field(default_factory=utc_now)
 
@@ -193,8 +217,8 @@ class Surface:
     `tools` and `state` are short English phrases for the model: what it can do (speak aloud, show text, move its
     head), the names of the tools the devices there offer this turn, how it stands now (listening). `signals` are
     those it shows (`Signal`): a quick action is done without a word only where it can show it was done. `style` says
-    how to write for it, `sends` the attachments it can deliver, `conversation_ends_after_s` its own silence that ends
-    a conversation (`None`: the medium's)."""
+    how to write for it, `sends` the attachments it can deliver, `reacts` whether reactions show under its messages,
+    `conversation_ends_after_s` its own silence that ends a conversation (`None`: the medium's)."""
 
     name: str
     medium: Medium
@@ -206,6 +230,7 @@ class Surface:
     signals: frozenset[Signal] = frozenset()
     style: str = ""
     sends: frozenset[AttachmentKind] = frozenset()
+    reacts: bool = False
     conversation_ends_after_s: float | None = None
 
     @classmethod

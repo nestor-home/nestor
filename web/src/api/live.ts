@@ -1,42 +1,32 @@
 import { url } from "./client";
-import type { AgentActivity, JournalItem } from "./types";
+import type { LiveEvent } from "./types";
 
 export type LiveStatus = "connecting" | "open" | "closed";
 
-export interface JournalStream {
-  /** Calls `onItem` for every new journal item until the returned function is called. */
-  subscribe(
-    onItem: (item: JournalItem) => void,
-    onStatus: (status: LiveStatus) => void,
-    onActivity?: (activity: AgentActivity) => void,
-  ): () => void;
+export interface LiveStream {
+  /** Calls `onEvent` for every event of the page's live stream until the returned function is called. */
+  subscribe(onEvent: (event: LiveEvent) => void, onStatus: (status: LiveStatus) => void): () => void;
 }
 
 /**
- * `GET /journal/stream` as Server-Sent Events: one `item` event per journal item, shaped like the
- * paged list. The browser reconnects by itself; `closed` is reported while it is retrying.
+ * `GET /live` as Server-Sent Events: one stream for the page, each `data` a `LiveEvent`. The browser reconnects by
+ * itself and resumes after the last journal entry it had (`Last-Event-ID`); `connecting` is reported while it retries.
  */
-export const eventSourceStream: JournalStream = {
-  subscribe(onItem, onStatus, onActivity) {
+export const eventSourceStream: LiveStream = {
+  subscribe(onEvent, onStatus) {
     onStatus("connecting");
-    const source = new EventSource(url("/journal/stream"), { withCredentials: true });
+    const source = new EventSource(url("/live"), { withCredentials: true });
     source.onopen = () => onStatus("open");
     source.onerror = () => onStatus(source.readyState === EventSource.CLOSED ? "closed" : "connecting");
-    source.addEventListener("item", (event) => {
+    source.onmessage = (message: MessageEvent<string>) => {
+      let event: LiveEvent;
       try {
-        onItem(JSON.parse((event as MessageEvent<string>).data) as JournalItem);
+        event = JSON.parse(message.data) as LiveEvent;
       } catch {
-        // a malformed line is dropped: the paged list remains the reference
+        return; // a malformed line is dropped: what the API lists remains the reference
       }
-    });
-    // what the agent is doing: once at connect, then on every change
-    source.addEventListener("activity", (event) => {
-      try {
-        onActivity?.(JSON.parse((event as MessageEvent<string>).data) as AgentActivity);
-      } catch {
-        // dropped: GET /agent/activity stays the reference
-      }
-    });
+      onEvent(event);
+    };
     return () => {
       source.close();
       onStatus("closed");

@@ -417,6 +417,14 @@
   }
 }
 
+/* the thread's gestures (`features/chat/gestures.ts`): how near a message pulled is to answering it, as a number that
+   springs back with what moves */
+@property --pulled {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 /* the agent's answers in the thread, over Streamdown's own utilities: headings at the bubble's reading size, wide
    tables and code scrolling in their own box rather than widening the bubble */
 .chat-markdown {

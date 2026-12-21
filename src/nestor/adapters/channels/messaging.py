@@ -1,6 +1,7 @@
-"""What every messaging channel does the same way, whatever its platform: a member's messages answered in order, one
-conversation at a time and conversations at once; their files downloaded before the assistant reads them; each
-message of an answer sent as soon as it is written, with "typing…" shown from the moment the assistant heard it
+"""What every messaging channel does the same way, whatever its platform: a member's messages handed to the assistant as
+soon as they come, in order, so that one may take over the answer being written, and answered in that order,
+conversations at once; their files downloaded before the assistant reads them; each message of an answer sent as soon
+as it is written, with "typing…" shown from the moment the assistant heard it
 (`Signal.HEARD`); the household's apology, a notice of the interface rather than the assistant's words, when it fails
 (`Signal.FAILED`) or when nothing of a message could be fetched.
 
@@ -13,7 +14,7 @@ import contextlib
 import logging
 import re
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -32,6 +33,7 @@ from nestor.modules.channels import (
     Channel,
     InboundMessage,
     Medium,
+    Reply,
     Sender,
     Signal,
     base_type,
@@ -170,7 +172,9 @@ class MessagingChannel(Channel, ABC):
         """Releases the platform's connections, once the channel is closed."""
 
     async def serve(self, assistant: Assistant) -> None:
-        conversations = self._conversations = _Conversations(lambda incoming: self._answer(assistant, incoming))
+        conversations = self._conversations = _Conversations(
+            lambda incoming: self._take(assistant, incoming), self._answer
+        )
         try:
             async for incoming in self.receive():
                 if not (incoming.text or incoming.files):
@@ -224,29 +228,30 @@ class MessagingChannel(Channel, ABC):
             task.cancel()
         return task.result() if task.done() and not task.cancelled() else None
 
-    async def _answer(self, assistant: Assistant, incoming: Incoming) -> None:
-        conversation = incoming.address.conversation
+    async def _take(self, assistant: Assistant, incoming: Incoming) -> Reply | None:
+        """The reply to `incoming`, its files downloaded; `None` when nothing of it could be."""
         message = await self._inbound(incoming)
-        if message is None:
-            await self._apologise(conversation)
-            return
+        return assistant.respond(message) if message is not None else None
+
+    async def _answer(self, incoming: Incoming, reply: Reply | None) -> None:
+        """Deliver the answer to `incoming` as it comes: "typing…" once heard, each message, the apology when it
+        failed or nothing of the message was fetched (`None`)."""
+        conversation = incoming.address.conversation
         async with self._typing(conversation) as typing:
-            answers = _answers(assistant, message)
-            while True:
-                try:
-                    part = await anext(answers, None)
-                except Exception:
-                    logger.exception("%s: the assistant failed to answer in %s", self.brand, incoming.address)
-                    await self._apologise(conversation)
-                    return
-                if part is None:
-                    return
-                if part is Signal.HEARD:
-                    typing()
-                elif part is Signal.FAILED:
-                    await self._apologise(conversation)
-                elif isinstance(part, Answer):
-                    await self.deliver(conversation, part)
+            if reply is None:
+                await self._apologise(conversation)
+                return
+            try:
+                async for part in reply.answers():
+                    if part is Signal.HEARD:
+                        typing()
+                    elif part is Signal.FAILED:
+                        await self._apologise(conversation)
+                    elif isinstance(part, Answer):
+                        await self.deliver(conversation, part)
+            except Exception:
+                logger.exception("%s: the assistant failed to answer in %s", self.brand, incoming.address)
+                await self._apologise(conversation)
 
     async def _apologise(self, conversation: str) -> None:
         """The household's apology, when it set one: a notice of the interface, never words of the assistant's."""
@@ -308,13 +313,6 @@ class MessagingChannel(Channel, ABC):
         return Attachment(kind=file.kind, data=data, media_type=file.media_type, name=file.name)
 
 
-async def _answers(assistant: Assistant, message: InboundMessage) -> AsyncIterator[Answer | Signal]:
-    """The messages of the answer and its signals; asks on the first read, so that a failure to answer is caught
-    there."""
-    async for answer in assistant.respond(message).answers():
-        yield answer
-
-
 def split_text(text: str, limit: int, *, measure: Callable[[str], int] = len) -> list[str]:
     """Cut `text` into messages of at most `limit`, as `measure` counts (characters, UTF-16 units), preferring
     paragraph, then line, then sentence, then word boundaries; a word longer than `limit` is cut where it must be."""
@@ -356,31 +354,61 @@ def utf16_length(text: str) -> int:
 
 
 class _Conversations:
-    """Answers the messages of one conversation in order, and different conversations concurrently."""
+    """Answers the messages of each conversation in the order they came, and different conversations at once. Each
+    message reaches the assistant as soon as it came and its files were downloaded, after the one before it (`take`),
+    so that it may take over the answer being written; the answers are delivered in that order (`deliver`)."""
 
-    def __init__(self, answer: Callable[[Incoming], Awaitable[None]]) -> None:
-        self._answer = answer
-        self._queues: dict[Address, asyncio.Queue[Incoming]] = {}
-        self._workers: set[asyncio.Task[None]] = set()
+    def __init__(
+        self,
+        take: Callable[[Incoming], Awaitable[Reply | None]],
+        deliver: Callable[[Incoming, Reply | None], Awaitable[None]],
+    ) -> None:
+        self._take, self._deliver = take, deliver
+        self._inboxes: dict[Address, asyncio.Queue[Incoming]] = {}
+        self._tasks: set[asyncio.Task[None]] = set()
 
     def submit(self, message: Incoming) -> None:
-        queue = self._queues.get(message.address)
-        if queue is None:
-            queue = self._queues[message.address] = asyncio.Queue()
-            self._workers.add(asyncio.create_task(self._work(queue)))
-        queue.put_nowait(message)
+        inbox = self._inboxes.get(message.address)
+        if inbox is None:
+            inbox = self._inboxes[message.address] = asyncio.Queue()
+            replies: asyncio.Queue[tuple[Incoming, Reply | None]] = asyncio.Queue()
+            self._start(self._taking(inbox, replies))
+            self._start(self._delivering(replies))
+        inbox.put_nowait(message)
 
-    async def _work(self, queue: asyncio.Queue[Incoming]) -> None:
+    def _start(self, work: Coroutine[None, None, None]) -> None:
+        task = asyncio.create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _taking(
+        self, inbox: asyncio.Queue[Incoming], replies: asyncio.Queue[tuple[Incoming, Reply | None]]
+    ) -> None:
         while True:
-            message = await queue.get()
+            message = await inbox.get()
             try:
-                await self._answer(message)
+                reply = await self._take(message)
             except Exception:
-                logger.exception("could not answer in %s", message.address)
+                logger.exception("could not take a message in %s", message.address)
+                reply = None
+            replies.put_nowait((message, reply))
+
+    async def _delivering(self, replies: asyncio.Queue[tuple[Incoming, Reply | None]]) -> None:
+        try:
+            while True:
+                message, reply = await replies.get()
+                try:
+                    await self._deliver(message, reply)
+                except Exception:
+                    logger.exception("could not answer in %s", message.address)
+        finally:  # closed: the answers nobody will deliver stop at once (the one being delivered, with its reader)
+            while not replies.empty():
+                if (reply := replies.get_nowait()[1]) is not None:
+                    await reply.close()
 
     async def aclose(self) -> None:
-        workers, self._workers, self._queues = self._workers, set(), {}
-        for worker in workers:
-            worker.cancel()
-        if workers:
-            await asyncio.wait(workers)
+        tasks, self._tasks, self._inboxes = self._tasks, set(), {}
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.wait(tasks)

@@ -74,7 +74,7 @@ export function Section({
         >
           {mark ? <span className="self-center">{mark}</span> : null}
           {title}
-          {count ? <Count n={count} /> : null}
+          {count ? <Count n={count} className="self-center" /> : null}
         </Heading>
         {aside}
       </div>

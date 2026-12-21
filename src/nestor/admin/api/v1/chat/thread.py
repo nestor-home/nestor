@@ -1,25 +1,42 @@
 """A person's thread with Nestor, read from the journal: what they wrote on the web and what Nestor answered there,
 and what Nestor brought them there by itself. What it brought them on another channel rang there, and stays there.
 
-Read backwards by pages, a turn never split between two; how far it was read is the account's `ReadMarks`."""
+Read backwards by pages, a turn never split between two, each message with the reactions it has now; what is logged
+in it as it is (`news`, for the live stream); how far it was read is the account's `ReadMarks`."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from nestor.admin.api.v1.chat.schemas import ChatFileOut, ChatMessageOut, ChatRole, ChatUnreadOut, MentionOut
+from nestor.admin.api.v1.chat.schemas import (
+    ChatFileOut,
+    ChatMessageOut,
+    ChatQuoteOut,
+    ChatReactionOut,
+    ChatRole,
+    MentionOut,
+)
 from nestor.admin.presentation import Phrasebook
-from nestor.core import Event
+from nestor.core import Event, PersonId
 from nestor.core.i18n import Message
-from nestor.modules.channels import Address, AttachmentKind
-from nestor.modules.conversation import AnswerAttached, AnswerFailed, AssistantTurn, NotificationTurn, UserTurn
+from nestor.modules.channels import Address, AttachmentKind, Quoted
+from nestor.modules.conversation import (
+    AnswerFailed,
+    AssistantTurn,
+    MessageReacted,
+    NotificationTurn,
+    UserTurn,
+    standing,
+)
 from nestor.modules.journal import Entry, EventLog, LogQuery
 
 OPENINGS = frozenset({UserTurn.event_type, NotificationTurn.event_type})  # what opens a turn
-TYPES = OPENINGS | {e.event_type for e in (AssistantTurn, AnswerAttached, AnswerFailed)}
+SAID = frozenset({AssistantTurn.event_type, AnswerFailed.event_type})  # what Nestor says in it: what is unread
+TYPES = OPENINGS | SAID
 PAGE_MARGIN = 20  # entries read beyond a page's size, where the opening of its first turn usually is
 PAGE_SCAN = 2_000  # entries read at most for one page
 UNREAD_LIMIT = 100  # unread messages are counted up to it
-SAID = frozenset({AssistantTurn.event_type, AnswerFailed.event_type})  # what Nestor says in it: what is unread
+MESSAGES = frozenset({UserTurn.event_type, AssistantTurn.event_type})  # what one reacts to, or answers
+REACTIONS = frozenset({MessageReacted.event_type})
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,36 +73,90 @@ class Thread:
                 return read[::-1], read[-1].position
             size *= 2
 
-    async def unread(self, log: EventLog, seen: int) -> ChatUnreadOut:
-        """How far it was read (`seen`), and Nestor's messages in it since (an answer that failed included), up to
-        `UNREAD_LIMIT`."""
-        query = LogQuery(types=SAID, session=self.address.session, after=seen, limit=UNREAD_LIMIT)
-        return ChatUnreadOut(session=self.address.session, seen=seen, unread=await log.count(query))
+    async def unread(self, log: EventLog, seen: int) -> int:
+        """Nestor's messages in it after position `seen` (an answer that failed included), up to `UNREAD_LIMIT`."""
+        return await log.count(LogQuery(types=SAID, session=self.address.session, after=seen, limit=UNREAD_LIMIT))
+
+    async def message(self, log: EventLog, position: int) -> UserTurn | AssistantTurn | None:
+        """Its message logged at `position`: one a person wrote or Nestor answered; `None` when there is none."""
+        query = LogQuery(types=MESSAGES, session=self.address.session, after=position - 1, limit=1)
+        found = next((e.event() for e in await log.read(query) if e.position == position), None)
+        return found if isinstance(found, UserTurn | AssistantTurn) else None
+
+    async def reactions(self, log: EventLog, messages: Sequence[ChatMessageOut]) -> None:
+        """Set the reactions `messages` (a page, oldest first) have now: those given since the first of them."""
+        if not messages:
+            return
+        ids = {message.id for message in messages}
+        query = LogQuery(types=REACTIONS, session=self.address.session, after=messages[0].position)
+        given = [e for entry in await log.read(query) if isinstance(e := entry.event(), MessageReacted)]
+        by_message: dict[str, list[ChatReactionOut]] = {}
+        for reaction in standing(r for r in given if r.message in ids):
+            assert reaction.emoji is not None  # those that stand
+            by_message.setdefault(reaction.message, []).append(
+                ChatReactionOut(by=role_of(reaction.person), emoji=reaction.emoji)
+            )
+        for message in messages:
+            message.reactions = by_message.get(message.id, [])
+
+    def news(
+        self, entries: Sequence[Entry], words: Phrasebook, assistant: str
+    ) -> list[tuple[int, ChatMessageOut | MessageReacted]]:
+        """What `entries` (just logged, in order) bring to it, each with its position: a message, or a reaction given
+        or taken away."""
+        news: list[tuple[int, ChatMessageOut | MessageReacted]] = []
+        for entry in entries:
+            if entry.record.get("session") != self.address.session:
+                continue
+            if entry.type in TYPES:
+                news += [(entry.position, message) for message in self.messages([entry], words, assistant)]
+            elif entry.type == MessageReacted.event_type and isinstance(event := entry.event(), MessageReacted):
+                news.append((entry.position, event))
+        return news
 
     def messages(self, entries: Sequence[Entry], words: Phrasebook, assistant: str) -> list[ChatMessageOut]:
         """Its messages in the order they were written; `assistant` is its name. What Nestor brought by itself reads
         as any of its messages, and the tools it used on the way are not shown."""
         messages: list[ChatMessageOut] = []
-        answers: dict[str, ChatMessageOut] = {}
         for entry in entries:
             event = entry.event()
             match event:
                 case UserTurn():
-                    said = [a.transcript for a in event.attachments if a.kind is AttachmentKind.VOICE and a.transcript]
-                    text = event.text.removesuffix("\n".join(said)).strip() if said else event.text
                     files = [ChatFileOut.at(entry.position, i, a) for i, a in enumerate(event.attachments)]
                     mentions = [MentionOut.of(m) for m in event.mentions]
-                    messages.append(_message(entry, event, ChatRole.PERSON, text, files=files, mentions=mentions))
+                    quote = _quote(event.replies_to) if event.replies_to else None
+                    messages.append(
+                        _message(entry, event, ChatRole.PERSON, _typed(event), files, mentions=mentions, quote=quote)
+                    )
                 case AssistantTurn():
-                    answer = _message(entry, event, ChatRole.ASSISTANT, event.text, interrupted=event.interrupted)
-                    messages.append(answers.setdefault(event.id, answer))
-                case AnswerAttached():
-                    if (answer := answers.get(event.answer)) is not None:
-                        answer.files += [ChatFileOut.at(entry.position, i, a) for i, a in enumerate(event.files)]
+                    files = [ChatFileOut.at(entry.position, i, a) for i, a in enumerate(event.attachments)]
+                    messages.append(_message(entry, event, ChatRole.ASSISTANT, event.text, files))
                 case AnswerFailed():
                     said = words.text(Message.of("journal-answer-failed", assistant=assistant))
-                    messages.append(_message(entry, event, ChatRole.FAILED, said))
+                    messages.append(_message(entry, event, ChatRole.FAILED, said, []))
         return messages
+
+
+def role_of(person: PersonId | None) -> ChatRole:
+    """Whose a message or a reaction is in a person's thread: theirs, or Nestor's (`None`)."""
+    return ChatRole.ASSISTANT if person is None else ChatRole.PERSON
+
+
+def _quote(quoted: Quoted) -> ChatQuoteOut:
+    return ChatQuoteOut(id=quoted.id, role=role_of(quoted.person), text=quoted.text)
+
+
+def quoted(message: UserTurn | AssistantTurn) -> Quoted:
+    """A message of the thread as one that answers it quotes it: what the page showed of it."""
+    if isinstance(message, AssistantTurn):
+        return Quoted(message.id, message.text)
+    return Quoted(message.id, _typed(message) or message.text, message.person)
+
+
+def _typed(message: UserTurn) -> str:
+    """What the person typed: their message's text without what their voice messages said, which the page plays."""
+    said = [a.transcript for a in message.attachments if a.kind is AttachmentKind.VOICE and a.transcript]
+    return message.text.removesuffix("\n".join(said)).strip() if said else message.text
 
 
 def _message(
@@ -93,10 +164,10 @@ def _message(
     event: Event,
     role: ChatRole,
     text: str,
+    files: list[ChatFileOut],
     *,
-    files: list[ChatFileOut] | None = None,
     mentions: list[MentionOut] | None = None,
-    interrupted: bool = False,
+    quote: ChatQuoteOut | None = None,
 ) -> ChatMessageOut:
     return ChatMessageOut(
         position=entry.position,
@@ -104,7 +175,8 @@ def _message(
         at=event.at,
         role=role,
         text=text,
-        files=files or [],
+        files=files,
         mentions=mentions or [],
-        interrupted=interrupted,
+        reply_to=quote,
+        reactions=[],
     )

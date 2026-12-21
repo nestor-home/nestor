@@ -1,17 +1,17 @@
-"""The thread a person has with Nestor on the web, as the admin reads it: its messages; what is sent, the answer as it
-is written (with the tools Nestor uses on the way), and how far it was read."""
+"""The thread a person has with Nestor on the web, as the admin reads it: its messages, what is sent, and how far it was
+read. What happens in it as it happens comes on the live stream (`GET /live`)."""
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
 
 from pydantic import Base64Bytes, BaseModel, Field, field_validator, model_validator
 
 from nestor.admin.api.v1.journal.schemas import AttachmentOut
-from nestor.modules.channels import AttachmentKind, Ended, Failed, Part, Working, Written
+from nestor.modules.channels import AttachmentKind, is_emoji
 from nestor.modules.conversation import Attached, Mentioned, MentionKind
 
 FILE_LIMIT = 20_000_000  # what a message may carry, per file (20 MB), as a messaging app takes it
+MESSAGE_ID = r"^[0-9a-f]{32}$"  # what a page names a message it sends by: a random UUID's 32 hex digits
 
 
 class MentionOut(BaseModel):
@@ -46,28 +46,40 @@ class ChatFileOut(AttachmentOut):
         return cls(position=position, **AttachmentOut.of(index, attached).model_dump())
 
 
+class ChatReactionOut(BaseModel):
+    """A reaction under a message, as on a messaging app: one each at most, the person's or Nestor's."""
+
+    by: ChatRole  # `person` or `assistant`
+    emoji: str
+
+
+class ChatQuoteOut(BaseModel):
+    """The message a person's message answers, as it was then: the thread scrolls to it by its `id`, when it shows."""
+
+    id: str
+    role: ChatRole  # whose it is: `person` or `assistant`
+    text: str
+
+
 class ChatMessageOut(BaseModel):
     position: int  # in the journal: what `before` and `POST /chat/seen` take
-    id: str  # what the answer's stream names it by (`said`, `end`) before it is logged
+    id: str  # a person's message: the id their page gave it
     at: datetime  # the page sets a time between two moments
     role: ChatRole
     text: str
     files: list[ChatFileOut]
     mentions: list[MentionOut]  # what a person's message names with `@`, as it was when written
-    interrupted: bool  # stopped before its end
-
-
-class ChatUnreadOut(BaseModel):
-    session: str  # the thread's session in the journal: its live entries name it
-    seen: int  # the position read up to (`POST /chat/seen`)
-    unread: int  # Nestor's messages on the web after `seen`, counted up to 100
+    reply_to: ChatQuoteOut | None  # what a person's message answers, when they chose a message
+    reactions: list[ChatReactionOut]  # in the order they were given
 
 
 class ChatThreadOut(BaseModel):
     messages: list[ChatMessageOut]  # a page, oldest first; a turn is never split between two pages
     before: int | None  # pass it as `before` for the page before this one; `None` at the thread's start
-    answering: bool  # an answer is being written: `GET /chat/answer` follows it
-    unread: ChatUnreadOut
+    seen: int  # the position the caller read it up to (`POST /chat/seen`); the live stream says what came since
+    # the journal's position as it was read: all it logged up to there is in it, what follows comes on a live stream
+    # that started there or earlier (`hello.position`)
+    position: int
 
 
 class ChatSeenIn(BaseModel):
@@ -89,8 +101,12 @@ class ChatFileIn(BaseModel):
 
 
 class ChatMessageIn(BaseModel):
+    # given by the page, once for good: sent again (a connection lost on the way), it is logged and answered once;
+    # the thread's message takes it as its id
+    id: str = Field(pattern=MESSAGE_ID)
     text: str = Field(default="", max_length=32_000)
     files: list[ChatFileIn] = Field(default=[], max_length=10)
+    reply_to: int | None = Field(default=None, ge=1)  # the position of the message of the thread it answers
 
     @model_validator(mode="after")
     def _says_something(self) -> "ChatMessageIn":
@@ -99,27 +115,12 @@ class ChatMessageIn(BaseModel):
         return self
 
 
-class ChatStreamOut(BaseModel):
-    """One line of an answer's stream: first `said`, the message it answers (`id`, the thread's message it becomes);
-    then `text` words of the message being written, `end` that message complete (`last`: no other follows; `id`, the
-    thread's message it becomes), `working` a tool Nestor began to use (`tool`, and `site`: the public site it reads),
-    `failed` the answer broke off, `done` the stream is over."""
+class ChatReactionIn(BaseModel):
+    emoji: str  # one emoji: the caller's reaction, in place of theirs if they had one
 
-    type: Literal["said", "text", "end", "working", "failed", "done"]
-    id: str | None = None
-    text: str | None = None
-    last: bool | None = None
-    tool: str | None = None
-    site: str | None = None
-
+    @field_validator("emoji")
     @classmethod
-    def of(cls, part: Part) -> "ChatStreamOut":
-        match part:
-            case Written(text):
-                return cls(type="text", text=text)
-            case Ended(last, answer):
-                return cls(type="end", last=last, id=answer)
-            case Working(tool, site):
-                return cls(type="working", tool=tool, site=site)
-            case Failed():
-                return cls(type="failed")
+    def _one_emoji(cls, emoji: str) -> str:
+        if not is_emoji(emoji):
+            raise ValueError("one emoji")
+        return emoji

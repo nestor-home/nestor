@@ -26,6 +26,7 @@ from nestor.admin.api.v1.home import routes as home
 from nestor.admin.api.v1.household import routes as household
 from nestor.admin.api.v1.i18n import routes as i18n
 from nestor.admin.api.v1.journal import routes as journal
+from nestor.admin.api.v1.live import routes as live
 from nestor.admin.api.v1.media import routes as media
 from nestor.admin.api.v1.memories import routes as memories
 from nestor.admin.api.v1.messages import routes as messages
@@ -77,6 +78,7 @@ RESOURCES = (
     satellites,
     wake_word,
     journal,
+    live,
     media,
     tasks,
     executors,

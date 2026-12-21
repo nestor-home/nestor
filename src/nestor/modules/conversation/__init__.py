@@ -6,15 +6,16 @@ messaging share one assistant and one memory.
 
 from nestor.modules.conversation.attachments import Attachments
 from nestor.modules.conversation.compaction import Compaction
-from nestor.modules.conversation.conversations import Conversations
+from nestor.modules.conversation.conversations import Conversations, standing
 from nestor.modules.conversation.events import (
-    AnswerAttached,
+    AnswerAbandoned,
     AnswerCut,
     AnswerFailed,
     AnswerWithheld,
     AssistantTurn,
     ConversationCompacted,
     HandledAtHome,
+    MessageReacted,
     NotificationTurn,
     PassedByHome,
     SpeakerDeclared,
@@ -65,7 +66,7 @@ __all__ = [
     "About",
     "Agent",
     "AgentSettings",
-    "AnswerAttached",
+    "AnswerAbandoned",
     "AnswerCut",
     "AnswerFailed",
     "AnswerWithheld",
@@ -90,6 +91,7 @@ __all__ = [
     "MentionSource",
     "Mentioned",
     "Mentions",
+    "MessageReacted",
     "ModelChoice",
     "Notification",
     "NotificationTurn",
@@ -108,5 +110,6 @@ __all__ = [
     "TurnContext",
     "UserTurn",
     "WhoIsHome",
+    "standing",
     "transcript",
 ]

@@ -17,30 +17,32 @@ source.
 
 This module is the only one that writes a conversation and reads it back, always in the journal: a `Turn` writes
 what happens in one turn (what opened it, the answers, a cut, a fallback), `history` reads a conversation as the
-model sees it, its start summed up once it grew long (`Compaction` writes that summary). It is also where turns wait
-for each other: one at a time per session (`free`).
+model sees it, its start summed up once it grew long (`Compaction` writes that summary). It is also where answers wait
+for each other: one at a time per session (`free`). A person's message is written as it comes, so a turn may open
+while the answer before it goes on: their events mix in the journal, and reading it back sorts them by turn.
 """
 
 import asyncio
 import contextlib
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from nestor.core import Event, PersonId, SessionId, new_id, utc_now
 from nestor.core.i18n import Locale
-from nestor.modules.channels import LONGEST_SILENCE_S, Address, AttachmentKind, Exchange, Medium
+from nestor.modules.channels import LONGEST_SILENCE_S, Address, AttachmentKind, Exchange, Medium, Quoted
 from nestor.modules.cognition.model import Message, reads_whole
 from nestor.modules.cognition.tools import ToolCompleted
 from nestor.modules.conversation.events import (
-    AnswerAttached,
+    AnswerAbandoned,
     AnswerCut,
     AnswerFailed,
     AnswerWithheld,
     AssistantTurn,
     ConversationCompacted,
     HandledAtHome,
+    MessageReacted,
     NotificationTurn,
     PassedByHome,
     UserTurn,
@@ -66,6 +68,7 @@ from nestor.modules.journal import Journal
 SOURCE = "agent"
 TOLD = 3  # the last answers of a thread read back before its next notification is answered
 SAID_LOOKBACK = 20  # the latest turns of a session looked through for what one person said last
+REACTIONS_LOOKBACK = 60  # the latest turns and reactions of a session looked through for those since its last turn
 ELSEWHERE = 5  # the other open conversations a turn is told of
 OPENINGS = 6  # the latest turns of a conversation whose opening words are kept: what a turn looks things up with
 SWITCH_WORDS = 3  # a spoken turn in another of the household's languages this long or longer changes the conversation's
@@ -95,9 +98,11 @@ class Turn:
         mentions: tuple[Mentioned, ...] = (),
         language: Locale | None = None,
         message_id: str | None = None,
+        *,
+        replies_to: Quoted | None = None,
     ) -> UserTurn:
         """A person opened the turn, said in `language` as its transcription heard it; logged under `message_id`, the
-        id of the message that opened it, when there is one (`InboundMessage.id`)."""
+        id of the message that opened it, when there is one (`InboundMessage.id`), answering `replies_to`."""
         return await self._publish(
             UserTurn(
                 id=message_id or new_id(),
@@ -111,6 +116,7 @@ class Turn:
                 attachments=attachments,
                 mentions=mentions,
                 language=language,
+                replies_to=replies_to,
             )
         )
 
@@ -132,16 +138,18 @@ class Turn:
             )
         )
 
-    async def answered(self, text: str, *, interrupted: bool = False, answer_id: str | None = None) -> AssistantTurn:
-        """Nestor answered, logged under `answer_id` when its surface was told it already (`MessageEnd.answer`)."""
+    async def answered(
+        self, text: str, *, interrupted: bool = False, attachments: tuple[Attached, ...] = ()
+    ) -> AssistantTurn:
+        """Nestor answered, with the files that went with its message."""
         return await self._publish(
             AssistantTurn(
-                id=answer_id or new_id(),
                 source=SOURCE,
                 session=self.address.session,
                 address=self.address,
                 text=text,
                 interrupted=interrupted,
+                attachments=attachments,
                 exchange=self.exchange,
                 private=self._private,
             )
@@ -191,12 +199,10 @@ class Turn:
             )
         )
 
-    async def attached(self, answer: AssistantTurn, files: tuple[Attached, ...]) -> AnswerAttached:
-        """`files` went out with `answer`: its recording, what tools made for it."""
+    async def abandoned(self) -> AnswerAbandoned:
+        """The written answer stopped before it was over: what was being written is dropped, never sent."""
         return await self._publish(
-            AnswerAttached(
-                source=SOURCE, session=self.address.session, answer=answer.id, files=files, exchange=self.exchange
-            )
+            AnswerAbandoned(source=SOURCE, session=self.address.session, address=self.address, exchange=self.exchange)
         )
 
     async def failed(self, reason: str) -> AnswerFailed:
@@ -226,6 +232,17 @@ class Ongoing:
     medium: Medium
     people: tuple[PersonId | None, ...]
     last: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Reaction:
+    """A person's reaction to a message (`MessageReacted`): the emoji, and the message's words when they are known,
+    `mine` when it is one of the assistant's."""
+
+    person: PersonId
+    emoji: str
+    text: str | None
+    mine: bool
 
 
 @dataclass(slots=True)
@@ -316,17 +333,21 @@ class Conversations:
         reads: frozenset[str] = frozenset(),
         document_pages: int | None = None,
         then: Sequence[Attached] = (),
+        besides: str | None = None,
     ) -> tuple[Message, ...]:
         """A conversation as the model reads it, whatever process held them (restarts included): the summary of its
         start once it grew long (`Compaction`), then its turns since, within the session's latest `max_events`;
         nothing without one. Earlier conversations of the session are not replayed, as in Assist.
 
         `look` gives the files a model looks at itself (`to_show`): the others are mentioned only, a document read as
-        text then. `then`: the files of a message that comes after these turns, not written yet; the latest, they are
-        looked at first, and those of these turns make room for them."""
+        text then. `then`: the files of a message that comes after these turns; the latest, they are looked at first,
+        and those of these turns make room for them. `besides`: the id of an event left out, that message when it is
+        written already."""
         if conversation is None:
             return ()
-        compacted, events = await self.since_summary(address, conversation, limit=max_events)
+        # that message, when it is among them, takes no room
+        compacted, events = await self.since_summary(address, conversation, limit=max_events + (besides is not None))
+        events = [e for e in events if e.id != besides]
         sent = [a for e in events for a in _files(e)]
         later = {a.blob.digest for a in then}
         wanted = [a for a in to_show([*sent, *then], sees, reads, document_pages) if a.blob.digest not in later]
@@ -390,6 +411,26 @@ class Conversations:
         if current is None or current.id != conversation:
             return []
         return [text for turn, text in current.opened.items() if turn != besides][-limit:]
+
+    async def reactions(self, address: Address, *, besides: str | None = None) -> list[Reaction]:
+        """What people reacted with in the session since its latest turn but `besides` (the one being answered) was
+        opened, as they stand (`standing`), with the words of the message when it is among the session's latest."""
+        events = await self.journal.history(
+            UserTurn, NotificationTurn, AssistantTurn, MessageReacted,
+            session=address.session, newest_first=True, limit=REACTIONS_LOOKBACK,
+        )  # fmt: skip
+        said = {e.id: (e.text, isinstance(e, AssistantTurn)) for e in events if isinstance(e, UserTurn | AssistantTurn)}
+        since: list[MessageReacted] = []
+        for event in events:
+            if isinstance(event, UserTurn | NotificationTurn) and event.exchange.turn_id != besides:
+                break
+            if isinstance(event, MessageReacted) and event.person is not None:
+                since.append(event)
+        return [
+            Reaction(e.person, e.emoji, *said.get(e.message, (None, False)))
+            for e in standing(reversed(since))
+            if e.person is not None and e.emoji is not None
+        ]
 
     async def ongoing(self, *, besides: Address, limit: int = ELSEWHERE) -> list[Ongoing]:
         """The conversations still open in the other sessions, the most recent first, at most `limit`: what Nestor is
@@ -529,6 +570,17 @@ class Conversations:
         """Whether a turn saying `text`, heard in `language`, changes the language its conversation is spoken in: a
         whole turn its transcription heard in one of the household's languages (what is typed says none)."""
         return language in self._languages and len(text.split()) >= SWITCH_WORDS
+
+
+def standing(reactions: Iterable[MessageReacted]) -> list[MessageReacted]:
+    """The reactions that stand among `reactions` (oldest first): the latest of each one's to each message, in the
+    order they were given, those taken away left out."""
+    latest: dict[tuple[PersonId | None, str], MessageReacted] = {}
+    for reaction in reactions:
+        key = (reaction.person, reaction.message)
+        latest.pop(key, None)  # a new one comes after the others
+        latest[key] = reaction
+    return [reaction for reaction in latest.values() if reaction.emoji is not None]
 
 
 def _opening(opened: dict[str, str], turn: str, text: str) -> None:

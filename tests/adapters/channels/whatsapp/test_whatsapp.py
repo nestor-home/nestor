@@ -111,8 +111,10 @@ class WhatsAppPlatform(Platform):
     def __init__(self, graph: FakeGraph, channel: WhatsAppChannel, meta: httpx.AsyncClient) -> None:
         self.graph, self.channel, self.meta = graph, channel, meta
         self.address = Address("whatsapp", ADA)
+        self._sent = 0
 
     async def send(self, text: str, *attachments: Attachment) -> None:
+        self._sent += 1
         messages = []
         for n, file in enumerate(attachments):
             self.graph.media[f"in{n}"] = file.data
@@ -122,9 +124,14 @@ class WhatsAppPlatform(Platform):
                 media["voice"] = True
             if text:
                 media["caption"] = text
-            messages.append({"from": ADA, "id": f"m{n}", "timestamp": "1700000000", "type": kind, kind: media})
+            messages.append(
+                {"from": ADA, "id": f"m{self._sent}.{n}", "timestamp": "1700000000", "type": kind, kind: media}
+            )
         if not attachments:
-            messages.append({"from": ADA, "id": "m", "timestamp": "1700000000", "type": "text", "text": {"body": text}})
+            said = {"body": text}
+            messages.append(
+                {"from": ADA, "id": f"m{self._sent}", "timestamp": "1700000000", "type": "text", "text": said}
+            )
         body = json.dumps(notification(*messages)).encode()
         assert (await self.meta.post("/whatsapp", content=body, headers=signed(body))).status_code == 200
 

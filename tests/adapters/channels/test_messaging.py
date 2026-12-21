@@ -8,7 +8,8 @@ import pytest
 
 from nestor.adapters.channels.messaging import Incoming, MessagingChannel, split_text, utf16_length
 from nestor.core import ProviderError
-from nestor.modules.channels import Address, Answer, Medium, Signal
+from nestor.modules.channels import Address, Answer, Medium, Sender, Signal
+from nestor.testing.channels import ScriptedAssistant
 
 
 def test_split_text_keeps_short_texts_whole() -> None:
@@ -77,3 +78,32 @@ class Typing(Quiet):
 def test_the_agent_is_told_the_signals_the_platform_shows(channel: MessagingChannel, signals: set[Signal]) -> None:
     """A "typing…" where the platform shows it, a failure where there is an apology to write."""
     assert channel.surface(Address("typing", "1"), Medium.WRITTEN).signals == signals
+
+
+class Stuck(Quiet):
+    """Receives two messages in one conversation, and cannot deliver the first answer."""
+
+    async def receive(self) -> AsyncIterator[Incoming]:
+        for text in ("Raconte", "Et la météo ?"):
+            yield Incoming(address=Address("stuck", "1"), sender=Sender("1"), text=text)
+        await asyncio.Event().wait()
+
+    async def deliver(self, conversation: str, answer: Answer) -> None:
+        await asyncio.Event().wait()
+
+
+async def test_closed_the_answers_nobody_will_deliver_stop_at_once() -> None:
+    assistant = ScriptedAssistant(lambda message: f"echo: {message.text}")
+    channel = Stuck("stuck")
+    serving = asyncio.create_task(channel.serve(assistant))
+    async with asyncio.timeout(1):
+        while len(assistant.replies) < 2:
+            await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)  # the first one being delivered
+
+    await channel.close()
+    serving.cancel()
+    await asyncio.wait({serving})
+
+    delivering, waiting = assistant.replies
+    assert waiting.closed and not delivering.closed, "the one being delivered stops with its reader"

@@ -1,41 +1,33 @@
 """The thread a person has with Nestor on the web (`agent.chat`): one for good, as on a messaging app. They write in it
-from the admin and read each answer as it is written; what Nestor brings them by itself on the web arrives there too.
-Needs a `web` channel in the configuration and an account linked to a person
-of the household. The thread is read from the journal; its files at `/journal/{position}/attachments/{index}`."""
+from the admin, on any of their devices; what happens in it (each message they send, Nestor writing, each message it
+sends, how far they read it) reaches every page they have open on the live stream (`GET /live`), and what Nestor
+brings them by itself on the web arrives there too. Needs a `web` channel in the configuration and an account linked
+to a person of the household. The thread is read from the journal; its files at
+`/journal/{position}/attachments/{index}`."""
 
 import asyncio
-from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from fastapi.responses import StreamingResponse
 
 from nestor.admin.api.v1.access import Member, member
 from nestor.admin.api.v1.chat.schemas import (
     ChatMessageIn,
+    ChatReactionIn,
     ChatSeenIn,
-    ChatStreamOut,
     ChatThreadOut,
-    ChatUnreadOut,
     MentionOut,
 )
-from nestor.admin.api.v1.chat.thread import Thread
-from nestor.admin.api.v1.errors import ApiError
+from nestor.admin.api.v1.chat.thread import Thread, quoted
+from nestor.admin.api.v1.errors import ApiError, not_found
 from nestor.admin.api.v1.security import Caller
 from nestor.admin.state import state
-from nestor.modules.channels import Attachment, ChatBusy, ChatChannel, InboundMessage, LiveAnswer, Sender
+from nestor.modules.channels import Attachment, ChatChannel, InboundMessage, Sender
+from nestor.modules.conversation import AssistantTurn, UserTurn
 from nestor.modules.household import Person
 
 router = APIRouter(tags=["chat"])
-STREAM = "application/x-ndjson"
-STREAMED: dict[int | str, dict[str, Any]] = {
-    200: {
-        "model": ChatStreamOut,
-        "content": {STREAM: {}},
-        "description": "The answer as it is written: one `ChatStreamOut` per line, `done` last",
-    }
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,39 +61,26 @@ async def get_chat(
     before: Annotated[int | None, Query(ge=1)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> ChatThreadOut:
-    """The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first;
-    how far it was read and what Nestor wrote since."""
+    """The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first, with
+    the reactions they have now; how far it was read (the live stream counts what Nestor wrote since), and the
+    journal's position as it was read, from which a live stream misses nothing of it."""
     nestor, thread = state(request).nestor, chat.thread
+    position = await nestor.journal.last_position()  # before reading: all logged up to it is read
     (entries, earlier), seen = await asyncio.gather(
         thread.page(nestor.journal.log, before=before, limit=limit), nestor.read_marks.seen(chat.account)
     )
-    return ChatThreadOut(
-        messages=thread.messages(entries, chat.caller.phrasebook, nestor.config.persona.name),
-        before=earlier,
-        answering=chat.web.following(thread.address) is not None,
-        unread=await thread.unread(nestor.journal.log, seen),
-    )
+    messages = thread.messages(entries, chat.caller.phrasebook, nestor.config.persona.name)
+    await thread.reactions(nestor.journal.log, messages)
+    return ChatThreadOut(messages=messages, before=earlier, seen=seen, position=position)
 
 
-@router.get("/chat/unread")
-async def get_chat_unread(request: Request, chat: Chat) -> ChatUnreadOut:
-    """The thread's session, how far the caller read it and what Nestor wrote there since: what the sidebar counts."""
+@router.post("/chat/seen", status_code=204)
+async def mark_chat_seen(request: Request, chat: Chat, body: ChatSeenIn) -> None:
+    """The page showed the thread up to `position`; never moves back. Every page of the account hears how far it was
+    read and what Nestor wrote since (`read`)."""
     nestor = state(request).nestor
-    return await chat.thread.unread(nestor.journal.log, await nestor.read_marks.seen(chat.account))
-
-
-@router.post("/chat/seen")
-async def mark_chat_seen(request: Request, chat: Chat, body: ChatSeenIn) -> ChatUnreadOut:
-    """The page showed the thread up to `position`; never moves back."""
-    nestor = state(request).nestor
-    return await chat.thread.unread(nestor.journal.log, await nestor.read_marks.mark(chat.account, body.position))
-
-
-@router.post("/chat/viewing", status_code=204)
-async def mark_chat_viewing(request: Request, chat: Chat) -> None:
-    """The thread is in front of the person (the page is visible and focused): nothing rings on their devices for the
-    next 45 seconds. The page says it on opening, every 20 seconds while it stays, and when it is in front again."""
-    state(request).nestor.push.viewing(chat.account)
+    seen = await nestor.read_marks.mark(chat.account, body.position)
+    chat.web.seen(chat.person.id, chat.account, seen, await chat.thread.unread(nestor.journal.log, seen))
 
 
 @router.get("/chat/mentions")
@@ -111,10 +90,14 @@ async def list_chat_mentions(request: Request, chat: Chat) -> list[MentionOut]:
     return [MentionOut.of(m) for m in state(request).nestor.agent.mentions.available(chat.person)]
 
 
-@router.post("/chat/messages", response_class=StreamingResponse, responses=STREAMED)
-async def post_chat_message(chat: Chat, body: ChatMessageIn) -> Response:
-    """Write in the thread and stream the answer. The answer goes on if the page is left: `GET /chat/answer` follows
-    it again. 409 while the previous answer is still being written."""
+@router.post("/chat/messages", status_code=202, response_class=Response)
+async def post_chat_message(request: Request, chat: Chat, body: ChatMessageIn) -> None:
+    """Write in the thread, under the id the page gave the message: handed over at once, logged under that id and
+    answered in the background; every page of the thread hears it (`message`), then the answer. Sent again under the
+    same id, it is logged and answered once. A message that comes while an answer is being written takes over: the
+    answer's messages already sent stand, what was still being written is abandoned, and the new answer reads both.
+    `reply_to`: the message of the thread it answers, which Nestor reads with it; 404 when the thread has none there."""
+    answered = await _message(request, chat, body.reply_to) if body.reply_to is not None else None
     message = InboundMessage(
         address=chat.thread.address,
         sender=Sender(chat.account, chat.person.name, chat.person.id),
@@ -122,34 +105,38 @@ async def post_chat_message(chat: Chat, body: ChatMessageIn) -> Response:
         attachments=tuple(
             Attachment(kind=f.kind, data=f.data, media_type=f.media_type, name=f.name) for f in body.files
         ),
+        replies_to=quoted(answered) if answered else None,
+        id=body.id,
     )
-    try:
-        live = chat.web.say(message)
-    except ChatBusy:
-        raise ApiError(409, "chat_busy") from None
-    return _stream(live)
-
-
-@router.get("/chat/answer", response_class=StreamingResponse, responses=STREAMED)
-async def follow_chat_answer(chat: Chat) -> Response:
-    """The answer being written in the thread, from its start; 204 when none is."""
-    live = chat.web.following(chat.thread.address)
-    return _stream(live) if live is not None else Response(status_code=204)
+    chat.web.say(message)
 
 
 @router.post("/chat/stop", status_code=204)
 async def stop_chat_answer(chat: Chat) -> None:
-    """Stop the answer being written: what was written so far stays, marked as stopped."""
-    live = chat.web.following(chat.thread.address)
-    if live is not None:
-        await live.stop()
+    """Stop the answer being written: its messages already sent stand, what was still being written is abandoned, a
+    tool already running goes to its end."""
+    await chat.web.stop(chat.person.id)
 
 
-def _stream(live: LiveAnswer) -> StreamingResponse:
-    async def lines() -> AsyncIterator[str]:
-        yield ChatStreamOut(type="said", id=live.said).model_dump_json(exclude_none=True) + "\n"
-        async for part in live.parts():
-            yield ChatStreamOut.of(part).model_dump_json(exclude_none=True) + "\n"
-        yield ChatStreamOut(type="done").model_dump_json(exclude_none=True) + "\n"
+@router.put("/chat/messages/{position}/reaction", status_code=204)
+async def react_in_chat(request: Request, chat: Chat, position: int, body: ChatReactionIn) -> None:
+    """React to the message of the thread at `position` (the caller's or Nestor's) with an emoji, in place of the
+    caller's reaction to it if they had one. Every page of the thread hears it (`reaction`); Nestor is told in its next
+    turn, and does not answer it."""
+    message = await _message(request, chat, position)
+    await chat.web.reacted(chat.person.id, message.id, body.emoji)
 
-    return StreamingResponse(lines(), media_type=STREAM, headers={"X-Accel-Buffering": "no"})
+
+@router.delete("/chat/messages/{position}/reaction", status_code=204)
+async def unreact_in_chat(request: Request, chat: Chat, position: int) -> None:
+    """Take the caller's reaction to the message of the thread at `position` away."""
+    message = await _message(request, chat, position)
+    await chat.web.reacted(chat.person.id, message.id, None)
+
+
+async def _message(request: Request, chat: Chatting, position: int) -> UserTurn | AssistantTurn:
+    """The thread's message at `position`; 404 when there is none."""
+    found = await chat.thread.message(state(request).nestor.journal.log, position)
+    if found is None:
+        raise not_found("chat_message_unknown")
+    return found

@@ -1,19 +1,24 @@
 /**
  * The thread with the agent, one for good, as on a messaging app: the agent at the top (its face follows what it
- * does: it listens while the person writes, thinks, then speaks as its answer comes in), the messages read from the
- * journal page by page as one scrolls back, what was not read marked once as it opens, the answer being written over
- * them, and the composer. A first meeting opens with the agent introducing itself.
+ * does: it listens while the person writes, thinks or works while it answers), the messages read from the journal
+ * page by page as one scrolls back and joined by the live stream as they are logged, what was not read marked once as
+ * it opens, and the composer. Its answers come whole, as on a messaging app: while one is written, the agent is seen
+ * typing. A first meeting opens with the agent introducing itself.
  */
 
 import type { NestorController } from "@nestor-home/character";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, ChevronLeft, Upload } from "lucide-react";
+import { ChevronDown, ChevronLeft, Reply, Upload } from "lucide-react";
 import {
+  createContext,
   type DragEvent,
   memo,
+  type ReactNode,
+  type RefCallback,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -24,34 +29,37 @@ import { toast } from "sonner";
 import { useStickToBottom } from "use-stick-to-bottom";
 import {
   api,
+  type ChatDraft,
   type ChatMessage,
-  type ChatMessageIn,
+  type ChatQuote,
   chatQuery,
+  chatUnreadQuery,
   keys,
   type Mention,
   mentionsQuery,
   messageOf,
-  type ChatThread as Page,
 } from "@/api";
 import { ApiError } from "@/api/client";
 import { AgentFigure, type FigureState } from "@/components/agent-figure";
 import { Failure, Loading, Notice } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { useLiveItems } from "@/features/shell/live";
+import { useViewing } from "@/features/shell/live";
 import { visibleSpaces } from "@/features/shell/nav";
 import { useInFront } from "@/hooks/use-in-front";
 import { useLoadMore } from "@/hooks/use-load-more";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useIsMobile, useReducedMotion } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
-import { useViewingThread } from "@/lib/push";
+import { hourMinute } from "@/lib/dates";
 import { useMe } from "@/lib/session";
-import { cn } from "@/lib/utils";
+import { cn, randomId } from "@/lib/utils";
+import { HoverActions, MessageMenu, QuoteView, Reactions, type Target } from "./actions";
 import { AgentSheet } from "./agent-sheet";
 import { useAlive } from "./alive";
 import { Composer, type ComposerHandle } from "./composer";
-import { dismiss, keptRow, type LiveAnswer, rejoin, rowOf, send, useLiveAnswer } from "./live";
+import { useMessageKeys, useThreadGestures } from "./gestures";
 import { MentionText } from "./mentions";
-import { Answer, ARRIVES, Aside, Bubble, CopyAnswer, FailedText, Files, Stamp, Typing, UnreadDivider } from "./message";
+import { Answer, ARRIVES, Aside, Bubble, FailedText, Files, type Side, Stamp, Typing, UnreadDivider } from "./message";
+import { type ChatLive, sending, settled, useChatLive } from "./state";
 import { type Entry, layout, type Row } from "./timeline";
 
 const WEB_CHANNEL = "channels:\n  - kind: web"; // what turns the thread on, in the configuration
@@ -61,13 +69,17 @@ export function ChatThread() {
   const me = useMe();
   const queryClient = useQueryClient();
   const thread = useInfiniteQuery(chatQuery);
-  const live = useLiveAnswer();
+  const live = useChatLive();
+  const seen = useQuery(chatUnreadQuery).data?.seen;
   const composer = useRef<ComposerHandle>(null);
   const composerBox = useRef<HTMLDivElement>(null);
   const [sent, setSent] = useState(0); // messages sent from this page
   const [composing, setComposing] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [replying, setReplying] = useState<ChatMessage | null>(null); // the message the next one answers
+  const [target, setTarget] = useState<Target | null>(null); // the message whose actions are open
+  const reduced = useReducedMotion();
   const pages = thread.data?.pages;
   const newest = pages?.[0];
   const messages = useMemo(() => (pages ? pages.toReversed().flatMap((page) => page.messages) : []), [pages]);
@@ -77,60 +89,98 @@ export function ChatThread() {
   // is being read), and whether it was a first meeting
   const opened = useRef<{ seen: number | null; first: boolean } | null>(null);
   if (newest && !opened.current) {
-    const { seen } = newest.unread;
+    const { seen } = newest;
     const unread = messages.some((m) => m.role !== "person" && m.position > seen);
     opened.current = { seen: unread ? seen : null, first: !messages.length && !newest.before };
   }
 
-  // what is new in the journal joins the thread where it is: the pages already read stay as they are, and so does the
-  // view; however much comes in at once, the newest page is read once at a time
-  const settled = useMemo(
-    () =>
-      coalesced(async () => {
-        const fresh = await api.chat(null);
-        queryClient.setQueryData(chatQuery.queryKey, (data) =>
-          data ? { ...data, pages: merged(data.pages, fresh) } : data,
-        );
-      }),
-    [queryClient],
-  );
-
-  // the count on the rail follows what the thread read
-  const unread = newest?.unread;
+  // read before the stream started, or before a message it brought meanwhile: read again, with what it missed
+  const reach = live.reach;
+  const readAt = newest?.position;
   useEffect(() => {
-    if (unread) queryClient.setQueryData(keys.chatUnread, unread);
-  }, [unread, queryClient]);
-
-  // opened while an answer is being written (another tab, a reload): follow it from its start
-  const answering = newest?.answering;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once per answer
-  useEffect(() => {
-    if (answering) void rejoin(settled).catch(() => undefined);
-  }, [answering]);
-
-  // what comes in by itself (an alert, a task's result, a tool called on the way) is read again from the journal
-  useLiveItems((item) => {
-    if (unread && item.links.session === unread.session) void settled();
-  });
+    if (readAt !== undefined && readAt < reach) void queryClient.invalidateQueries({ queryKey: keys.chat });
+  }, [readAt, reach, queryClient]);
 
   const inFront = useInFront();
-  useSeen(messages.at(-1)?.position ?? 0, unread?.seen ?? 0, inFront && scroller.isAtBottom);
-  useViewingThread(inFront);
+  useSeen(messages.at(-1)?.position ?? 0, seen ?? newest?.seen ?? 0, inFront && scroller.isAtBottom);
+  useViewing(inFront && scroller.isAtBottom);
   const older = useOlder(scroller.scrollRef, thread, scroller.isAtBottom);
   const arrived = useMemo(() => messages.filter((m) => m.role === "assistant").length, [messages]);
 
-  const onSend = async (body: ChatMessageIn): Promise<boolean> => {
-    if (live?.state === "failed") dismiss();
+  const index = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
+  const byId = useRef(index);
+  byId.current = index;
+
+  const onSend = async (body: ChatDraft): Promise<boolean> => {
+    const id = randomId(); // its id in the thread, once taken
+    const answering = replying;
+    sending(queryClient, id, body, answering ? quoteOf(answering) : null);
+    setReplying(null);
+    setSent((count) => count + 1);
+    void scroller.scrollToBottom();
     try {
-      setSent((count) => count + 1);
-      await send(body, settled);
-      void scroller.scrollToBottom();
+      await api.sendChat({ ...body, id, reply_to: answering?.position ?? null });
       return true;
     } catch (error) {
+      settled(queryClient, id);
+      setReplying(answering);
       toast.error(messageOf(error));
       return false;
     }
   };
+
+  const reply = useCallback((message: ChatMessage) => {
+    setReplying(message);
+    composer.current?.focus();
+  }, []);
+
+  const open = useCallback((id: string, element: HTMLElement) => {
+    const message = byId.current.get(id);
+    if (message) setTarget({ message, element });
+  }, []);
+
+  useThreadGestures(
+    scroller.scrollRef,
+    scroller.contentRef,
+    {
+      onHold: open,
+      onReply: (id) => {
+        const message = byId.current.get(id);
+        if (message) reply(message);
+      },
+    },
+    { reduced, ready: thread.isSuccess },
+  );
+  const list = useMessageKeys(open);
+
+  // a quoted message: shown in the middle of the thread, a little pulse to find it, the pages before read if need be;
+  // the same function all along (what it reads is kept current aside), so that no row is drawn again for it
+  const paging = useRef({ thread, reduced });
+  paging.current = { thread, reduced };
+  const { scrollRef } = scroller;
+  const goTo = useCallback(
+    async (id: string) => {
+      const scroll = scrollRef.current;
+      for (let tries = 0; tries < 10; tries++) {
+        const { thread, reduced } = paging.current;
+        const element = scroll?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
+        if (element) {
+          element.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+          element.focus({ preventScroll: true });
+          if (!reduced)
+            element.animate([{ scale: 1 }, { scale: 1.04 }, { scale: 1 }], { duration: 480, easing: "ease-out" });
+          return;
+        }
+        if (!thread.hasNextPage) break;
+        await thread.fetchNextPage();
+        await new Promise(requestAnimationFrame);
+      }
+      toast(t("chat-quote-gone"));
+    },
+    [scrollRef, t],
+  );
+
+  const actions = useMemo(() => ({ assistant: me.assistant, onReply: reply, onGo: goTo }), [me.assistant, reply, goTo]);
 
   const onStop = () => void api.stopChat().catch((error) => toast.error(messageOf(error)));
 
@@ -140,7 +190,7 @@ export function ChatThread() {
     if (event.dataTransfer.files.length) composer.current?.add(event.dataTransfer.files);
   };
 
-  const figure = figureOf(live, composing);
+  const figure = figureOf(live, messages.at(-1), composing);
   const onReady = useAlive({
     figure,
     composer: composerBox,
@@ -159,8 +209,6 @@ export function ChatThread() {
       </div>
     );
   }
-
-  const busy = live !== null && (live.state === "waiting" || live.state === "writing");
 
   return (
     <section
@@ -190,11 +238,11 @@ export function ChatThread() {
       ) : (
         <div
           ref={scroller.scrollRef}
-          className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent_calc(5.25rem+env(safe-area-inset-top)),black_calc(8.25rem+env(safe-area-inset-top)))] md:[mask-image:linear-gradient(to_bottom,transparent_6.5rem,black_9.5rem)]"
+          className="relative min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent_calc(5.25rem+env(safe-area-inset-top)),black_calc(8.25rem+env(safe-area-inset-top)))] md:[mask-image:linear-gradient(to_bottom,transparent_6.5rem,black_9.5rem)]"
         >
           <div
             ref={scroller.contentRef}
-            className="mx-auto flex w-full max-w-3xl flex-col px-2.5 pt-[calc(8.5rem+env(safe-area-inset-top))] pb-3 sm:px-4 md:pt-40"
+            className="group/thread mx-auto flex w-full max-w-3xl flex-col px-2.5 pt-[calc(8.5rem+env(safe-area-inset-top))] pb-3 sm:px-4 md:pt-40"
           >
             {thread.hasNextPage ? older : null}
             {opened.current?.first ? (
@@ -205,10 +253,18 @@ export function ChatThread() {
                     ? void onSend({ text: suggestion.text, files: [] })
                     : composer.current?.write(suggestion.text)
                 }
-                offered={!messages.length && !live}
+                offered={!messages.length && !live.pending.length}
               />
             ) : null}
-            <Thread messages={messages} live={live} seen={opened.current?.seen ?? null} assistant={me.assistant} />
+            <ThreadActions.Provider value={actions}>
+              <Thread
+                list={list}
+                messages={messages}
+                live={live}
+                seen={opened.current?.seen ?? null}
+                assistant={me.assistant}
+              />
+            </ThreadActions.Provider>
           </div>
         </div>
       )}
@@ -231,13 +287,19 @@ export function ChatThread() {
           <Composer
             ref={composer}
             assistant={me.assistant}
-            answering={busy}
+            replying={replying ? quoteOf(replying) : null}
+            onCancelReply={() => setReplying(null)}
+            answering={live.typing !== null}
             onSend={onSend}
             onStop={onStop}
             onComposing={setComposing}
           />
         </div>
       ) : null}
+      <MessageMenu target={target} onClose={() => setTarget(null)} onReply={reply} />
+      <p className="sr-only" aria-live="polite">
+        {live.reacted ? t("chat-reaction-of", { emoji: live.reacted, assistant: me.assistant }) : null}
+      </p>
       {dragging ? (
         <div className="pointer-events-none absolute inset-2 z-20 grid animate-in place-items-center rounded-(--radius-surface) border-2 border-dashed border-ember bg-paper/90 duration-150 fade-in-0 motion-reduce:animate-none">
           <p className="flex items-center gap-2 text-ink">
@@ -250,15 +312,22 @@ export function ChatThread() {
   );
 }
 
-/** The agent's face from what happens: thinking until its first words, speaking while they come, at work while it
- * uses a tool between two messages, concerned when its answer broke off, listening while the person writes. */
-function figureOf(live: LiveAnswer | null, composing: boolean): FigureState {
-  if (live?.state === "failed") return "concerned";
-  if (live?.state === "waiting" || live?.state === "writing") {
-    if (live.writing) return "speaking";
-    return live.working ? "working" : "thinking";
-  }
-  return composing ? "listening" : "idle";
+/** A message as the one that answers it quotes it. */
+const quoteOf = (message: ChatMessage): ChatQuote => ({ id: message.id, role: message.role, text: message.text });
+
+/** What a message's actions do, the same for every row: answer it, go to the one a message answers. */
+const ThreadActions = createContext<{
+  assistant: string;
+  onReply: (message: ChatMessage) => void;
+  onGo: (id: string) => void;
+}>({ assistant: "", onReply: () => undefined, onGo: () => undefined });
+
+/** The agent's face from what happens: thinking while it writes, at work while it uses a tool, concerned when its
+ * last answer broke off, listening while the person writes. */
+function figureOf(live: ChatLive, last: ChatMessage | undefined, composing: boolean): FigureState {
+  if (live.typing) return live.doing ? "working" : "thinking";
+  if (composing) return "listening";
+  return last?.role === "failed" ? "concerned" : "idle";
 }
 
 /**
@@ -320,47 +389,18 @@ function Head({
 const LIFE = { autoBlink: true, saccades: true }; // blinks and small glances of its own
 
 /**
- * `read` once at a time: called while it runs, it runs once more after, and every call in between waits for that one
- * (what they wait for is read after they asked).
- */
-function coalesced(read: () => Promise<void>): () => Promise<void> {
-  let running: Promise<void> | null = null;
-  let next: Promise<void> | null = null;
-  const run = (): Promise<void> => {
-    if (!running) {
-      running = read().finally(() => {
-        running = null;
-      });
-      return running;
-    }
-    next ??= running
-      .catch(() => undefined)
-      .then(() => {
-        next = null;
-        return run();
-      });
-    return next;
-  };
-  return run;
-}
-
-/**
  * The person told the server what they have seen, as they see it: the newest message, once the page is in front of
- * them and scrolled to the end (`looking`). The sidebar's count follows.
+ * them and scrolled to the end (`looking`). The sidebar's count follows, from the live stream.
  */
 function useSeen(newest: number, seen: number, looking: boolean) {
-  const queryClient = useQueryClient();
   const told = useRef(seen);
   useEffect(() => {
     if (!looking || newest <= Math.max(told.current, seen)) return;
     told.current = newest;
-    void api
-      .markChatSeen(newest)
-      .then((unread) => queryClient.setQueryData(keys.chatUnread, unread))
-      .catch(() => {
-        told.current = seen; // told again at the next chance
-      });
-  }, [newest, seen, looking, queryClient]);
+    void api.markChatSeen(newest).catch(() => {
+      told.current = seen; // told again at the next chance
+    });
+  }, [newest, seen, looking]);
 }
 
 /**
@@ -413,72 +453,56 @@ function useOlder(
 }
 
 /**
- * The newest page read again, joined to the pages in the cache: what it has beyond the first page joins it, what both
- * have is taken from it (a message stopped since), and the first page keeps where the older pages start.
+ * What the journal holds, then what it has not logged yet: the messages taken, the agent typing. Laid out again only
+ * when one of them changes, not as the composer is written in.
  */
-function merged(pages: Page[], fresh: Page): Page[] {
-  const [first, ...rest] = pages;
-  if (!first) return [fresh];
-  const last = first.messages.at(-1)?.position ?? 0;
-  // more came in than a page holds: what is between was never read, so the cached pages give way to the fresh one
-  if (fresh.before !== null && fresh.before > last) return [fresh];
-  const now = new Map(fresh.messages.map((message) => [message.id, message]));
-  const messages = [
-    ...first.messages.map((message) => now.get(message.id) ?? message),
-    ...fresh.messages.filter((message) => message.position > last),
-  ];
-  return [{ ...fresh, before: first.before, messages }, ...rest];
-}
-
-/** What the journal holds, then what it has not logged yet: the message sent, the answer as it is written. */
-function Thread({
+const Thread = memo(function Thread({
+  list,
   messages,
   live,
   seen,
   assistant,
 }: {
+  list: RefCallback<HTMLElement>;
   messages: ChatMessage[];
-  live: LiveAnswer | null;
+  live: ChatLive;
   seen: number | null;
   assistant: string;
 }) {
   const t = useT();
   const { data: mentions = NO_MENTIONS } = useQuery(mentionsQuery); // what the message sent names, before it is logged
-  const rows = layout(entriesOf(messages, live, new Date().toISOString()), seen);
+  const rows = useMemo(() => layout(entriesOf(messages, live), seen), [messages, live, seen]);
   return (
-    <ol className="flex flex-col" aria-label={t("chat-messages", { assistant })}>
-      {rows.map((row) => (
-        <RowView key={row.key} row={row} assistant={assistant} mentions={mentions} />
-      ))}
-    </ol>
+    <>
+      <p id="chat-keys" className="sr-only">
+        {t("chat-keys")}
+      </p>
+      <ol
+        ref={list}
+        className="flex flex-col"
+        aria-label={t("chat-messages", { assistant })}
+        aria-describedby="chat-keys"
+      >
+        {rows.map((row) => (
+          <RowView key={row.key} row={row} assistant={assistant} mentions={mentions} />
+        ))}
+      </ol>
+    </>
   );
-}
+});
 
 const NO_MENTIONS: Mention[] = [];
 
 /**
- * The thread's entries: its messages, then what the answer being written has that the journal has not logged yet
- * (the message sent, the answer's messages), known by the ids the stream gave them. A message sent or written from
- * this page keeps the row it had before it was logged (`keptRow`): nothing is drawn again.
+ * The thread's entries: its messages, then the person's messages taken but not logged yet, then the agent typing. A
+ * message keeps its row once logged: it is keyed by its id, the one its page gave it.
  */
-function entriesOf(messages: ChatMessage[], live: LiveAnswer | null, now: string): Entry[] {
-  const logged = new Set<string>();
-  const entries: Entry[] = messages.map((message) => {
-    const key = keptRow(message.id);
-    if (key) logged.add(key);
-    return { kind: "message", key: key ?? message.id, at: message.at, message };
-  });
-  if (!live) return entries;
-  const sent = rowOf(live, "sent");
-  if (live.sent && !logged.has(sent)) entries.push({ kind: "sent", key: sent, at: now, sent: live.sent });
-  live.messages.forEach((text, i) => {
-    const key = rowOf(live, i);
-    const streaming = live.writing && i === live.messages.length - 1;
-    if (!logged.has(key)) entries.push({ kind: "writing", key, at: now, text, streaming });
-  });
-  if (live.state === "waiting" || (live.state === "writing" && !live.writing))
-    entries.push({ kind: "typing", key: "typing", at: now, doing: live.working });
-  if (live.state === "failed") entries.push({ kind: "failed", key: "failed", at: now, text: live.error ?? "" });
+function entriesOf(messages: ChatMessage[], live: ChatLive): Entry[] {
+  const entries: Entry[] = messages.map((message) => ({ kind: "message", key: message.id, at: message.at, message }));
+  const logged = new Set(messages.map((m) => m.id));
+  for (const pending of live.pending)
+    if (!logged.has(pending.id)) entries.push({ kind: "sent", key: pending.id, at: pending.at, sent: pending });
+  if (live.typing) entries.push({ kind: "typing", key: "typing", at: live.typing, doing: live.doing });
   return entries;
 }
 
@@ -495,10 +519,9 @@ function shallow(a: object, b: object): boolean {
   return one.length === Object.keys(b).length && one.every(([key, value]) => Object.is(value, other[key]));
 }
 
-/** A row, drawn again only when it changes: the answer being written does not draw the thread again. */
+/** A row, drawn again only when it changes: what comes in does not draw the thread again. */
 const RowView = memo(
   function RowView({ row, assistant, mentions }: { row: Row; assistant: string; mentions: Mention[] }) {
-    const t = useT();
     if (row.kind === "stamp")
       return (
         <li>
@@ -513,17 +536,30 @@ const RowView = memo(
       );
     const { entry, side } = row;
     const arrives = entry.kind === "sent" || entry.kind === "typing";
+    // what one reacts to or answers: a message of the person's or the agent's, logged
+    const message = entry.kind === "message" && entry.message.role !== "failed" ? entry.message : null;
     return (
       <li
+        data-message-id={message?.id}
+        tabIndex={message ? -1 : undefined}
         className={cn(
-          "flex min-w-0 flex-col",
+          "group/message relative flex min-w-0 flex-col rounded-2xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember",
           side === "me" ? "items-end pl-8 sm:pl-16" : "items-start pr-8 sm:pr-16",
           row.opens ? "mt-2.5" : row.joinsAbove ? "mt-0.5" : "mt-1",
           arrives && ARRIVES,
         )}
       >
         <EntryView row={row} assistant={assistant} mentions={mentions} />
-        {entry.kind === "message" && entry.message.interrupted ? <Aside side={side}>{t("chat-stopped")}</Aside> : null}
+        {message ? (
+          // shown as the thread is pulled to the left, as on iMessage
+          <time
+            dateTime={message.at}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 right-0 translate-x-[calc(100%+0.75rem)] -translate-y-1/2 text-micro text-ink-faint tabular opacity-0 transition-opacity duration-200 group-data-revealed/thread:opacity-100 motion-reduce:transition-none"
+          >
+            {hourMinute(message.at)}
+          </time>
+        ) : null}
       </li>
     );
   },
@@ -547,7 +583,8 @@ function EntryView({
     case "sent":
       return (
         <>
-          {entry.sent.files?.length ? (
+          {entry.sent.quote ? <SentQuote quote={entry.sent.quote} /> : null}
+          {entry.sent.files.length ? (
             <Aside side="me">{t("chat-sending-files", { count: entry.sent.files.length })}</Aside>
           ) : null}
           {entry.sent.text ? (
@@ -557,12 +594,6 @@ function EntryView({
           ) : null}
         </>
       );
-    case "writing":
-      return (
-        <Bubble {...shape}>
-          <Answer text={entry.text} streaming={entry.streaming} />
-        </Bubble>
-      );
     case "typing": {
       const { doing } = entry;
       const label = doing?.site
@@ -570,15 +601,14 @@ function EntryView({
         : t(doing ? "chat-agent-at-work" : "chat-agent-thinking-label", { assistant });
       return <Typing label={label} doing={doing} />;
     }
-    case "failed":
-      return (
-        <Bubble {...shape} tone="failed">
-          <FailedText text={entry.text || t("chat-failed")} />
-        </Bubble>
-      );
     case "message":
       return <MessageView message={entry.message} shape={shape} />;
   }
+}
+
+function SentQuote({ quote }: { quote: ChatQuote }) {
+  const { assistant, onGo } = useContext(ThreadActions);
+  return <QuoteView quote={quote} side="me" assistant={assistant} onGo={onGo} />;
 }
 
 function MessageView({
@@ -586,34 +616,26 @@ function MessageView({
   shape,
 }: {
   message: ChatMessage;
-  shape: { side: "me" | "agent"; joinsAbove: boolean; joinsBelow: boolean };
+  shape: { side: Side; joinsAbove: boolean; joinsBelow: boolean };
 }) {
+  const { assistant, onReply, onGo } = useContext(ThreadActions);
+  const { side } = shape;
+  let body: ReactNode;
   switch (message.role) {
     case "person":
-      return (
-        <div className="flex max-w-full flex-col items-end gap-1.5">
-          <Files files={message.files} side="me" />
-          {message.text ? (
-            <Bubble {...shape} className="whitespace-pre-wrap">
-              <MentionText text={message.text} mentions={message.mentions} onAccent />
-            </Bubble>
-          ) : null}
-        </div>
-      );
+      body = message.text ? (
+        <Bubble {...shape} className="whitespace-pre-wrap">
+          <MentionText text={message.text} mentions={message.mentions} onAccent />
+        </Bubble>
+      ) : null;
+      break;
     case "assistant":
-      return (
-        <div className="group/bubble flex max-w-full flex-col items-start gap-1.5">
-          {message.text ? (
-            <div className="flex max-w-full items-end gap-1">
-              <Bubble {...shape}>
-                <Answer text={message.text} />
-              </Bubble>
-              <CopyAnswer text={message.text} />
-            </div>
-          ) : null}
-          <Files files={message.files} side="agent" />
-        </div>
-      );
+      body = message.text ? (
+        <Bubble {...shape}>
+          <Answer text={message.text} />
+        </Bubble>
+      ) : null;
+      break;
     case "failed":
       return (
         <Bubble {...shape} tone="failed">
@@ -621,6 +643,37 @@ function MessageView({
         </Bubble>
       );
   }
+  const files = <Files files={message.files} side={side} />;
+  return (
+    <div className={cn("flex max-w-full flex-col gap-1.5", side === "me" ? "items-end" : "items-start")}>
+      {message.reply_to ? <QuoteView quote={message.reply_to} side={side} assistant={assistant} onGo={onGo} /> : null}
+      {side === "me" && body ? files : null}
+      <div className="flex max-w-full flex-col">
+        <div className={cn("flex max-w-full items-center gap-1", side === "me" && "flex-row-reverse")}>
+          {/* what the person sees appear as they pull the message to answer it */}
+          <span className="relative min-w-0 max-w-full pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]">
+            <PullHint />
+            {body ?? files}
+          </span>
+          <HoverActions message={message} side={side} onReply={onReply} />
+        </div>
+        <Reactions message={message} side={side} assistant={assistant} />
+      </div>
+      {side === "agent" && body ? files : null}
+    </div>
+  );
+}
+
+/** Beside a message pulled to the right: the reply arrow, coming as it nears the point where it answers. */
+function PullHint() {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute top-1/2 right-full mr-3 grid size-7 -translate-y-1/2 scale-(--pulled) place-items-center rounded-full bg-ink/8 text-ink-muted opacity-(--pulled)"
+    >
+      <Reply className="size-4" />
+    </span>
+  );
 }
 
 interface Suggestion {

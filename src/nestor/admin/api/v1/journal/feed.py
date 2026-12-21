@@ -404,12 +404,6 @@ class Feed:
                 return items, None
         return items, cursor  # scanned enough for one page: the next one goes on from here
 
-    async def after(self, position: int, *, limit: int = 200) -> tuple[list[JournalItem], int, bool]:
-        """Entries after `position`, oldest first: the items to send, the last position read, whether more wait."""
-        entries = await self.log.read(self.filters.query(after=position, limit=limit))
-        items = [item for entry in entries if (item := await self.item(entry))]
-        return items, entries[-1].position if entries else position, len(entries) == limit
-
     async def get(self, position: int) -> tuple[JournalItem, Entry] | None:
         """One entry by position, when this audience reads it (filters do not apply)."""
         found = await self.log.read(LogQuery(after=position - 1, before=position + 1))
@@ -440,7 +434,3 @@ class Feed:
             if failed <= {"rooms"} and item.room:
                 facets.rooms[item.room] += 1
         return facets
-
-    async def last_position(self) -> int:
-        newest = await self.log.read(LogQuery(limit=1, newest_first=True))
-        return newest[0].position if newest else 0

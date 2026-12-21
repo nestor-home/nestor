@@ -59,7 +59,7 @@ client.use({
   },
 });
 
-/** `url("/journal/stream", {...})` for what openapi-fetch does not carry (EventSource). */
+/** `url("/live", {...})` for what openapi-fetch does not carry (EventSource). */
 export function url(path: string, query?: Record<string, string | number | undefined | null>): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) {

@@ -16,6 +16,7 @@ from nestor.modules.cognition.tools import Toolbox
 from nestor.modules.conversation import (
     About,
     Agent,
+    AnswerAbandoned,
     AssistantTurn,
     Attachments,
     ModelChoice,
@@ -149,21 +150,18 @@ async def test_nothing_rings_for_a_message_written_to_reach() -> None:
 async def test_nothing_rings_for_their_own_words_nor_an_answer_they_stopped() -> None:
     """Stopped from the thread: whoever stopped it is looking at it."""
     async with Home("Je regarde ça tout de suite pour toi, un instant.", word_delay_s=0.05) as home:
-        live = home.web.say(
-            InboundMessage(address=Address("web", "lea"), sender=Sender("lea", person=LEA.id), text="Merci")
-        )
-        parts = live.parts()
-        await anext(parts)
-        await live.stop()
+        home.web.say(InboundMessage(address=Address("web", "lea"), sender=Sender("lea", person=LEA.id), text="Merci"))
+        await asyncio.sleep(0.1)
+        await home.web.stop(LEA.id)
         await asyncio.sleep(0.05)
-    [answer] = await home.journal.history(AssistantTurn)
-    assert answer.interrupted
+    assert await home.journal.history(AssistantTurn) == []
+    assert len(await home.journal.history(AnswerAbandoned)) == 1
     assert home.shown() == [] and await home.journal.history(PushSent) == []
 
 
 async def test_an_answer_to_what_they_wrote_rings_and_their_words_do_not() -> None:
     async with Home("Le salon est allumé.") as home:
-        live = home.web.say(
+        home.web.say(
             InboundMessage(
                 address=Address("web", "lea"),
                 sender=Sender("lea", person=LEA.id),
@@ -172,7 +170,6 @@ async def test_an_answer_to_what_they_wrote_rings_and_their_words_do_not() -> No
             )
         )
         await home.rung(1)
-        assert live.over
     assert [m.body for _, m in home.shown()] == ["Le salon est allumé."] * 2
 
 

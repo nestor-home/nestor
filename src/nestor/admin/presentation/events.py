@@ -54,7 +54,7 @@ from nestor.modules.cognition.tools import ResultStored, ToolCalled, ToolComplet
 from nestor.modules.connectors import ConnectionChanged, ConnectionCreated, ConnectionRemoved
 from nestor.modules.conversation import (
     About,
-    AnswerAttached,
+    AnswerAbandoned,
     AnswerCut,
     AnswerFailed,
     AnswerWithheld,
@@ -62,6 +62,7 @@ from nestor.modules.conversation import (
     Attached,
     ConversationCompacted,
     HandledAtHome,
+    MessageReacted,
     NotificationTurn,
     PassedByHome,
     SpeakerDeclared,
@@ -169,12 +170,13 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         UserTurn,
         NotificationTurn,
         AssistantTurn,
-        AnswerAttached,
+        AnswerAbandoned,
         AnswerFailed,
         AnswerCut,
         AnswerWithheld,
         HandledAtHome,
         PassedByHome,
+        MessageReacted,
         ConversationCompacted,
         ModelFellBack,
     ),
@@ -342,11 +344,16 @@ class EventDescriber:
             AssistantTurn: lambda e: self._line(
                 e,
                 Message.of(
-                    "journal-assistant-interrupted" if e.interrupted else "journal-assistant-answered",
+                    "journal-assistant-interrupted"
+                    if e.interrupted
+                    else "journal-answer-voiced"
+                    if any(f.kind is AttachmentKind.VOICE for f in e.attachments)
+                    else "journal-assistant-answered",
                     assistant=self.assistant,
                 ),
                 detail=e.text,
                 channels=[e.address],
+                attachments=e.attachments,
             ),
             HandledAtHome: lambda e: self._line(
                 e,
@@ -362,6 +369,19 @@ class EventDescriber:
                 Message.of("journal-answer-withheld", assistant=self.assistant, checked=_yes(e.checked)),
                 detail=e.reason,
                 channels=[e.address],
+            ),
+            MessageReacted: lambda e: self._line(
+                e,
+                Message.of(
+                    "journal-reacted" if e.emoji else "journal-reaction-removed",
+                    who=self.name(e.person) or self.assistant,
+                    emoji=e.emoji or "",
+                ),
+                people=[e.person],
+                channels=[e.address],
+            ),
+            AnswerAbandoned: lambda e: self._line(
+                e, Message.of("journal-answer-abandoned", assistant=self.assistant), channels=[e.address]
             ),
             AnswerFailed: lambda e: self._line(
                 e,
@@ -386,17 +406,6 @@ class EventDescriber:
                 Message.of("journal-model-fell-back", model=e.model, fallback=e.fallback),
                 detail=e.error,
                 tone=Tone.WARNING,
-            ),
-            AnswerAttached: lambda e: self._line(
-                e,
-                Message.of(
-                    "journal-answer-voiced"
-                    if any(f.kind is AttachmentKind.VOICE for f in e.files)
-                    else "journal-answer-files",
-                    assistant=self.assistant,
-                    count=len(e.files),
-                ),
-                attachments=e.files,
             ),
             AnswerCut: lambda e: self._line(
                 e, Message.of("journal-answer-cut"), detail_message=Message.of("journal-detail-heard", heard=e.heard)

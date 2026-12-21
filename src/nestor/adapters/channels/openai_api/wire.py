@@ -12,7 +12,7 @@ from typing import Any
 from fastapi.responses import JSONResponse
 
 from nestor.core import new_id
-from nestor.modules.channels import IMAGE_TYPES, Answer, Attachment, AttachmentKind, MessageEnd, Reply, Signal, Working
+from nestor.modules.channels import IMAGE_TYPES, Answer, Attachment, AttachmentKind, Reply, Signal
 
 MODEL = "nestor"  # the one model it serves
 
@@ -66,8 +66,8 @@ async def whole(reply: Reply) -> str | None:
 
 
 async def stream(reply: Reply) -> AsyncIterator[str]:
-    """Server-sent events as OpenAI streams them: a chunk per piece written, a blank line between two messages, the
-    end, then `[DONE]`; an `error` event in place of the end when the assistant could not answer."""
+    """Server-sent events as OpenAI streams them: a chunk per message once written whole (a blank line before each but
+    the first), the end, then `[DONE]`; an `error` event in place of the end when the assistant could not answer."""
     identity, created = f"chatcmpl-{new_id()}", int(time.time())
     written = False
 
@@ -77,19 +77,14 @@ async def stream(reply: Reply) -> AsyncIterator[str]:
         return f"data: {json.dumps(payload | {'choices': [choice]}, ensure_ascii=False)}\n\n"
 
     yield chunk({"role": "assistant", "content": ""})
-    async for part in reply:
+    async for part in reply.answers():
         if part is Signal.FAILED:
             yield f"data: {json.dumps({'error': FAILED})}\n\n"
             yield "data: [DONE]\n\n"
             return
-        if isinstance(part, Signal | Working):
-            continue
-        if isinstance(part, MessageEnd):
-            if written and not part.last:
-                yield chunk({"content": "\n\n"})
-            continue
-        written = written or bool(part.strip())
-        yield chunk({"content": part})
+        if isinstance(part, Answer):
+            yield chunk({"content": f"\n\n{part.text}" if written else part.text})
+            written = True
     yield chunk({}, "stop")
     yield "data: [DONE]\n\n"
 

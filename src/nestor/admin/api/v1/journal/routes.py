@@ -1,10 +1,10 @@
-"""The journal: pages of what happened, its filters, and a live stream of new entries (Server-Sent Events)."""
+"""The journal: pages of what happened, and its filters. New entries come on the live stream (`GET /live`)."""
 
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import Response
 
 from nestor.admin.api.v1.errors import not_found
 from nestor.admin.api.v1.journal.feed import Feed, Filters
@@ -16,7 +16,6 @@ from nestor.admin.api.v1.journal.schemas import (
     JournalPage,
     KindFacetOut,
 )
-from nestor.admin.api.v1.journal.stream import events
 from nestor.admin.api.v1.security import Caller, allowed
 from nestor.admin.api.v1.shared import People
 from nestor.admin.presentation import Kind, Tone
@@ -99,40 +98,6 @@ async def get_journal_facets(request: Request, caller: Reader, filters: Chosen) 
         channels=[FacetOut(key=k, label=k, count=n) for k, n in facets.channels.most_common()],
         rooms=[FacetOut(key=k, label=k, count=n) for k, n in facets.rooms.most_common()],
         histogram=HistogramOut.of(facets.moments, filters.since, filters.until),
-    )
-
-
-@router.get(
-    "/journal/stream",
-    response_class=StreamingResponse,
-    responses={
-        200: {
-            "description": (
-                "Server-Sent Events: `event: item`, `id: <position>`, `data: <JournalItem as JSON>` (the schema "
-                "`JournalItem`); comment lines as heartbeats. Same filters as the list. Resumes after "
-                "`Last-Event-ID` (or `after`), else starts with new entries. With `agent.read`, also "
-                "`event: activity`, `data: <AgentActivityOut as JSON>` (no `id`, the filters do not apply): "
-                "once at the start, then on every change of what the agent is doing."
-            ),
-            "content": {"text/event-stream": {"schema": {"type": "string"}}},
-        }
-    },
-)
-async def stream_journal(
-    request: Request,
-    caller: Reader,
-    filters: Chosen,
-    after: Annotated[int | None, Query(ge=0)] = None,
-    last_event_id: Annotated[str | None, Header()] = None,
-) -> StreamingResponse:
-    admin = state(request)
-    feed = await Feed.of(admin, caller.principal, filters, caller.phrasebook)
-    resume = last_event_id if last_event_id and last_event_id.isdigit() else None
-    start = int(resume) if resume else after if after is not None else await feed.last_position()
-    return StreamingResponse(
-        events(admin, caller, feed, start),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
 
 

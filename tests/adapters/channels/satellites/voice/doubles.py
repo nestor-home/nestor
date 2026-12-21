@@ -28,7 +28,7 @@ from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.adapters.models.pipecat.eager import EagerSentenceFlush
 from nestor.core import Capability, PersonId, utc_now
 from nestor.core.i18n import Locale, among
-from nestor.modules.channels import Address, Assistant, InboundMessage, MessageEnd, Reply, Sender, Signal
+from nestor.modules.channels import Address, Answer, Assistant, InboundMessage, Reply, Sender, Signal
 from nestor.modules.identity import Heard
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Meaning, Satellite, Wake, wire
@@ -161,7 +161,7 @@ class TimedReply(Reply):
         self.confirmed = not provisional
         self.heard: str | None = None
 
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
+    async def __aiter__(self) -> AsyncIterator[str | Answer]:
         await asyncio.sleep(self._ttft_s)
         await self._released.wait()
         if self.dropped:
@@ -173,7 +173,7 @@ class TimedReply(Reply):
                 return
             yield word if i == 0 else f" {word}"
             await asyncio.sleep(self._token_interval_s)
-        yield MessageEnd()
+        yield Answer(self.text)
 
     async def interrupt(self, heard: str) -> None:
         if not self.confirmed:

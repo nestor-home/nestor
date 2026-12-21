@@ -9,7 +9,7 @@ import pytest
 
 from nestor.core import PersonId, utc_now
 from nestor.core.i18n import Locale
-from nestor.modules.channels import Address, InboundMessage, Medium, Sender, Surface, Surfaces
+from nestor.modules.channels import Address, Channel, InboundMessage, Medium, Sender, Surface, Surfaces
 from nestor.modules.cognition.model import LanguageModel
 from nestor.modules.cognition.tools import Results, Tool, Toolbox, ToolProvider
 from nestor.modules.conversation import (
@@ -95,6 +95,7 @@ def make_agent(journal: Journal) -> MakeAgent:
         models: ModelChoice | None = None,
         tools: Iterable[Tool] = (),
         providers: Iterable[ToolProvider] = (),
+        channels: Iterable[Channel] = (),
         context: Iterable[ContextProvider] = (),
         settings: AgentSettings | None = None,
         clock: Callable[[], datetime] = utc_now,
@@ -120,7 +121,12 @@ def make_agent(journal: Journal) -> MakeAgent:
             journal=journal,
             household=household or Household([MATHIS]),
             toolbox=Toolbox(
-                journal, tools, [*providers, *([speakers] if speakers else ())], results=results, blobs=blobs
+                journal,
+                tools,
+                [*providers, *([speakers] if speakers else ())],
+                results=results,
+                blobs=blobs,
+                channels=channels,
             ),
             surfaces=surfaces or on(),
             presence=presence,

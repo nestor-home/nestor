@@ -33,7 +33,6 @@ from nestor.modules.channels import (
     Channel,
     InboundMessage,
     Medium,
-    MessageEnd,
     Signal,
     Surface,
 )
@@ -115,7 +114,7 @@ class SatellitesChannel(Channel, SatelliteHost):
         self._hosting: tuple[Pairing, Journal, WakeWords] | None = None
         self._links: dict[str, SatelliteLink] = {}  # device id → its current link
         self._media = _media(self._links, voice, ice)
-        self._tools = DeviceTools(channel_id, self._links)
+        self._tools = DeviceTools(self._links)
         self._gateway: SatelliteGateway | None = None
         self._server: DeviceServer | None = None
         self._closed = asyncio.Event()
@@ -305,20 +304,15 @@ class SatellitesChannel(Channel, SatelliteHost):
         reply = self._assistant.respond(
             InboundMessage(address=address, sender=None, text=text, medium=medium, device=device)
         )
-        written: list[str] = []
         said: list[str] = []
-        async for part in reply:  # each message shown as soon as it ends, as a messaging channel does
+        async for part in reply.answers():  # each message shown as soon as it ends, as a messaging channel does
             if isinstance(part, Signal):
                 if ACKNOWLEDGE in link.allowed:
                     link.signal(part)
-            elif isinstance(part, MessageEnd):
-                message, written = "".join(written).strip(), []
-                if message and shows:
-                    link.show(message, final=part.last)
-                elif message:
-                    said.append(message)
-            elif isinstance(part, str):
-                written.append(part)
+            elif shows:
+                link.show(part.text, final=part.last)
+            else:
+                said.append(part.text)
         if not shows and (spoken := " ".join(said)):
             assert self._voice is not None
             await self._voice.say(address, spoken, self._send_timeout_s)

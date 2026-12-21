@@ -45,13 +45,17 @@ conversation, in plain sentences, as short as it can be without losing what matt
 def kept_from(events: Sequence[Event], keep: int) -> int | None:
     """Where the turns kept word for word start in `events` (a conversation since its summary, from a turn): at the
     earliest turn a person opened with at most `keep` events from it, or at the latest one when even it holds more.
-    `None` when no turn a person opened comes after the first: nothing to sum up before it."""
-    starts, seen = [], set()
+    Only where every turn opened before it is over: a person's message is written as it comes, so an answer it took
+    over may still log what its tools did after it, which goes with that answer's turn, into the summary. `None` when
+    no turn a person opened comes after the first, or none is clear of the turns before it: nothing to sum up yet."""
+    last = {turn.turn_id: i for i, e in enumerate(events) if (turn := getattr(e, "exchange", None)) is not None}
+    starts, seen, reach = [], set(), -1  # reach: the last event of the turns opened so far
     for i, event in enumerate(events):
-        if opens(event):
-            if i and isinstance(event, UserTurn) and event.exchange not in seen:  # not words said in a second go
+        if opens(event) and event.exchange is not None:
+            if i and isinstance(event, UserTurn) and event.exchange not in seen and reach < i:  # not a second go
                 starts.append(i)
             seen.add(event.exchange)
+            reach = max(reach, last[event.exchange.turn_id])
     if not starts:
         return None
     return next((i for i in starts if len(events) - i <= keep), starts[-1])

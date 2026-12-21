@@ -1,15 +1,42 @@
-import { useQueryClient } from "@tanstack/react-query";
+/**
+ * The page's one live stream (`GET /live`), for the whole admin: the shell shows its status, the journal and the day
+ * listen to its items, the agent's activity and the thread are kept current from it. The thread's messages join the
+ * server's pages in the cache as they are logged; whether the agent writes, the messages not logged yet and how far the
+ * thread must have been read for the stream to miss nothing of it, in `features/chat/state`'s; how far the thread was
+ * read, in its unread count, which nothing else writes. The page tells the server whether the thread is in front of
+ * the person on it (`useViewing`), again on every connection and every `VIEWING_EVERY_MS` while it is: the server
+ * forgets it soon after, for a page frozen in the background cannot say it stopped.
+ */
+import { type InfiniteData, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { type JournalItem, type JournalStream, type Kind, keys, type LiveStatus } from "@/api";
+import {
+  api,
+  type ChatMessage,
+  type ChatThread,
+  type JournalItem,
+  type Kind,
+  keys,
+  type LiveEvent,
+  type LiveStatus,
+  type LiveStream,
+  updateMessage,
+} from "@/api";
+import { withReaction } from "@/features/chat/reactions";
+import { reacted, restart, settled, typing, unjoined } from "@/features/chat/state";
+import { closeNotifications } from "@/lib/push";
 
 type Listener = (item: JournalItem) => void;
 
 interface Live {
   status: LiveStatus;
   listen: (listener: Listener) => () => void;
+  /** Whether the thread is in front of the person on this page. */
+  view: (viewing: boolean) => void;
 }
 
 const LiveContext = createContext<Live | null>(null);
+
+const VIEWING_EVERY_MS = 20_000; // the server forgets it 45 s after it was last said
 
 // what a live item makes stale elsewhere in the admin, by its kind (the journal's categories)
 const STALE: Partial<Record<Kind, readonly (readonly unknown[])[]>> = {
@@ -24,23 +51,31 @@ const STALE: Partial<Record<Kind, readonly (readonly unknown[])[]>> = {
   tool: [keys.confirmations], // a confirmation asked or answered
 };
 
-/** One stream for the whole admin: the shell shows its status, the journal page listens to it. */
-export function LiveProvider({ stream, children }: { stream: JournalStream; children: ReactNode }) {
+export function LiveProvider({ stream, children }: { stream: LiveStream; children: ReactNode }) {
   const [status, setStatus] = useState<LiveStatus>("connecting");
   const listeners = useRef(new Set<Listener>());
   const queryClient = useQueryClient();
+  const page = useRef<{ stream: string | null; viewing: boolean }>({ stream: null, viewing: false });
+
+  // a word lost: said again soon while the thread is in front, and forgotten by the server soon after it is not
+  const tell = useCallback(() => {
+    const { stream: id, viewing } = page.current;
+    if (id) void api.viewing(id, viewing).catch(() => undefined);
+  }, []);
 
   useEffect(
     () =>
-      stream.subscribe(
-        (item) => {
-          for (const listener of listeners.current) listener(item);
-          for (const queryKey of STALE[item.kind] ?? []) void queryClient.invalidateQueries({ queryKey });
-        },
-        setStatus,
-        (activity) => queryClient.setQueryData(keys.activity, activity),
-      ),
-    [stream, queryClient],
+      stream.subscribe((event) => {
+        if (event.type === "item") {
+          for (const listener of listeners.current) listener(event.item);
+          for (const queryKey of STALE[event.item.kind] ?? []) void queryClient.invalidateQueries({ queryKey });
+        } else if (event.type === "hello") {
+          page.current.stream = event.stream;
+          restart(queryClient, event); // not where it was: a thread read before it started is read again
+          tell();
+        } else apply(queryClient, event);
+      }, setStatus),
+    [stream, queryClient, tell],
   );
 
   const listen = useCallback((listener: Listener) => {
@@ -50,8 +85,60 @@ export function LiveProvider({ stream, children }: { stream: JournalStream; chil
     };
   }, []);
 
-  const value = useMemo<Live>(() => ({ status, listen }), [status, listen]);
+  useEffect(() => {
+    const again = setInterval(() => {
+      if (page.current.viewing) tell();
+    }, VIEWING_EVERY_MS);
+    return () => clearInterval(again);
+  }, [tell]);
+
+  const view = useCallback(
+    (viewing: boolean) => {
+      if (page.current.viewing === viewing) return;
+      page.current.viewing = viewing;
+      tell();
+    },
+    [tell],
+  );
+
+  const value = useMemo<Live>(() => ({ status, listen, view }), [status, listen, view]);
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
+}
+
+/** What an event of the thread or the agent changes in the cache. */
+function apply(queryClient: QueryClient, event: LiveEvent): void {
+  switch (event.type) {
+    case "activity":
+      queryClient.setQueryData(keys.activity, event.activity);
+      return;
+    case "typing":
+      typing(queryClient, event);
+      return;
+    case "message":
+      if (queryClient.getQueryData(keys.chat)) {
+        queryClient.setQueryData<InfiniteData<ChatThread>>(keys.chat, (data) => data && joined(data, event.message));
+      } else unjoined(queryClient, event.message.position); // the thread being read may have been read before it
+      settled(queryClient, event.message.id);
+      return;
+    case "reaction":
+      queryClient.setQueryData<InfiniteData<ChatThread>>(keys.chat, (data) =>
+        withReaction(data, event.message, event.by, event.emoji),
+      );
+      reacted(queryClient, event);
+      return;
+    case "read":
+      // how far the thread was read moved (here, on another device, or the agent wrote): every count follows
+      queryClient.setQueryData(keys.chatUnread, { seen: event.seen, unread: event.unread });
+      if (!event.unread) void closeNotifications(); // read here or elsewhere: what rang for it is done
+  }
+}
+
+/** The thread's pages with a message logged: in place of the one of its id if it is there, else the newest. */
+function joined(data: InfiniteData<ChatThread>, message: ChatMessage): InfiniteData<ChatThread> {
+  if (data.pages.some((page) => page.messages.some((m) => m.id === message.id)))
+    return updateMessage(data, message.id, () => message);
+  const [first, ...rest] = data.pages;
+  return first ? { ...data, pages: [{ ...first, messages: [...first.messages, message] }, ...rest] } : data;
 }
 
 export function useLive(): Live {
@@ -66,4 +153,13 @@ export function useLiveItems(listener: Listener): void {
   const latest = useRef(listener);
   latest.current = listener;
   useEffect(() => listen((item) => latest.current(item)), [listen]);
+}
+
+/** While mounted, tells the server whether the thread is in front of the person (`inFront`); no more once left. */
+export function useViewing(inFront: boolean): void {
+  const { view } = useLive();
+  useEffect(() => {
+    view(inFront);
+  }, [view, inFront]);
+  useEffect(() => () => view(false), [view]);
 }

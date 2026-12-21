@@ -1,8 +1,23 @@
 /** TanStack Query keys and options: screens ask for data through these, never through `api` directly. */
-import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  infiniteQueryOptions,
+  keepPreviousData,
+  queryOptions,
+  skipToken,
+} from "@tanstack/react-query";
 import { setCsrfToken } from "./client";
 import { api } from "./resources";
-import type { Id, JournalFilters, MemoryQuery, UsageDimension, UsageQuery } from "./types";
+import type {
+  ChatMessage,
+  ChatThread,
+  ChatUnread,
+  Id,
+  JournalFilters,
+  MemoryQuery,
+  UsageDimension,
+  UsageQuery,
+} from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -51,6 +66,7 @@ export const keys = {
   retired: ["memories", "retired"] as const,
   chat: ["chat", "thread"] as const,
   chatUnread: ["chat", "unread"] as const,
+  chatLive: ["chat", "live"] as const,
   mentions: ["chat", "mentions"] as const,
   usage: (part: string, query: object) => ["usage", part, query] as const,
   usagePrices: ["usage", "prices"] as const,
@@ -167,12 +183,26 @@ export const chatQuery = infiniteQueryOptions({
   queryFn: ({ pageParam }) => api.chat(pageParam),
   initialPageParam: null as number | null,
   getNextPageParam: (page) => page.before,
-  staleTime: Number.POSITIVE_INFINITY, // the page joins what is new to it (`merged`), never reads every page again
+  staleTime: Number.POSITIVE_INFINITY, // the live stream joins what is new to it, never reads every page again
   retry: false,
 });
-/** How far the thread was read and what the agent wrote since, with its session in the journal: what tells the live
- * items of the thread from the others. */
-export const chatUnreadQuery = queryOptions({ queryKey: keys.chatUnread, queryFn: api.chatUnread, retry: false });
+/** The thread's pages with the message `id` changed by `change`, wherever it is; as they were when none has it. */
+export function updateMessage(
+  data: InfiniteData<ChatThread>,
+  id: string,
+  change: (message: ChatMessage) => ChatMessage,
+): InfiniteData<ChatThread> {
+  return {
+    ...data,
+    pages: data.pages.map((page) =>
+      page.messages.some((m) => m.id === id)
+        ? { ...page, messages: page.messages.map((m) => (m.id === id ? change(m) : m)) }
+        : page,
+    ),
+  };
+}
+/** Never fetched: the live stream's `read` events fill it (`ChatUnread`). */
+export const chatUnreadQuery = queryOptions<ChatUnread>({ queryKey: keys.chatUnread, queryFn: skipToken });
 export const mentionsQuery = queryOptions({ queryKey: keys.mentions, queryFn: api.mentions, staleTime: 300_000 });
 
 export const messagesQuery = queryOptions({ queryKey: keys.messages, queryFn: api.messages, refetchInterval: 60_000 });

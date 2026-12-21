@@ -48,12 +48,25 @@ class Journal:
     def __init__(self, log: EventLog) -> None:
         self.log = log
         self._subscriptions: list[Subscription] = []
+        self._logged = asyncio.Event()
 
     async def publish(self, event: Event) -> None:
         await self.log.append(event)
         for subscription in tuple(self._subscriptions):
             if subscription.wants(event):
                 subscription.push(event)
+        logged, self._logged = self._logged, asyncio.Event()
+        logged.set()
+
+    def changed(self) -> asyncio.Event:
+        """Set once something more is logged: taken before reading the log, it misses nothing logged meanwhile. What
+        reads the log after a position waits on it rather than on every event (`subscribe`)."""
+        return self._logged
+
+    async def last_position(self) -> int:
+        """The position of the latest entry; 0 when nothing is logged."""
+        newest = await self.log.read(LogQuery(limit=1, newest_first=True))
+        return newest[0].position if newest else 0
 
     def subscribe(self, *types: type[Event]) -> Subscription:
         """Events published from now on; no types means every event."""

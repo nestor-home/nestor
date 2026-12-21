@@ -2609,7 +2609,7 @@
           "chat"
         ],
         "summary": "Get Chat",
-        "description": "The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first;\nhow far it was read and what Nestor wrote since.",
+        "description": "The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first, with\nthe reactions they have now; how far it was read (the live stream counts what Nestor wrote since), and the\njournal's position as it was read, from which a live stream misses nothing of it.",
         "operationId": "getChat",
         "parameters": [
           {
@@ -2736,115 +2736,13 @@
         }
       }
     },
-    "/api/v1/chat/unread": {
-      "get": {
-        "tags": [
-          "chat"
-        ],
-        "summary": "Get Chat Unread",
-        "description": "The thread's session, how far the caller read it and what Nestor wrote there since: what the sidebar counts.",
-        "operationId": "getChatUnread",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatUnreadOut"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Content",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Bad Gateway",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/chat/seen": {
       "post": {
         "tags": [
           "chat"
         ],
         "summary": "Mark Chat Seen",
-        "description": "The page showed the thread up to `position`; never moves back.",
+        "description": "The page showed the thread up to `position`; never moves back. Every page of the account hears how far it was\nread and what Nestor wrote since (`read`).",
         "operationId": "markChatSeen",
         "requestBody": {
           "content": {
@@ -2856,108 +2754,6 @@
           },
           "required": true
         },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatUnreadOut"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Content",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Bad Gateway",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/chat/viewing": {
-      "post": {
-        "tags": [
-          "chat"
-        ],
-        "summary": "Mark Chat Viewing",
-        "description": "The thread is in front of the person (the page is visible and focused): nothing rings on their devices for the\nnext 45 seconds. The page says it on opening, every 20 seconds while it stays, and when it is in front again.",
-        "operationId": "markChatViewing",
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -3157,7 +2953,7 @@
           "chat"
         ],
         "summary": "Post Chat Message",
-        "description": "Write in the thread and stream the answer. The answer goes on if the page is left: `GET /chat/answer` follows\nit again. 409 while the previous answer is still being written.",
+        "description": "Write in the thread, under the id the page gave the message: handed over at once, logged under that id and\nanswered in the background; every page of the thread hears it (`message`), then the answer. Sent again under the\nsame id, it is logged and answered once. A message that comes while an answer is being written takes over: the\nanswer's messages already sent stand, what was still being written is abandoned, and the new answer reads both.\n`reply_to`: the message of the thread it answers, which Nestor reads with it; 404 when the thread has none there.",
         "operationId": "postChatMessage",
         "requestBody": {
           "content": {
@@ -3170,119 +2966,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "The answer as it is written: one `ChatStreamOut` per line, `done` last",
-            "content": {
-              "application/x-ndjson": {},
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatStreamOut"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Content",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Bad Gateway",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/chat/answer": {
-      "get": {
-        "tags": [
-          "chat"
-        ],
-        "summary": "Follow Chat Answer",
-        "description": "The answer being written in the thread, from its start; 204 when none is.",
-        "operationId": "followChatAnswer",
-        "responses": {
-          "200": {
-            "description": "The answer as it is written: one `ChatStreamOut` per line, `done` last",
-            "content": {
-              "application/x-ndjson": {},
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatStreamOut"
-                }
-              }
-            }
+          "202": {
+            "description": "Successful Response"
           },
           "400": {
             "description": "Bad Request",
@@ -3373,8 +3058,228 @@
           "chat"
         ],
         "summary": "Stop Chat Answer",
-        "description": "Stop the answer being written: what was written so far stays, marked as stopped.",
+        "description": "Stop the answer being written: its messages already sent stand, what was still being written is abandoned, a\ntool already running goes to its end.",
         "operationId": "stopChatAnswer",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/messages/{position}/reaction": {
+      "put": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "React In Chat",
+        "description": "React to the message of the thread at `position` (the caller's or Nestor's) with an emoji, in place of the\ncaller's reaction to it if they had one. Every page of the thread hears it (`reaction`); Nestor is told in its next\nturn, and does not answer it.",
+        "operationId": "reactInChat",
+        "parameters": [
+          {
+            "name": "position",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Position"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatReactionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Unreact In Chat",
+        "description": "Take the caller's reaction to the message of the thread at `position` away.",
+        "operationId": "unreactInChat",
+        "parameters": [
+          {
+            "name": "position",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Position"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -7325,309 +7230,6 @@
         }
       }
     },
-    "/api/v1/journal/stream": {
-      "get": {
-        "tags": [
-          "journal"
-        ],
-        "summary": "Stream Journal",
-        "operationId": "streamJournal",
-        "parameters": [
-          {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "After"
-            }
-          },
-          {
-            "name": "kinds",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "$ref": "#/components/schemas/Kind"
-              },
-              "description": "keep these kinds; none: every kind",
-              "default": [],
-              "title": "Kinds"
-            },
-            "description": "keep these kinds; none: every kind"
-          },
-          {
-            "name": "person",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Person"
-            }
-          },
-          {
-            "name": "channel",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Channel"
-            }
-          },
-          {
-            "name": "room",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Room"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "words in the rendered text or the raw content",
-              "default": "",
-              "title": "Q"
-            },
-            "description": "words in the rendered text or the raw content"
-          },
-          {
-            "name": "from",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "From"
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "To"
-            }
-          },
-          {
-            "name": "tone",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/Tone"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Tone"
-            }
-          },
-          {
-            "name": "session",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Session"
-            }
-          },
-          {
-            "name": "conversation",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Conversation"
-            }
-          },
-          {
-            "name": "task",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Task"
-            }
-          },
-          {
-            "name": "alert",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Alert"
-            }
-          },
-          {
-            "name": "connection",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Connection"
-            }
-          },
-          {
-            "name": "satellite",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Satellite"
-            }
-          },
-          {
-            "name": "last-event-id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Last-Event-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Server-Sent Events: `event: item`, `id: <position>`, `data: <JournalItem as JSON>` (the schema `JournalItem`); comment lines as heartbeats. Same filters as the list. Resumes after `Last-Event-ID` (or `after`), else starts with new entries. With `agent.read`, also `event: activity`, `data: <AgentActivityOut as JSON>` (no `id`, the filters do not apply): once at the start, then on every change of what the agent is doing.",
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Content",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Bad Gateway",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/journal/{position}": {
       "get": {
         "tags": [
@@ -7775,6 +7377,263 @@
             "content": {
               "application/octet-stream": {}
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Stream Live",
+        "operationId": "streamLive",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "name": "last-event-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events: each `data` is a `LiveEventOut` as JSON, named by its `type`; comment lines as heartbeats. `hello` first, then what stands now, then everything as it happens. Events read from the journal (`item`, `message`) and `hello` carry an `id`, the journal position the stream resumes after (`Last-Event-ID`, or `after`); without either, it starts with what is logged next.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveEventOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live/{stream}/viewing": {
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Set Live Viewing",
+        "description": "Whether the thread is in front of the person on the page of this stream (`hello.stream`): shown, and the page\nvisible. While it is on one of their pages, nothing rings on their devices. It holds for 45 s: a page that still\nhas it in front says it again before then (a page frozen in the background cannot say it stopped); a page that\ncloses stops it at once.",
+        "operationId": "setLiveViewing",
+        "parameters": [
+          {
+            "name": "stream",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Stream"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveViewingIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "400": {
             "description": "Bad Request",
@@ -16543,6 +16402,11 @@
       },
       "ChatMessageIn": {
         "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Id"
+          },
           "text": {
             "type": "string",
             "maxLength": 32000,
@@ -16557,9 +16421,24 @@
             "maxItems": 10,
             "title": "Files",
             "default": []
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply To"
           }
         },
         "type": "object",
+        "required": [
+          "id"
+        ],
         "title": "ChatMessageIn"
       },
       "ChatMessageOut": {
@@ -16598,9 +16477,22 @@
             "type": "array",
             "title": "Mentions"
           },
-          "interrupted": {
-            "type": "boolean",
-            "title": "Interrupted"
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatQuoteOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reactions": {
+            "items": {
+              "$ref": "#/components/schemas/ChatReactionOut"
+            },
+            "type": "array",
+            "title": "Reactions"
           }
         },
         "type": "object",
@@ -16612,9 +16504,64 @@
           "text",
           "files",
           "mentions",
-          "interrupted"
+          "reply_to",
+          "reactions"
         ],
         "title": "ChatMessageOut"
+      },
+      "ChatQuoteOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ChatRole"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "text"
+        ],
+        "title": "ChatQuoteOut",
+        "description": "The message a person's message answers, as it was then: the thread scrolls to it by its `id`, when it shows."
+      },
+      "ChatReactionIn": {
+        "properties": {
+          "emoji": {
+            "type": "string",
+            "title": "Emoji"
+          }
+        },
+        "type": "object",
+        "required": [
+          "emoji"
+        ],
+        "title": "ChatReactionIn"
+      },
+      "ChatReactionOut": {
+        "properties": {
+          "by": {
+            "$ref": "#/components/schemas/ChatRole"
+          },
+          "emoji": {
+            "type": "string",
+            "title": "Emoji"
+          }
+        },
+        "type": "object",
+        "required": [
+          "by",
+          "emoji"
+        ],
+        "title": "ChatReactionOut",
+        "description": "A reaction under a message, as on a messaging app: one each at most, the person's or Nestor's."
       },
       "ChatRole": {
         "type": "string",
@@ -16639,83 +16586,6 @@
         ],
         "title": "ChatSeenIn"
       },
-      "ChatStreamOut": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "said",
-              "text",
-              "end",
-              "working",
-              "failed",
-              "done"
-            ],
-            "title": "Type"
-          },
-          "id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Id"
-          },
-          "text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Text"
-          },
-          "last": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last"
-          },
-          "tool": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tool"
-          },
-          "site": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Site"
-          }
-        },
-        "type": "object",
-        "required": [
-          "type"
-        ],
-        "title": "ChatStreamOut",
-        "description": "One line of an answer's stream: first `said`, the message it answers (`id`, the thread's message it becomes);\nthen `text` words of the message being written, `end` that message complete (`last`: no other follows; `id`, the\nthread's message it becomes), `working` a tool Nestor began to use (`tool`, and `site`: the public site it reads),\n`failed` the answer broke off, `done` the stream is over."
-      },
       "ChatThreadOut": {
         "properties": {
           "messages": {
@@ -16736,45 +16606,23 @@
             ],
             "title": "Before"
           },
-          "answering": {
-            "type": "boolean",
-            "title": "Answering"
+          "seen": {
+            "type": "integer",
+            "title": "Seen"
           },
-          "unread": {
-            "$ref": "#/components/schemas/ChatUnreadOut"
+          "position": {
+            "type": "integer",
+            "title": "Position"
           }
         },
         "type": "object",
         "required": [
           "messages",
           "before",
-          "answering",
-          "unread"
+          "seen",
+          "position"
         ],
         "title": "ChatThreadOut"
-      },
-      "ChatUnreadOut": {
-        "properties": {
-          "session": {
-            "type": "string",
-            "title": "Session"
-          },
-          "seen": {
-            "type": "integer",
-            "title": "Seen"
-          },
-          "unread": {
-            "type": "integer",
-            "title": "Unread"
-          }
-        },
-        "type": "object",
-        "required": [
-          "session",
-          "seen",
-          "unread"
-        ],
-        "title": "ChatUnreadOut"
       },
       "ClientIn": {
         "properties": {
@@ -17665,7 +17513,7 @@
               "attachment_unknown",
               "audio_format",
               "bad_token",
-              "chat_busy",
+              "chat_message_unknown",
               "chat_needs_person",
               "chat_off",
               "client_incomplete",
@@ -17698,6 +17546,7 @@
               "invitation_unknown",
               "invitation_used",
               "journal_entry_unknown",
+              "live_stream_unknown",
               "media_camera_off",
               "privacy_needs_presence",
               "media_forbidden",
@@ -19181,6 +19030,257 @@
         ],
         "title": "LinksOut",
         "description": "What threads entries together; the front builds threads and chains from these only."
+      },
+      "LiveActivityOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "activity",
+            "title": "Type",
+            "default": "activity"
+          },
+          "activity": {
+            "$ref": "#/components/schemas/AgentActivityOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "activity"
+        ],
+        "title": "LiveActivityOut",
+        "description": "What the agent is doing, once at the start then on every change (with `agent.read`)."
+      },
+      "LiveEventOut": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/LiveHelloOut"
+          },
+          {
+            "$ref": "#/components/schemas/LiveActivityOut"
+          },
+          {
+            "$ref": "#/components/schemas/LiveItemOut"
+          },
+          {
+            "$ref": "#/components/schemas/LiveMessageOut"
+          },
+          {
+            "$ref": "#/components/schemas/LiveReactionOut"
+          },
+          {
+            "$ref": "#/components/schemas/LiveTypingOut"
+          },
+          {
+            "$ref": "#/components/schemas/LiveReadOut"
+          }
+        ],
+        "title": "LiveEventOut",
+        "description": "One event of the live stream, the `data` of a Server-Sent Event.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "activity": "#/components/schemas/LiveActivityOut",
+            "hello": "#/components/schemas/LiveHelloOut",
+            "item": "#/components/schemas/LiveItemOut",
+            "message": "#/components/schemas/LiveMessageOut",
+            "reaction": "#/components/schemas/LiveReactionOut",
+            "read": "#/components/schemas/LiveReadOut",
+            "typing": "#/components/schemas/LiveTypingOut"
+          }
+        }
+      },
+      "LiveHelloOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "hello",
+            "title": "Type",
+            "default": "hello"
+          },
+          "stream": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream"
+          },
+          "resumed": {
+            "type": "boolean",
+            "title": "Resumed"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream",
+          "resumed",
+          "position"
+        ],
+        "title": "LiveHelloOut",
+        "description": "First, on every connection: what stands now follows (the agent, whether Nestor writes, the thread's unread),\nthen everything as it happens. `stream`: what the page tells whether the thread is in front of the person by\n(`PUT /live/{stream}/viewing`), when the caller has a thread; `resumed`: it goes on after `Last-Event-ID`, nothing\nlogged since was missed; else it starts after `position`, the journal's position now, and a thread read at an\nearlier one is read again (`ChatThreadOut.position`)."
+      },
+      "LiveItemOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "item",
+            "title": "Type",
+            "default": "item"
+          },
+          "item": {
+            "$ref": "#/components/schemas/JournalItem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item"
+        ],
+        "title": "LiveItemOut",
+        "description": "A new entry of the journal the caller may read, as the list shows it (with `journal.read.*`)."
+      },
+      "LiveMessageOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "message",
+            "title": "Type",
+            "default": "message"
+          },
+          "message": {
+            "$ref": "#/components/schemas/ChatMessageOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "LiveMessageOut",
+        "description": "A message of the caller's thread, as it is logged, whole: one they sent on any of their devices (the page that\nsent it knows it by its id), or one of Nestor's, with its files."
+      },
+      "LiveReactionOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "reaction",
+            "title": "Type",
+            "default": "reaction"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "by": {
+            "$ref": "#/components/schemas/ChatRole"
+          },
+          "emoji": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emoji"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "by",
+          "emoji"
+        ],
+        "title": "LiveReactionOut",
+        "description": "A reaction given or taken away in the caller's thread, by them or by Nestor: `by`'s reaction to the message\n`message` (its id) is now `emoji`, none when `None`."
+      },
+      "LiveReadOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "read",
+            "title": "Type",
+            "default": "read"
+          },
+          "seen": {
+            "type": "integer",
+            "title": "Seen"
+          },
+          "unread": {
+            "type": "integer",
+            "title": "Unread"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seen",
+          "unread"
+        ],
+        "title": "LiveReadOut",
+        "description": "How far the caller read their thread (`seen`, a position), and Nestor's messages there since (`unread`, counted\nup to 100): at the start, when it moves (read on another device too) and when Nestor writes. The only source of\nthe unread count."
+      },
+      "LiveTypingOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "typing",
+            "title": "Type",
+            "default": "typing"
+          },
+          "typing": {
+            "type": "boolean",
+            "title": "Typing"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site"
+          }
+        },
+        "type": "object",
+        "required": [
+          "typing",
+          "tool",
+          "site"
+        ],
+        "title": "LiveTypingOut",
+        "description": "Whether Nestor is writing in the thread, as on a messaging app: nothing of an answer shows before it is sent,\neach of its messages then comes whole (`message`). `tool`: what it began to use on the way, and `site`, the public\nsite it reads. Stopped or cut short by a newer message, an answer being written is abandoned: it only stops."
+      },
+      "LiveViewingIn": {
+        "properties": {
+          "viewing": {
+            "type": "boolean",
+            "title": "Viewing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "viewing"
+        ],
+        "title": "LiveViewingIn"
       },
       "LocaleIn": {
         "properties": {

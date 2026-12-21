@@ -25,10 +25,10 @@ from nestor.core import ContractError, PersonId, ProviderError
 from nestor.modules.behavior import HEAD_MOTION, Behavior, Expression
 from nestor.modules.channels import (
     Address,
+    Answer,
     Assistant,
     InboundMessage,
     Medium,
-    MessageEnd,
     Reply,
     Sender,
     Signal,
@@ -305,17 +305,15 @@ class LookingUp(Assistant):
         return PersonId(sender.id)
 
     def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
-        class Answer(Reply):
-            async def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
-                yield "Je regarde."
-                yield MessageEnd(last=False)
+        class Written(Reply):
+            async def __aiter__(self) -> AsyncIterator[Answer]:
+                yield Answer("Je regarde.", last=False)
                 await asyncio.sleep(0.05)
-                yield "Il fait 21 degrés."
-                yield MessageEnd()
+                yield Answer("Il fait 21 degrés.")
 
             async def interrupt(self, heard: str) -> None: ...
 
-        return Answer()
+        return Written()
 
 
 async def test_each_message_of_an_answer_is_shown_as_it_ends_final_on_the_last() -> None:
