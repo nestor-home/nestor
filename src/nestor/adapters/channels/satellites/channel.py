@@ -52,6 +52,7 @@ from nestor.modules.satellites import (
     VIDEO_CAPTURE,
     IceServers,
     Manifest,
+    MediaEnd,
     Pairing,
     Satellite,
     SatelliteHost,
@@ -282,7 +283,8 @@ class SatellitesChannel(Channel, SatelliteHost):
             if self._links.get(satellite.id) is link:
                 del self._links[satellite.id]
                 if self._media is not None:
-                    await self._media.left(satellite.id)
+                    revoked = pairing.satellite(satellite.id) is None  # it left because its access did
+                    await self._media.left(satellite.id, MediaEnd.ACCESS_CHANGED if revoked else MediaEnd.DEVICE_LEFT)
             if self._voice is not None:  # replaced too: its session follows this link's wake, asleep for good
                 await self._voice.hang_up(link)
 

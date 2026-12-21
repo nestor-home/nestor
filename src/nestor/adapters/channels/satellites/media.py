@@ -197,10 +197,10 @@ class SatelliteMedia(MediaRelay):
         if session.viewer is not None:
             await session.viewer.close()
 
-    async def left(self, device_id: str) -> None:
-        """The device's link went down: its sessions end."""
+    async def left(self, device_id: str, why: MediaEnd) -> None:
+        """The device's link went down: its sessions end, for `why`."""
         for session in [s for s in self._sessions.values() if s.device_id == device_id]:
-            await self._end(session.id, MediaEnd.DEVICE_LEFT)
+            await self._end(session.id, why)
 
     async def snapshot(self, device_id: str) -> bytes:
         link = self._links.get(device_id)
