@@ -11,7 +11,7 @@ import pytest
 
 from nestor.core import ContractError, Event, ModelType, PersonId, ProviderError, new_id, utc_now
 from nestor.core.i18n import Locale
-from nestor.modules.channels import Address, Medium, MessageEnd, Reply, Sender, Signal, Surface, Working
+from nestor.modules.channels import Address, Answer, Medium, Reply, Sender, Signal, Surface, Working
 from nestor.modules.cognition.model import (
     Finished,
     FinishReason,
@@ -56,23 +56,25 @@ from nestor.modules.conversation import (
     UserTurn,
     WhoIsHome,
 )
-from nestor.modules.conversation.persona import MUST_TELL, STEERED
+from nestor.modules.conversation.history import ABANDONED
+from nestor.modules.conversation.persona import MUST_TELL
 from nestor.modules.identity import Heard, Speaker
 from nestor.modules.journal import Journal
 from nestor.modules.usage import CallPurpose, Consumer, Meter, PriceBook, UsageRecorded, metered
+from nestor.testing.channels import InMemoryChannel
 from nestor.testing.cognition.model import ScriptedModel
 
 from .conftest import MATHIS, TELEGRAM, VOICE, MakeAgent, message, on
 
 
 async def read(reply: Reply) -> tuple[str, list[Signal]]:
-    """What the reply says, and the signals it gives on the way."""
+    """What the reply says, its messages whole, and the signals it gives on the way."""
     words, signals = [], []
-    async for part in reply:
+    async for part in reply.answers():
         if isinstance(part, Signal):
             signals.append(part)
-        elif isinstance(part, str):
-            words.append(part)
+        else:
+            words.append(part.text)
     return "".join(words), signals
 
 
@@ -254,28 +256,69 @@ async def test_a_tool_offered_in_one_conversation_is_offered_after_the_others_an
     assert there.ok and not elsewhere.ok and "unknown tool" in elsewhere.output
 
 
-class Reacting(ToolProvider):
+class Waving(ToolProvider):
     """A channel's own tool, offered in all its turns (`tools`)."""
 
-    name = "reactions"
+    name = "gestures"
 
     def tools(self) -> tuple[Tool, ...]:
-        return (tool("react", light_on),)
+        return (tool("wave", light_on),)
+
+
+class Web(InMemoryChannel):
+    """A channel with a tool of its own, that shows reactions: those it was asked to show."""
+
+    reacts = True
+
+    def __init__(self) -> None:
+        super().__init__("web")
+        self.reactions: list[tuple[Address, str, str]] = []
+
+    def tool_providers(self) -> list[ToolProvider]:
+        return [Waving()]
+
+    async def react(self, to: Address, message: str, emoji: str) -> None:
+        self.reactions.append((to, message, emoji))
+
+
+WEB = Address("web", "mathis")
 
 
 async def test_a_channel_s_own_tools_are_offered_and_run_in_its_turns_only(
     make_agent: MakeAgent, journal: Journal
 ) -> None:
-    model = ScriptedModel(ToolCall("c1", "react"), "Noté.", ToolCall("c2", "react"), "Je ne peux pas.")
-    agent = make_agent(model=model, providers=[Everywhere()], channel_tools={"web": [Reacting()]})
+    model = ScriptedModel(ToolCall("c1", "wave"), "Coucou.", ToolCall("c2", "wave"), "Je ne peux pas.")
+    agent = make_agent(model=model, providers=[Everywhere()], channels=[Web()])
 
-    await agent.respond(message("Merci !", Address("web", "mathis"))).collect()
-    await agent.respond(message("Merci !")).collect()
+    await agent.respond(message("Fais coucou", WEB)).collect()
+    await agent.respond(message("Fais coucou")).collect()
 
     offered = [[spec.name for spec in request.tools] for request in model.requests]
-    assert offered == [["light_on", "react"], ["light_on", "react"], ["light_on"], ["light_on"]]
+    assert offered == [["light_on", "react", "wave"]] * 2 + [["light_on"]] * 2
     on_web, elsewhere = await journal.history(ToolCompleted)
     assert on_web.ok and not elsewhere.ok and "unknown tool" in elsewhere.output
+
+
+async def test_nestor_reacts_to_the_message_it_answers_where_its_channel_shows_reactions(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """One emoji, to the person's message the turn answers; anything else is refused, and so is a reaction where the
+    channel shows none."""
+    web = Web()
+    model = ScriptedModel(
+        ToolCall("c1", "react", {"emoji": "trop bien"}), ToolCall("c2", "react", {"emoji": "👍"}), "", ToolCall(
+            "c3", "react", {"emoji": "👍"}), "Avec plaisir."
+    )  # fmt: skip
+    agent = make_agent(model=model, channels=[web])
+    thanks = message("Merci !", WEB)
+
+    assert await agent.respond(thanks).collect() == ()
+    await agent.respond(message("Merci !")).collect()
+
+    assert web.reactions == [(WEB, thanks.id, "👍")]
+    refused, reacted, elsewhere = await journal.history(ToolCompleted)
+    assert not refused.ok and reacted.ok
+    assert not elsewhere.ok and "unknown tool" in elsewhere.output
 
 
 class Announcing(ScriptedModel):
@@ -306,7 +349,8 @@ async def test_text_before_a_tool_call_is_a_message_of_its_own_handed_over_befor
         await first_read.wait()  # the tool cannot end before the first message is out
         return "on"
 
-    messages = make_agent(model=Announcing(), tools=[tool("light_on", light)]).respond(message("Allume")).messages()
+    reply = make_agent(model=Announcing(), tools=[tool("light_on", light)]).respond(message("Allume"))
+    messages = (part.text async for part in reply.answers() if isinstance(part, Answer))
 
     assert await asyncio.wait_for(anext(messages), 1) == "Je regarde."
     first_read.set()
@@ -1180,7 +1224,7 @@ async def test_a_written_message_abandons_the_message_being_written_which_is_nev
     make_agent: MakeAgent, journal: Journal
 ) -> None:
     """Steering: the model stops at once, nothing of what it was writing goes out nor reaches the conversation, and
-    the next answer reads both messages, told its answer was interrupted. Written answers go whole, never streamed."""
+    the next answer reads both messages, and where its answer stopped. Written answers go whole, never streamed."""
     model = ScriptedModel("Il était une fois un très long conte sans fin ni morale", "Bon, en bref.", word_delay_s=0.02)
     agent = make_agent(model=model)
     telling, abandoned = reading(agent.respond(message("Raconte")))
@@ -1191,16 +1235,13 @@ async def test_a_written_message_abandons_the_message_being_written_which_is_nev
     await asyncio.wait_for(asyncio.gather(telling, answering), 1)
 
     assert abandoned == [Signal.HEARD], "nothing of it was sent"
-    [answer] = await journal.history(AssistantTurn)
-    assert answered == [Signal.HEARD, "Bon, en bref.", MessageEnd(last=True, answer=answer.id)], "whole, never streamed"
+    assert answered == [Signal.HEARD, Answer("Bon, en bref.")], "whole, never streamed"
+    assert [a.text for a in await journal.history(AssistantTurn)] == ["Bon, en bref."]
     assert model.interrupted == 1, "the model's stream is closed"
     raconte, fais_court = await journal.history(UserTurn)
     [dropped] = await journal.history(AnswerAbandoned)
     assert dropped.exchange == raconte.exchange != fais_court.exchange
-    request = model.requests[1]
-    assert [m.content for m in request.messages[1:]] == ["Raconte", "Fais court"]
-    assert STEERED in request.messages[0].content
-    assert STEERED not in model.requests[0].messages[0].content
+    assert [m.content for m in model.requests[1].messages[1:]] == ["Raconte", ABANDONED, "Fais court"]
 
 
 async def test_a_tool_running_when_a_written_message_comes_goes_to_its_end_and_its_result_reaches_the_next_answer(
@@ -1226,8 +1267,8 @@ async def test_a_tool_running_when_a_written_message_comes_goes_to_its_end_and_i
     [done] = await journal.history(ToolCompleted)
     assert done.ok and json.loads(done.output) == {"lit": True}
     assert len(model.requests) == 2, "the interrupted answer asked nothing more"
-    assert '{"lit": true}' in [m.content for m in model.requests[1].messages]
-    assert STEERED in model.requests[1].messages[0].content
+    contents = [m.content for m in model.requests[1].messages]
+    assert contents[-3:] == ['{"lit": true}', ABANDONED, "Et éteins la télé"]
 
 
 async def test_written_messages_sent_together_are_answered_once_all_of_them_read(
@@ -1246,7 +1287,7 @@ async def test_written_messages_sent_together_are_answered_once_all_of_them_read
     assert [u.text for u in await journal.history(UserTurn)] == ["Il fait combien ?", "Au salon", "Et il pleut ?"]
     [answer] = await journal.history(AssistantTurn)
     assert answer.text == "Vingt degrés au salon, pas de pluie."
-    assert STEERED in request.messages[0].content
+    assert not await journal.history(AnswerAbandoned), "nothing of the first answers had begun"
 
 
 async def test_an_interrupted_turn_frees_the_conversation_for_the_next(make_agent: MakeAgent) -> None:
@@ -1263,9 +1304,9 @@ async def test_an_interrupted_turn_frees_the_conversation_for_the_next(make_agen
 CONVERSATION = (UserTurn, AssistantTurn, AnswerCut, AnswerFailed, AnswerWithheld, HandledAtHome, PassedByHome)
 
 
-def reading(reply: Reply) -> tuple[asyncio.Task[None], list[str | MessageEnd | Signal | Working]]:
+def reading(reply: Reply) -> tuple[asyncio.Task[None], list[str | Answer | Signal | Working]]:
     """Read `reply` in the background, as a voice channel does from the pause on; what came out so far."""
-    parts: list[str | MessageEnd | Signal | Working] = []
+    parts: list[str | Answer | Signal | Working] = []
 
     async def read() -> None:
         async for part in reply:
@@ -1281,7 +1322,7 @@ async def started(model: ScriptedModel, requests: int = 1) -> None:
     await asyncio.sleep(0.05)
 
 
-def heard(parts: list[str | MessageEnd | Signal | Working]) -> tuple[str, list[Signal]]:
+def heard(parts: list[str | Answer | Signal | Working]) -> tuple[str, list[Signal]]:
     return "".join(p for p in parts if isinstance(p, str)), [p for p in parts if isinstance(p, Signal)]
 
 

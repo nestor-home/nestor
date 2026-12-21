@@ -35,10 +35,6 @@ journal-answer-failed = { $assistant } could not answer: no model answered
 journal-answer-cut = Answer interrupted
 journal-model-fell-back = { $model } failed: { $fallback } takes over
 journal-answer-voiced = { $assistant } answered with a voice message
-journal-answer-files = { $count ->
-    [one] { $assistant } sent a file with its answer
-   *[other] { $assistant } sent { $count } files with its answer
-}
 journal-detail-heard = Heard: { $heard }
 journal-conversation-compacted = Start of a long conversation summarized for { $assistant }
 

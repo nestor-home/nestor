@@ -22,7 +22,7 @@ from nestor.modules.cognition.model import ModelRequest, Role, ToolCall, ToolSpe
 from nestor.modules.cognition.tools import Made, Results, Risk, Tool
 from nestor.modules.conversation import (
     About,
-    AnswerAttached,
+    AssistantTurn,
     Attachments,
     Draft,
     Notification,
@@ -268,8 +268,8 @@ async def test_a_picture_a_tool_drew_goes_with_the_last_message_where_the_channe
     assert [(a.kind, a.data, a.media_type) for a in answer.attachments] == (
         [(AttachmentKind.IMAGE, picture, "image/png")] if shows_pictures else []
     )
-    attached = await journal.history(AnswerAttached)
-    assert [[blobs.blobs[f.blob.digest] for f in a.files] for a in attached] == ([[picture]] if shows_pictures else [])
+    [logged] = await journal.history(AssistantTurn)
+    assert [blobs.blobs[f.blob.digest] for f in logged.attachments] == ([picture] if shows_pictures else [])
 
 
 @pytest.mark.parametrize(

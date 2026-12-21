@@ -21,7 +21,6 @@ from nestor.modules.conversation import (
     About,
     Agent,
     AgentSettings,
-    AnswerAttached,
     AssistantTurn,
     Attachments,
     ModelChoice,
@@ -496,8 +495,8 @@ async def test_a_picture_drawn_after_the_turn_goes_with_the_answer_that_brings_i
 
     assert home.telegram.sent == [(TELEGRAM, "Voilà ton dessin.")]
     assert [[(a.kind, a.data) for a in files] for files in home.telegram.files] == [[(AttachmentKind.IMAGE, PNG)]]
-    [attached] = await home.journal.history(AnswerAttached)
-    assert [home.blobs.blobs[f.blob.digest] for f in attached.files] == [PNG]
+    [*_, answer] = await home.journal.history(AssistantTurn)
+    assert [home.blobs.blobs[f.blob.digest] for f in answer.attachments] == [PNG]
 
 
 class Seeing(ScriptedModel):
@@ -603,7 +602,7 @@ async def test_a_result_that_came_back_while_nobody_listened_is_delivered_once_a
 
 
 async def test_a_cut_turn_stops_the_call_it_was_waiting_for() -> None:
-    """Someone who cuts Nestor off drops what they asked: the call stops and nothing comes back later."""
+    """Someone who cuts Nestor off aloud drops what they asked: the call stops and nothing comes back later."""
     stopped = asyncio.Event()
 
     async def count(arguments: Mapping[str, object], context: ToolContext) -> str:
@@ -617,7 +616,8 @@ async def test_a_cut_turn_stops_the_call_it_was_waiting_for() -> None:
     tool = Tool(spec=ToolSpec("count_mails", "Count unread mails"), run=count)
     home = Home(model=ScriptedModel(ToolCall("c1", "count_mails")), tools=[tool], tool_wait_s=5)
     async with home.returns():
-        reply = home.agent.respond(InboundMessage(address=TELEGRAM, sender=Sender("42"), text="Mes mails ?"))
+        asked = InboundMessage(address=TELEGRAM, sender=Sender("42"), text="Mes mails ?", medium=Medium.SPOKEN)
+        reply = home.agent.respond(asked)
         reading = asyncio.create_task(reply.collect())
         await until(home.journal, ToolCalled)
         await reply.interrupt("")

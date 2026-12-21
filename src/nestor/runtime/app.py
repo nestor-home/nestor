@@ -391,7 +391,7 @@ class Nestor:
             in_writing=self.confirmations,
             results=(results := Results(self.journal, self.blobs, budget=config.agent.tool_result_chars)),
             blobs=self.blobs,
-            channels={c.channel_id: c.tool_providers() for c in self.channels},
+            channels=self.channels,
         )
         home_context = HomeContext(self.home, self.household, self._satellites) if self.home else None
         self.agent = Agent(

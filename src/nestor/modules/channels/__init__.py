@@ -1,11 +1,10 @@
 """Channels: voice, messaging and web entry points, all leading to the same assistant."""
 
-from nestor.modules.channels.chat import ChatChannel, FileSent, Page, Received, ThreadNews, ThreadSeen, Typing
+from nestor.modules.channels.chat import ChatChannel, Page, ThreadNews, ThreadSeen, Typing
 from nestor.modules.channels.ports import (
     Answer,
     Assistant,
     Channel,
-    MessageEnd,
     ReadMarks,
     Reply,
     SpeechModel,
@@ -45,14 +44,11 @@ __all__ = [
     "Channel",
     "ChatChannel",
     "Exchange",
-    "FileSent",
     "InboundMessage",
     "Medium",
-    "MessageEnd",
     "Page",
     "Quoted",
     "ReadMarks",
-    "Received",
     "Reply",
     "Sender",
     "Signal",

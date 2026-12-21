@@ -63,27 +63,20 @@ class ChatQuoteOut(BaseModel):
 
 class ChatMessageOut(BaseModel):
     position: int  # in the journal: what `before` and `POST /chat/seen` take
-    id: str  # what the live stream names it by before it is logged (`received`, `said`, an answer's message)
+    id: str  # a person's message: the id their page gave it
     at: datetime  # the page sets a time between two moments
     role: ChatRole
     text: str
     files: list[ChatFileOut]
     mentions: list[MentionOut]  # what a person's message names with `@`, as it was when written
-    interrupted: bool  # stopped before its end
     reply_to: ChatQuoteOut | None  # what a person's message answers, when they chose a message
     reactions: list[ChatReactionOut]  # in the order they were given
-
-
-class ChatUnreadOut(BaseModel):
-    session: str  # the thread's session in the journal: its live entries name it
-    seen: int  # the position read up to (`POST /chat/seen`)
-    unread: int  # Nestor's messages on the web after `seen`, counted up to 100
 
 
 class ChatThreadOut(BaseModel):
     messages: list[ChatMessageOut]  # a page, oldest first; a turn is never split between two pages
     before: int | None  # pass it as `before` for the page before this one; `None` at the thread's start
-    unread: ChatUnreadOut
+    seen: int  # the position the caller read it up to (`POST /chat/seen`); the live stream says what came since
 
 
 class ChatSeenIn(BaseModel):
@@ -105,8 +98,8 @@ class ChatFileIn(BaseModel):
 
 
 class ChatMessageIn(BaseModel):
-    # given by the page, once for good: sent again (a connection lost on the way), it is taken once; the thread's
-    # message takes it as its id
+    # given by the page, once for good: sent again (a connection lost on the way), it is logged and answered once;
+    # the thread's message takes it as its id
     id: str = Field(pattern=MESSAGE_ID)
     text: str = Field(default="", max_length=32_000)
     files: list[ChatFileIn] = Field(default=[], max_length=10)
@@ -117,10 +110,6 @@ class ChatMessageIn(BaseModel):
         if not (self.text.strip() or self.files):
             raise ValueError("write something, or send a file")
         return self
-
-
-class ChatSentOut(BaseModel):
-    id: str  # the message's, as it was given: the live stream names it so, and so does the thread once it is logged
 
 
 class ChatReactionIn(BaseModel):

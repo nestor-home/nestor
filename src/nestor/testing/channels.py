@@ -9,13 +9,13 @@ from dataclasses import replace
 from nestor.core import PersonId, ProviderError, Unit, Usage, report
 from nestor.modules.channels import (
     Address,
+    Answer,
     Assistant,
     Attachment,
     AttachmentKind,
     Channel,
     InboundMessage,
     Medium,
-    MessageEnd,
     ReadMarks,
     Reply,
     Sender,
@@ -31,9 +31,10 @@ OGG = b"OggS"  # how an OGG recording starts
 
 
 class ScriptedReply(Reply):
-    """Signals the message heard, then streams `text` word by word, as one message, with `attachments`; stops as soon
-    as it is interrupted. `ending`: what it signals then, as the agent does (`Signal.DONE`: done without a word,
-    `Signal.FAILED`: no answer could be written). `provisional`: nothing comes out of it until it is confirmed."""
+    """Signals the message heard, then gives `text` word by word, as a spoken reply does, then whole as one message,
+    with `attachments`; stops as soon as it is interrupted. `ending`: what it signals then, as the agent does
+    (`Signal.DONE`: done without a word, `Signal.FAILED`: no answer could be written). `provisional`: nothing comes
+    out of it until it is confirmed."""
 
     def __init__(
         self,
@@ -54,7 +55,7 @@ class ScriptedReply(Reply):
         self.confirmed = not provisional
         self.heard: str | None = None
 
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
+    async def __aiter__(self) -> AsyncIterator[str | Answer | Signal]:
         await self._released.wait()
         if self.dropped:
             return
@@ -64,7 +65,8 @@ class ScriptedReply(Reply):
                 return
             await asyncio.sleep(self._word_delay_s)
             yield word if i == 0 else f" {word}"
-        yield MessageEnd(attachments=self._attachments)
+        if self._words:  # a turn without words gives no message, as the agent's
+            yield Answer(" ".join(self._words), self._attachments)
         if self._ending is not None:
             yield self._ending
 

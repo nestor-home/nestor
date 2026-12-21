@@ -32,24 +32,14 @@ if TYPE_CHECKING:  # the tools import the channels' types
 
 
 @dataclass(frozen=True, slots=True)
-class MessageEnd:
-    """Marks the end of a message in a `Reply`: the assistant stops writing to act (a tool call)
-    and the next words start a new message. `last`: no other message follows in this turn, so a
-    screen can stop showing that the assistant is still at work. `attachments` go with the message: its recording,
-    when the answer goes back as a voice message. `answer`: the id it is logged under (`AssistantTurn`), when it is,
-    for a surface that shows the journal to know it as the message it has already shown."""
-
-    last: bool = True
-    attachments: tuple[Attachment, ...] = ()
-    answer: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class Answer:
-    """A complete message of a reply, with what goes with it."""
+    """A complete message of a reply, with what goes with it: its recording, when the answer goes back as a voice
+    message, and the files made for it. `last`: no other message follows in this turn, so a screen can stop showing
+    that the assistant is still at work."""
 
     text: str
     attachments: tuple[Attachment, ...] = ()
+    last: bool = True
 
     @property
     def voice(self) -> Attachment | None:
@@ -63,30 +53,32 @@ class Answer:
 
 
 class Reply(ABC):
-    """An answer streamed as text chunks, in one or more messages: the assistant ends a message
-    when it stops to act and starts another once it knows more ("Je regarde.", then the result).
+    """An answer, in one or more messages: the assistant ends a message when it stops to act and starts another once it
+    knows more ("Je regarde.", then the result).
 
-    Between the words come the signals of the turn (`Signal`), for the surface to show without a word: heard (at once,
+    Each message comes whole once it is complete (`Answer`). A spoken reply also gives its words as they are written,
+    before the `Answer` that ends each message, for a voice to speak them at once: `speech()` reads them so and, if the
+    user cuts in, the channel calls `interrupt` with what was actually heard so that the assistant remembers only that
+    part. A written reply never does: nothing of a message shows before it is sent, as on a messaging app.
+
+    Between them come the signals of the turn (`Signal`), for the surface to show without a word: heard (at once,
     and again when the first words are slow), done (a quick action, and nothing is said of it), failed (no answer
     could be written). A surface that shows none ignores them. So too each tool the assistant begins to use
     (`Working`), for a surface that shows what it is at.
-
-    A written channel sends each of `answers()` as soon as it is complete. A voice channel speaks
-    `speech()` as it comes and, if the user cuts in, calls `interrupt` with what was actually heard
-    so that the assistant remembers only that part.
 
     A provisional reply (`Assistant.respond`) starts unconfirmed (`confirmed` false): `confirm` and `drop` keep where
     it stands, and call `_on_confirm` and `_on_drop` for what an implementation does then.
     """
 
     @abstractmethod
-    def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal | Working]:
-        """Text chunks, each message followed by a `MessageEnd`, the turn's signals and the tools it begins to use
-        where they happen."""
+    def __aiter__(self) -> AsyncIterator[str | Answer | Signal | Working]:
+        """Each message whole once complete, the words of a spoken one as they are written before it, the turn's
+        signals and the tools it begins to use where they happen."""
 
     @abstractmethod
     async def interrupt(self, heard: str) -> None:
-        """Stop the answer; `heard` is the part the user received before cutting in."""
+        """Stop the answer. Spoken, `heard` is the part the user received before cutting in; written, the messages
+        already given stand whole and the one being written is abandoned, a tool call running going to its end."""
 
     confirmed: bool = True  # an ordinary reply is; a provisional one once `confirm` is called
     dropped: bool = False  # a provisional reply `drop` was called on
@@ -129,29 +121,13 @@ class Reply(ABC):
 
     async def answers(self) -> AsyncIterator[Answer | Signal]:
         """Each complete message with its attachments, as soon as it ends, and the signals where they happen."""
-        chunks: list[str] = []
         async for part in self:
-            if isinstance(part, Working):
-                continue
-            if isinstance(part, Signal):
+            if isinstance(part, Answer | Signal):
                 yield part
-            elif isinstance(part, MessageEnd):
-                if text := "".join(chunks).strip():
-                    yield Answer(text, part.attachments)
-                chunks.clear()
-            else:
-                chunks.append(part)
-        if text := "".join(chunks).strip():  # cut before its end
-            yield Answer(text)
-
-    async def messages(self) -> AsyncIterator[str]:
-        """Each complete message, as soon as it ends."""
-        async for answer in self.answers():
-            if isinstance(answer, Answer):
-                yield answer.text
 
     async def speech(self) -> AsyncIterator[str | Signal]:
-        """The messages as one continuous text, a space between two of them, and the signals where they happen."""
+        """The words of a spoken reply as one continuous text, a space between two messages, and the signals where
+        they happen."""
         ended, last = False, ""
         async for part in self:
             if isinstance(part, Working):
@@ -159,7 +135,7 @@ class Reply(ABC):
             if isinstance(part, Signal):
                 yield part
                 continue
-            if isinstance(part, MessageEnd):
+            if isinstance(part, Answer):
                 ended = bool(last)
                 continue
             if ended and not last[-1:].isspace() and not part[:1].isspace():
@@ -168,7 +144,8 @@ class Reply(ABC):
             yield part
 
     async def collect(self) -> tuple[str, ...]:
-        return tuple([message async for message in self.messages()])
+        """The text of each message."""
+        return tuple([answer.text async for answer in self.answers() if isinstance(answer, Answer)])
 
 
 class Assistant(ABC):
@@ -186,16 +163,17 @@ class Assistant(ABC):
         until `Reply.confirm` (no word, no signal, no tool call, nothing in the conversation); `Reply.drop` abandons
         it. An interruption before `confirm` drops it.
 
-        A written reply gives each message whole, once complete. A written message takes over from the answer to the
-        previous one in its session while that one is written: its messages already given stay, the one it was writing
-        is abandoned, and this reply answers both. So a written channel hands each message over as soon as it comes,
-        reading its reply at once, and delivers the answers in the order the messages came."""
+        A written message takes over from the answers to the messages before it in its session, once it is taken (in
+        the order `respond` was called): their messages already given stay, the one they were writing is abandoned, and
+        this reply answers them all. A message taken already (`InboundMessage.id`, a page that sent it again) is not
+        taken twice: its reply ends at once, without a word. So a written channel calls `respond` for each message as
+        soon as it comes, in the order they came, and delivers the replies in that order."""
 
     async def react(self, address: Address, message: str, emoji: str | None, person: PersonId | None) -> None:
         """`person` (the assistant itself: `None`) reacted to the message `message` at `address` with `emoji`, as on a
         messaging app; `None` takes their reaction away. Kept for the next turn, never answered. An assistant that
-        keeps no reactions refuses them."""
-        raise ContractError("this assistant keeps no reactions")
+        keeps no reactions ignores them."""
+        return
 
     def anticipate(self, message: InboundMessage) -> None:
         """`message` is about to be answered, once something else is known (who said it, from their voice): start
@@ -236,13 +214,16 @@ class Channel(Component, ABC):
       the text going without it: `send` raises only when the text itself could not go, so that a retry elsewhere
       never says it twice;
     - `tool_providers` are its own tools (a device's gestures, closing a spoken conversation): the toolbox offers them
-      only in the turns of its own addresses, so a provider never checks where it is called from.
+      only in the turns of its own addresses, so a provider never checks where it is called from;
+    - one that `reacts` shows reactions under messages, as a messaging app does: the assistant reacts to a person's
+      message there (`react`), with a tool the toolbox offers in its turns only.
     """
 
     media: frozenset[Medium] = frozenset({Medium.WRITTEN})  # how its turns can travel
     sends: frozenset[AttachmentKind] = frozenset()  # the attachments it can deliver
     signals: frozenset[Signal] = frozenset()  # what it shows of a reply without a word
     style: str = ""  # how to write for this channel (e.g. expression tags the voice understands)
+    reacts: bool = False  # it shows reactions under messages (`react`)
 
     def __init__(self, channel_id: str, *, conversation_ends_after_s: float | None = None) -> None:
         if conversation_ends_after_s is not None and not 0 < conversation_ends_after_s <= LONGEST_SILENCE_S:
@@ -269,6 +250,11 @@ class Channel(Component, ABC):
         built."""
         return ()
 
+    async def react(self, to: Address, message: str, emoji: str) -> None:
+        """The assistant reacts to the message `message` at `to` with `emoji`, in place of its reaction there if it had
+        one; only on a channel that `reacts`."""
+        raise ContractError(f"channel {self.channel_id!r} shows no reactions")
+
     @abstractmethod
     async def send(
         self, to: Address, text: str, medium: Medium, attachments: tuple[Attachment, ...], *, listen: bool = False
@@ -288,6 +274,7 @@ class Channel(Component, ABC):
             signals=self.signals,
             style=self.style,
             sends=self.sends,
+            reacts=self.reacts,
             conversation_ends_after_s=self.conversation_ends_after_s,
         )
 

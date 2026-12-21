@@ -21,6 +21,7 @@ from nestor.modules.conversation import (
     Source,
 )
 from nestor.modules.household import Household
+from nestor.modules.identity import Speaker
 from nestor.modules.journal import Journal
 from nestor.modules.usage import CallPurpose, attribution
 from nestor.testing.cognition.model import ScriptedModel
@@ -141,3 +142,33 @@ async def test_without_a_summary_a_turn_reads_the_latest_events_from_a_turn_and_
     assert len(down.requests) == 4, "every answer past two exchanges tries again"
     assert len([r for r in caplog.records if "not summed up" in r.message]) == 1
     assert read_by_model(model, 4) == ["Q3", "R3", "Q4", "R4", "Q5"], "five events, the first an answer: left out"
+
+
+async def test_a_message_written_before_the_summed_up_answer_ended_is_read_after_the_summary(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """A person's message is written as it comes: its turn may open while the answer before it goes on. The summary
+    of the earlier turn takes none of the later one, wherever its events fall."""
+    conversations = make_agent().conversations
+    speaker = Speaker.account(MATHIS.id)
+    first = await conversations.turn(TELEGRAM, Medium.WRITTEN)
+    await first.said("Q1", Medium.WRITTEN, speaker)
+    second = await conversations.turn(TELEGRAM, Medium.WRITTEN)
+    await second.said("Q2", Medium.WRITTEN, speaker)
+    await first.answered("R1")
+    await second.answered("R2")
+    conversation = second.exchange.conversation_id
+    await journal.publish(
+        ConversationCompacted(
+            source="compaction",
+            session=TELEGRAM.session,
+            address=TELEGRAM,
+            conversation_id=conversation,
+            through=first.exchange.turn_id,
+            summary="Résumé",
+        )
+    )
+
+    read = [m.content for m in await conversations.history(TELEGRAM, conversation)]
+
+    assert read[1:] == ["Q2", "R2"] and read[0].endswith("Résumé")

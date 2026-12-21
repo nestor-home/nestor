@@ -1,6 +1,6 @@
 """The live stream: one per open page, everything the admin shows as it happens (Server-Sent Events). The journal's new
 entries the caller may read (`journal.read.*`), what the agent does (`agent.read`), and the caller's thread with Nestor
-(`agent.chat`): a message sent on any of their devices, Nestor writing, each message it sends, how far they read
+(`agent.chat`): each message they send on any of their devices, Nestor writing, each message it sends, how far they read
 it. A page tells whether the thread is in front of the person on it (`PUT /live/{stream}/viewing`): while one is,
 nothing rings on their devices."""
 
@@ -20,7 +20,6 @@ from nestor.admin.api.v1.security import Caller, allowed
 from nestor.admin.state import state
 from nestor.modules.accounts import Scope
 from nestor.modules.channels import ChatChannel
-from nestor.modules.journal import LogQuery
 
 router = APIRouter(tags=["live"])
 Listener = Annotated[
@@ -55,11 +54,7 @@ async def stream_live(
     reads = caller.principal.can(Scope.JOURNAL_READ_ALL) or caller.principal.can(Scope.JOURNAL_READ_OWN)
     feed = await Feed.of(admin, caller.principal, Filters(), caller.phrasebook) if reads else None
     resume = int(last_event_id) if last_event_id and last_event_id.isdigit() else after
-    if resume is None:
-        newest = await nestor.journal.log.read(LogQuery(limit=1, newest_first=True))
-        start = newest[0].position if newest else 0
-    else:
-        start = resume
+    start = await nestor.journal.last_position() if resume is None else resume
     return StreamingResponse(
         events(
             admin, caller, position=start, resumed=resume is not None, feed=feed, reading=_reading(nestor.chat, caller)

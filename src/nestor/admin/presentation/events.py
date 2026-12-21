@@ -55,7 +55,6 @@ from nestor.modules.connectors import ConnectionChanged, ConnectionCreated, Conn
 from nestor.modules.conversation import (
     About,
     AnswerAbandoned,
-    AnswerAttached,
     AnswerCut,
     AnswerFailed,
     AnswerWithheld,
@@ -171,7 +170,6 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         UserTurn,
         NotificationTurn,
         AssistantTurn,
-        AnswerAttached,
         AnswerAbandoned,
         AnswerFailed,
         AnswerCut,
@@ -346,11 +344,16 @@ class EventDescriber:
             AssistantTurn: lambda e: self._line(
                 e,
                 Message.of(
-                    "journal-assistant-interrupted" if e.interrupted else "journal-assistant-answered",
+                    "journal-assistant-interrupted"
+                    if e.interrupted
+                    else "journal-answer-voiced"
+                    if any(f.kind is AttachmentKind.VOICE for f in e.attachments)
+                    else "journal-assistant-answered",
                     assistant=self.assistant,
                 ),
                 detail=e.text,
                 channels=[e.address],
+                attachments=e.attachments,
             ),
             HandledAtHome: lambda e: self._line(
                 e,
@@ -403,17 +406,6 @@ class EventDescriber:
                 Message.of("journal-model-fell-back", model=e.model, fallback=e.fallback),
                 detail=e.error,
                 tone=Tone.WARNING,
-            ),
-            AnswerAttached: lambda e: self._line(
-                e,
-                Message.of(
-                    "journal-answer-voiced"
-                    if any(f.kind is AttachmentKind.VOICE for f in e.files)
-                    else "journal-answer-files",
-                    assistant=self.assistant,
-                    count=len(e.files),
-                ),
-                attachments=e.files,
             ),
             AnswerCut: lambda e: self._line(
                 e, Message.of("journal-answer-cut"), detail_message=Message.of("journal-detail-heard", heard=e.heard)

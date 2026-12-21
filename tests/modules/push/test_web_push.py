@@ -161,7 +161,7 @@ async def test_nothing_rings_for_their_own_words_nor_an_answer_they_stopped() ->
 
 async def test_an_answer_to_what_they_wrote_rings_and_their_words_do_not() -> None:
     async with Home("Le salon est allumé.") as home:
-        taken = home.web.say(
+        home.web.say(
             InboundMessage(
                 address=Address("web", "lea"),
                 sender=Sender("lea", person=LEA.id),
@@ -170,7 +170,6 @@ async def test_an_answer_to_what_they_wrote_rings_and_their_words_do_not() -> No
             )
         )
         await home.rung(1)
-        assert taken
     assert [m.body for _, m in home.shown()] == ["Le salon est allumé."] * 2
 
 

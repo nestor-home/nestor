@@ -128,7 +128,7 @@ class Notification:
 
 @dataclass(frozen=True, slots=True)
 class Outgoing:
-    """Files that go with a message: to send, and as the journal keeps them (`AnswerAttached`)."""
+    """Files that go with a message: to send, and as the journal keeps them (`AssistantTurn.attachments`)."""
 
     sent: tuple[Attachment, ...] = ()
     kept: tuple["Attached", ...] = ()

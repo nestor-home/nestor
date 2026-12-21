@@ -16,7 +16,7 @@ from nestor.adapters.channels.satellites.tools import DeviceTools
 from nestor.core import Capability
 from nestor.modules.channels import Address
 from nestor.modules.cognition.model import ToolCall
-from nestor.modules.cognition.tools import Risk, Toolbox, ToolCalled, ToolCompleted, ToolContext
+from nestor.modules.cognition.tools import Risk, Toolbox, ToolCalled, ToolCompleted, ToolContext, ToolProvider
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
     TOOLS,
@@ -29,6 +29,7 @@ from nestor.modules.satellites import (
     WakeWords,
     wire,
 )
+from nestor.testing.channels import InMemoryChannel
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
 from .test_link import CUISINE, MANIFEST, Socket, settle
@@ -49,13 +50,24 @@ KITCHEN = ToolContext(address=Address(CHANNEL, "cuisine"))
 UP = {"direction": "up"}
 
 
+class Devices(InMemoryChannel):
+    """A channel whose own tools are those of its linked devices."""
+
+    def __init__(self, links: dict[str, SatelliteLink]) -> None:
+        super().__init__(CHANNEL)
+        self.links = links
+
+    def tool_providers(self) -> list[ToolProvider]:
+        return [DeviceTools(self.links)]
+
+
 class Home:
     """The devices linked to the satellites channel, and a toolbox offering their tools."""
 
     def __init__(self, journal: Journal) -> None:
         self.journal = journal
         self.links: dict[str, SatelliteLink] = {}
-        self.toolbox = Toolbox(journal, channels={CHANNEL: [DeviceTools(self.links)]})
+        self.toolbox = Toolbox(journal, channels=[Devices(self.links)])
         self._running: list[asyncio.Task[LinkEnd]] = []
         self.sockets: dict[str, Socket] = {}
 

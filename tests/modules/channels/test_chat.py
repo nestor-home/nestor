@@ -1,5 +1,5 @@
-"""The web's thread, as its pages hear it: stopped, an answer keeps only the messages it sent, the one being written is
-abandoned; a page that cannot keep up is closed rather than holding everything."""
+"""The web's thread, as its pages hear it: whether Nestor writes and the tool it uses, until its answer ends or is
+stopped; how far the account read it; a page that cannot keep up is closed rather than holding everything."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -10,34 +10,33 @@ import nestor.modules.channels.chat
 from nestor.core import PersonId
 from nestor.modules.channels import (
     Address,
+    Answer,
     Assistant,
     ChatChannel,
     InboundMessage,
-    MessageEnd,
-    Received,
     Reply,
     Sender,
     ThreadSeen,
     Typing,
+    Working,
 )
 
 MATHIS = PersonId("mathis")
 
 
 class Writing(Reply):
-    """A message written in full, then a second one that never ends."""
+    """A message written in full, then a tool it uses, then nothing more until it is stopped."""
 
     def __init__(self) -> None:
-        self.heard: str | None = None
+        self.stopped = asyncio.Event()
 
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd]:
-        yield "Je regarde."
-        yield MessageEnd(last=False)
-        yield "Voici"
-        await asyncio.Event().wait()
+    async def __aiter__(self) -> AsyncIterator[Answer | Working]:
+        yield Answer("Je regarde.", last=False)
+        yield Working("web_search")
+        await self.stopped.wait()
 
     async def interrupt(self, heard: str) -> None:
-        self.heard = heard
+        self.stopped.set()
 
 
 class Answers(Assistant):
@@ -62,37 +61,29 @@ def message(web: ChatChannel) -> InboundMessage:
     return InboundMessage(address=web.thread(MATHIS), sender=Sender("a1", "Mathis", MATHIS), text="Cherche")
 
 
-async def test_stopping_keeps_the_messages_sent_and_abandons_the_one_being_written() -> None:
+async def test_its_pages_hear_nestor_write_and_the_tool_it_uses_until_it_is_stopped() -> None:
+    """Nothing of the answer itself: its messages are read from the journal."""
     reply = Writing()
     web, serving = await served(reply)
     page = web.open(MATHIS, "a1")
     web.say(message(web))
     heard: list[object] = []
-    while Typing(True) not in heard:
-        await asyncio.wait_for(page.changed(), 1)
-        heard += page.news()
-    await asyncio.sleep(0.01)
 
+    async def until(news: object) -> None:
+        while True:
+            changed = page.changed()  # before reading: nothing told meanwhile is missed
+            heard.extend(page.news())
+            if heard[-1] == news:
+                return
+            await asyncio.wait_for(changed.wait(), 1)
+
+    await until(Typing(True, Working("web_search")))
     await web.stop(MATHIS)
-    heard += page.news()
+    await until(Typing(False))
     await web.close()
     await serving
 
-    assert reply.heard == "Je regarde.", "the message sent, nothing of the one being written"
-    assert heard[-1] == Typing(False)
-
-
-async def test_a_message_taken_once_is_not_taken_again_before_it_is_logged() -> None:
-    web, serving = await served(Writing())
-    page = web.open(MATHIS, "a1")
-    sent = message(web)
-    taken = [web.say(sent), web.say(sent)]
-    heard = page.news()
-    await web.close()
-    await serving
-
-    assert taken == [True, False]
-    assert sum(isinstance(news, Received) for news in heard) == 1
+    assert heard == [Typing(False), Typing(True), Typing(True, Working("web_search")), Typing(False)]
 
 
 async def test_a_page_that_cannot_keep_up_is_closed_and_forgotten(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -101,10 +92,22 @@ async def test_a_page_that_cannot_keep_up_is_closed_and_forgotten(monkeypatch: p
     slow, other = web.open(MATHIS, "a1"), web.open(MATHIS, "a1")
     assert slow.news() == other.news() == [Typing(False)], "how the thread stands, first"
     for _ in range(3):
-        web.seen(MATHIS, 1)
+        web.seen(MATHIS, "a1", 1, 0)
     other.news()  # read
-    web.seen(MATHIS, 2)
+    web.seen(MATHIS, "a1", 2, 0)
     assert (slow.overflowed, slow.closed, web.page(slow.id)) == (True, True, None)
-    assert (other.closed, other.news()) == (False, [ThreadSeen(2)])
+    assert (other.closed, other.news()) == (False, [ThreadSeen(2, 0)])
+    await web.close()
+    await serving
+
+
+async def test_how_far_it_was_read_reaches_the_pages_of_that_account_only() -> None:
+    web, serving = await served(Writing())
+    mine, theirs = web.open(MATHIS, "a1"), web.open(MATHIS, "a2")
+    mine.news(), theirs.news()
+
+    web.seen(MATHIS, "a1", 7, 2)
+
+    assert (mine.news(), theirs.news()) == ([ThreadSeen(7, 2)], [])
     await web.close()
     await serving

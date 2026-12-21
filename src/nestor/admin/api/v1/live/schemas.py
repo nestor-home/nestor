@@ -3,15 +3,13 @@ from the journal (an entry, a message, a reaction) carry its position as their `
 (`Last-Event-ID`); the others say how things stand now, and a page that comes back hears them again: what the agent
 does, whether Nestor is writing in the thread, how far it was read."""
 
-from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, RootModel
 
 from nestor.admin.api.v1.agent.schemas import AgentActivityOut
-from nestor.admin.api.v1.chat.schemas import ChatMessageOut, ChatRole, ChatUnreadOut
+from nestor.admin.api.v1.chat.schemas import ChatMessageOut, ChatRole
 from nestor.admin.api.v1.journal.schemas import JournalItem
-from nestor.modules.channels import AttachmentKind
 
 
 class LiveHelloOut(BaseModel):
@@ -40,8 +38,8 @@ class LiveItemOut(BaseModel):
 
 
 class LiveMessageOut(BaseModel):
-    """A message of the caller's thread, logged or changed (files attached to an answer): the thread's message of the
-    same id takes its place."""
+    """A message of the caller's thread, as it is logged, whole: one they sent on any of their devices (the page that
+    sent it knows it by its id), or one of Nestor's, with its files."""
 
     type: Literal["message"] = "message"
     message: ChatMessageOut
@@ -57,23 +55,6 @@ class LiveReactionOut(BaseModel):
     emoji: str | None
 
 
-class LiveFileOut(BaseModel):
-    kind: AttachmentKind
-    media_type: str
-    name: str | None
-
-
-class LiveReceivedOut(BaseModel):
-    """A message the person sent on one of their devices was taken, under the id that device gave it: logged once its
-    turn opens."""
-
-    type: Literal["received"] = "received"
-    id: str
-    text: str
-    at: datetime
-    files: list[LiveFileOut]
-
-
 class LiveTypingOut(BaseModel):
     """Whether Nestor is writing in the thread, as on a messaging app: nothing of an answer shows before it is sent,
     each of its messages then comes whole (`message`). `tool`: what it began to use on the way, and `site`, the public
@@ -86,22 +67,17 @@ class LiveTypingOut(BaseModel):
 
 
 class LiveReadOut(BaseModel):
-    """How far the caller read their thread, and what Nestor wrote there since: at the start, when it moves (read on
-    another device too) and when Nestor writes."""
+    """How far the caller read their thread (`seen`, a position), and Nestor's messages there since (`unread`, counted
+    up to 100): at the start, when it moves (read on another device too) and when Nestor writes. The only source of
+    the unread count."""
 
     type: Literal["read"] = "read"
-    unread: ChatUnreadOut
+    seen: int
+    unread: int
 
 
 LiveEvent = Annotated[
-    LiveHelloOut
-    | LiveActivityOut
-    | LiveItemOut
-    | LiveMessageOut
-    | LiveReactionOut
-    | LiveReceivedOut
-    | LiveTypingOut
-    | LiveReadOut,
+    LiveHelloOut | LiveActivityOut | LiveItemOut | LiveMessageOut | LiveReactionOut | LiveTypingOut | LiveReadOut,
     Field(discriminator="type"),
 ]
 

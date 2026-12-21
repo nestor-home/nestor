@@ -18,12 +18,12 @@ from nestor.core import ContractError, PersonId, ProviderError
 from nestor.core.i18n import Locale
 from nestor.modules.channels import (
     Address,
+    Answer,
     Assistant,
     Attachment,
     AttachmentKind,
     InboundMessage,
     Medium,
-    MessageEnd,
     Reply,
     Sender,
     Signal,
@@ -270,10 +270,9 @@ async def test_a_reply_that_cannot_be_delivered_does_not_stop_the_chat(api: Fake
 class _Unheard(Reply):
     """An answer that never signals it was heard."""
 
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
+    async def __aiter__(self) -> AsyncIterator[Answer | Signal]:
         await asyncio.sleep(0.1)
-        yield "Voilà."
-        yield MessageEnd()
+        yield Answer("Voilà.")
 
     async def interrupt(self, heard: str) -> None: ...
 
@@ -514,13 +513,11 @@ class _LookingUp(Reply):
     def __init__(self, done: asyncio.Event) -> None:
         self._done = done
 
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
+    async def __aiter__(self) -> AsyncIterator[Answer | Signal]:
         yield Signal.HEARD
-        yield "Je regarde où en sont les tests."
-        yield MessageEnd()
+        yield Answer("Je regarde où en sont les tests.", last=False)
         await self._done.wait()
-        yield "Tout est vert."
-        yield MessageEnd()
+        yield Answer("Tout est vert.")
 
     async def interrupt(self, heard: str) -> None: ...
 

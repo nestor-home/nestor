@@ -217,8 +217,8 @@ class Surface:
     `tools` and `state` are short English phrases for the model: what it can do (speak aloud, show text, move its
     head), the names of the tools the devices there offer this turn, how it stands now (listening). `signals` are
     those it shows (`Signal`): a quick action is done without a word only where it can show it was done. `style` says
-    how to write for it, `sends` the attachments it can deliver, `conversation_ends_after_s` its own silence that ends
-    a conversation (`None`: the medium's)."""
+    how to write for it, `sends` the attachments it can deliver, `reacts` whether reactions show under its messages,
+    `conversation_ends_after_s` its own silence that ends a conversation (`None`: the medium's)."""
 
     name: str
     medium: Medium
@@ -230,6 +230,7 @@ class Surface:
     signals: frozenset[Signal] = frozenset()
     style: str = ""
     sends: frozenset[AttachmentKind] = frozenset()
+    reacts: bool = False
     conversation_ends_after_s: float | None = None
 
     @classmethod

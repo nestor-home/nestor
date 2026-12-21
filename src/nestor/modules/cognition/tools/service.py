@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from nestor.core import Component, ContractError, SessionId, shorten, stems
-from nestor.modules.channels import Attachment
+from nestor.modules.channels import Attachment, Channel, is_emoji
 from nestor.modules.cognition.model import ToolCall, ToolSpec
 from nestor.modules.cognition.tools.events import ToolCalled, ToolCompleted, ToolDeferred, ToolReturned
 from nestor.modules.cognition.tools.ports import InWriting, ToolProvider
@@ -22,6 +22,17 @@ logger = logging.getLogger(__name__)
 _by_name = operator.attrgetter("name")
 
 FIND_TOOLS = "find_tools"
+REACT = ToolSpec(
+    "react",
+    "React to the person's message with one emoji, shown under it as on a messaging app. When a reaction says all "
+    'there is to say (an acknowledgement, thanks, a simple "ok"), react and write nothing more: no message is sent. '
+    "Otherwise write as usual, with a reaction or without. Never describe the reaction in words.",
+    {
+        "type": "object",
+        "properties": {"emoji": {"type": "string", "description": "One emoji, such as 👍 ❤️ 😂 🙏"}},
+        "required": ["emoji"],
+    },
+)
 FOUND_AT_MOST = 8  # tools `find_tools` offers at once, the best matches first
 FOUND_CHARS = 160  # of each one's description, in what it answers: its whole schema comes with the next request
 
@@ -60,7 +71,8 @@ class Toolbox(Component):
       written to them rather than said in the room.
 
     A channel's own tools (`Channel.tool_providers`) are offered in the turns of its addresses only, whatever their
-    provider says: a satellite's gestures never reach a Telegram conversation, nor the web's in a satellite's.
+    provider says: a satellite's gestures never reach a Telegram conversation. So is `react`, where the channel shows
+    reactions (`Channel.reacts`), in a turn a person's message opened: the reaction goes to that message.
 
     The tools of a provider `on_demand` are offered in a conversation once `find_tools` found them there, or once the
     model called one by its name (it read of it earlier in the conversation, before a restart), for the rest of that
@@ -77,13 +89,15 @@ class Toolbox(Component):
         in_writing: InWriting | None = None,
         results: Results | None = None,
         blobs: BlobStore | None = None,
-        channels: Mapping[str, Sequence[ToolProvider]] | None = None,
+        channels: Iterable[Channel] = (),
     ) -> None:
-        """`channels`: the providers of each channel's own tools, by channel id (`Channel.tool_providers`)."""
+        """`channels`: those whose own tools it offers in their turns (`Channel.tool_providers`, `Channel.reacts`)."""
         self._journal, self._blobs = journal, blobs
         self._fixed = tuple(tools)
         self._providers = (*providers, *((results,) if results else ()))
-        self._channels = {channel: tuple(own) for channel, own in (channels or {}).items()}
+        self._channels = {channel.channel_id: channel for channel in channels}
+        self._own = {channel.channel_id: tuple(channel.tool_providers()) for channel in self._channels.values()}
+        self._reaction = Tool(spec=REACT, run=self._react, risk=Risk.WRITE)
         self.in_writing = in_writing  # set once built: it runs confirmed calls through this toolbox
         self._results = results
         self._late: set[asyncio.Task[None]] = set()  # deferred calls still running
@@ -268,8 +282,10 @@ class Toolbox(Component):
         here: list[Tool] = []
         if context is not None:
             here += (t for p in self._providers for t in p.tools_for(context))
-            own = self._channels.get(context.address.channel, ())
+            own = self._own.get(context.address.channel, ())
             here += (t for p in own for t in (*p.tools(), *p.tools_for(context)))
+            if context.message is not None and self._reacting(context):
+                here.append(self._reaction)
             here.sort(key=_by_name)
         for tool in (*everywhere, *here, *aside):
             if tool.name in found:
@@ -277,6 +293,21 @@ class Toolbox(Component):
             found[tool.name] = tool
         sees = context is not None and context.sees
         return {name: tool for name, tool in found.items() if sees or not tool.looks}, frozenset(t.name for t in aside)
+
+    def _reacting(self, context: ToolContext) -> Channel | None:
+        """The channel of `context`, when it shows reactions."""
+        channel = self._channels.get(context.address.channel)
+        return channel if channel is not None and channel.reacts else None
+
+    async def _react(self, arguments: Mapping[str, object], context: ToolContext) -> ToolOutput:
+        """React to the person's message the turn answers (offered only then)."""
+        emoji = str(arguments.get("emoji", "")).strip()
+        if not is_emoji(emoji):
+            raise ToolFailed(f"{emoji!r} is not one emoji")
+        channel = self._reacting(context)
+        assert channel is not None and context.message is not None  # offered only then
+        await channel.react(context.address, context.message, emoji)
+        return {"reacted": emoji}
 
     def _groups(self) -> list[str]:
         return [p.name for p in self._providers if p.on_demand]

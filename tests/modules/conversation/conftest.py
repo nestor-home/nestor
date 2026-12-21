@@ -1,6 +1,6 @@
 """A household, a journal and an agent wired with doubles: the conversation without any provider."""
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -9,7 +9,7 @@ import pytest
 
 from nestor.core import PersonId, utc_now
 from nestor.core.i18n import Locale
-from nestor.modules.channels import Address, InboundMessage, Medium, Sender, Surface, Surfaces
+from nestor.modules.channels import Address, Channel, InboundMessage, Medium, Sender, Surface, Surfaces
 from nestor.modules.cognition.model import LanguageModel
 from nestor.modules.cognition.tools import Results, Tool, Toolbox, ToolProvider
 from nestor.modules.conversation import (
@@ -95,7 +95,7 @@ def make_agent(journal: Journal) -> MakeAgent:
         models: ModelChoice | None = None,
         tools: Iterable[Tool] = (),
         providers: Iterable[ToolProvider] = (),
-        channel_tools: Mapping[str, Sequence[ToolProvider]] | None = None,
+        channels: Iterable[Channel] = (),
         context: Iterable[ContextProvider] = (),
         settings: AgentSettings | None = None,
         clock: Callable[[], datetime] = utc_now,
@@ -126,7 +126,7 @@ def make_agent(journal: Journal) -> MakeAgent:
                 [*providers, *([speakers] if speakers else ())],
                 results=results,
                 blobs=blobs,
-                channels=channel_tools,
+                channels=channels,
             ),
             surfaces=surfaces or on(),
             presence=presence,

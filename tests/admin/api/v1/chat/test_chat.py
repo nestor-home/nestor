@@ -1,6 +1,7 @@
-"""A person's thread with Nestor on the web: one per person, read backwards by pages; a message taken at once and the
-answer heard as it is written on every page they have open, with the tools Nestor begins to use on the way, and the
-files sent; what Nestor wrote to them on the web, and not elsewhere; and how far they read it, on every device."""
+"""A person's thread with Nestor on the web: one per person, read backwards by pages; each message, theirs and
+Nestor's, heard whole on every page they have open as it is logged, Nestor seen writing in between with the tools it
+begins to use, and the files sent; what Nestor wrote to them on the web, and not elsewhere; and how far they read it,
+on every device."""
 
 import asyncio
 import base64
@@ -25,13 +26,17 @@ from nestor.testing.channels import DEVIS, SONG
 from ....harness import Api, EventStream, Harness
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
-THREAD = ("received", "message", "reaction", "read", "typing")  # what a page hears of its thread
+THREAD = ("message", "reaction", "read", "typing")  # what a page hears of its thread
 
 
 async def heard(stream: EventStream, said: str) -> list[dict[str, Any]]:
-    """What the page hears of the thread from `said` taken until Nestor is done and what it sent is logged."""
+    """What the page hears of the thread until `said` is answered (Nestor wrote, or its page heard it logged, and Nestor
+    is done), and what Nestor sent is logged."""
     events: list[dict[str, Any]] = []
-    while not (any(e["type"] == "received" and e["id"] == said for e in events) and writing(events) is False):
+    while not (
+        (said in sent_by_them(events) or any(e["type"] == "typing" and e["typing"] for e in events))
+        and writing(events) is False
+    ):
         events.append((await stream.next(*THREAD, timeout_s=5))[1])
     while True:  # what it sent comes from the journal: soon after, or already there
         try:
@@ -49,12 +54,23 @@ def sent_by_nestor(events: list[dict[str, Any]]) -> list[str]:
     return [e["message"]["text"] for e in events if e["type"] == "message" and e["message"]["role"] != "person"]
 
 
+def sent_by_them(events: list[dict[str, Any]]) -> list[str]:
+    """The ids of the person's messages the page heard."""
+    return [e["message"]["id"] for e in events if e["type"] == "message" and e["message"]["role"] == "person"]
+
+
 async def send(api: Api, text: str = "", **body: Any) -> str:
-    """Write in the thread; the id the message is taken under."""
+    """Write in the thread; the id the message is logged under."""
     sent = {"id": uuid4().hex, "text": text, **body}
     response = await api.post("/api/v1/chat/messages", sent)
-    assert (response.status_code, response.json()) == (202, {"id": sent["id"]}), response.text
+    assert (response.status_code, response.content) == (202, b""), response.text
     return sent["id"]
+
+
+async def unread(api: Api) -> dict[str, Any]:
+    """How far the thread was read and what Nestor wrote since, as a page that opens hears it."""
+    async with EventStream(api) as page:
+        return (await page.next("read"))[1]
 
 
 async def say(api: Api, text: str = "", **body: Any) -> list[dict[str, Any]]:
@@ -79,13 +95,6 @@ async def test_nestor_is_seen_writing_then_each_message_comes_whole_without_its_
     sent, answer = thread["messages"]
     kinds = [e["type"] for e in events]
     assert kinds[:2] == ["read", "typing"] and not events[1]["typing"], "how the thread stands, first"
-    assert events[2] == {
-        "type": "received",
-        "id": sent["id"],
-        "text": "Allume le salon",
-        "at": events[2]["at"],
-        "files": [],
-    }, "every page shows the message at once, under the id its page gave it"
     assert [(e["typing"], e["tool"], e["site"]) for e in events if e["type"] == "typing"][1:] == [
         (True, None, None),
         (True, "lights", None),
@@ -94,12 +103,12 @@ async def test_nestor_is_seen_writing_then_each_message_comes_whole_without_its_
         (False, None, None),
     ], "writing, with the site a tool says it reads and nothing it does not say, then done"
     assert [e["message"] for e in events if e["type"] == "message"] == [sent, answer], "whole, as the thread reads them"
-    assert not any("text" in e and e["type"] != "received" for e in events), "nothing of the answer before it is sent"
+    assert not any("text" in e for e in events), "nothing of the answer before it is sent"
     assert [(m["role"], m["text"]) for m in thread["messages"]] == [
         ("person", "Allume le salon"),
         ("assistant", "C'est allumé."),
     ], "the tools it used are not part of the thread"
-    assert (thread["unread"]["session"], thread["before"]) == ("web:mathis", None)
+    assert (thread["seen"], thread["before"]) == (0, None)
 
 
 async def test_an_answer_no_model_could_write_stays_failed_in_the_chat(tmp_path: Path) -> None:
@@ -146,15 +155,13 @@ async def test_a_page_that_opens_while_nestor_writes_hears_it_at_once(tmp_path: 
                 events = await heard(late, said)
 
     assert not hello["resumed"]
-    assert [(e["type"], e.get("id"), e.get("typing")) for e in events][:3] == [
-        ("read", None, None),
-        ("received", said, None),
-        ("typing", None, True),
-    ], "as it stands, first"
+    assert [(e["type"], e.get("typing")) for e in events][:2] == [("read", None), ("typing", True)], (
+        "as it stands, first"
+    )
     assert sent_by_nestor(events) == [words]
 
 
-async def test_a_message_sent_again_under_its_id_is_taken_once(tmp_path: Path) -> None:
+async def test_a_message_sent_again_under_its_id_is_logged_and_answered_once(tmp_path: Path) -> None:
     async with Harness(tmp_path, chat=True, replies=("Une fois.", "Deux fois.")) as admin:
         api = await admin.api()
         body = {"id": uuid4().hex, "text": "Bonjour"}
@@ -178,7 +185,7 @@ async def test_a_message_sent_again_under_its_id_is_taken_once(tmp_path: Path) -
             await page.next("typing")
             logged = await api.post("/api/v1/chat/messages", {"id": before_a_restart.id, "text": "Avant"})
             with pytest.raises(TimeoutError):
-                await page.next("received", "typing", timeout_s=0.3)
+                await page.next("message", timeout_s=0.3)
         thread = (await api.get("/api/v1/chat")).json()
 
     assert [r.status_code for r in (first, again, later, logged)] == [202, 202, 202, 202]
@@ -186,22 +193,22 @@ async def test_a_message_sent_again_under_its_id_is_taken_once(tmp_path: Path) -
         ("person", "Bonjour"),
         ("assistant", "Une fois."),
         ("person", "Avant"),
-    ], "taken once, whether it was taken before the server started or since"
+    ], "logged once, whether it was before the server started or since"
 
 
-async def test_a_message_that_comes_while_nestor_writes_is_taken(tmp_path: Path) -> None:
+async def test_a_message_that_comes_while_nestor_writes_takes_over(tmp_path: Path) -> None:
     long = " ".join(f"mot{i}" for i in range(100))
     async with Harness(tmp_path, chat=True, replies=(long, "Libre."), word_delay_s=0.01) as admin:
         api = await admin.api()
         async with EventStream(api) as page:
             await page.next("hello")
             first = await send(api, "Raconte")
-            await page.next("typing")
+            await asyncio.sleep(0.2)  # being written
             second = await send(api, "Et alors ?")
             events = await heard(page, second)
 
-    assert [e["id"] for e in events if e["type"] == "received"] == [first, second], "taken, not refused"
-    assert "Libre." in sent_by_nestor(events)
+    assert sent_by_them(events) == [first, second], "taken, not refused"
+    assert sent_by_nestor(events) == ["Libre."], "what was being written is abandoned"
 
 
 async def test_stopping_abandons_what_was_being_written(tmp_path: Path) -> None:
@@ -233,7 +240,7 @@ async def test_reading_the_thread_on_one_device_is_heard_on_the_others(tmp_path:
             with pytest.raises(TimeoutError):
                 await hers.next("read", timeout_s=0.2)
 
-    assert (before["unread"]["unread"], after["unread"]) == (1, {"session": "web:mathis", "seen": last, "unread": 0})
+    assert (before["unread"], after) == (1, {"type": "read", "seen": last, "unread": 0})
 
 
 def turn_of(address: Address, text: str) -> AssistantTurn:
@@ -275,7 +282,7 @@ async def test_a_person_reads_and_writes_only_their_own_thread(tmp_path: Path) -
         hers = (await mathilde.get("/api/v1/chat")).json()
         nobody = await (await admin.api("robot")).get("/api/v1/chat")
 
-    assert (hers["unread"]["session"], hers["messages"], hers["unread"]["unread"]) == ("web:mathilde", [], 0)
+    assert (hers["seen"], hers["messages"]) == (0, [])
     assert (nobody.status_code, nobody.json()["error"]["code"]) == (403, "chat_needs_person")
 
 
@@ -319,7 +326,7 @@ async def test_a_document_and_an_audio_file_made_for_an_answer_are_served_with_i
     ], "by the names the tool gave them"
     assert [r.content for r in served] == [DEVIS.data, SONG.data]
     live = [e["message"] for e in events if e["type"] == "message" and e["message"]["id"] == answer["id"]]
-    assert live[-1] == answer, "the pages hear the answer again once its files are attached"
+    assert live == [answer], "the pages hear the answer once, with its files"
 
 
 async def test_a_message_says_something_in_a_file_the_server_can_read(tmp_path: Path) -> None:
@@ -356,7 +363,7 @@ async def test_nobody_else_reads_a_chat_through_the_journal_or_its_files(tmp_pat
         mathis = await admin.api()
         await say(mathis, "Mon secret", files=[photo])
         thread = (await mathis.get("/api/v1/chat")).json()
-        (sent, _), session = thread["messages"], thread["unread"]["session"]
+        (sent, _), session = thread["messages"], "web:mathis"
         mathilde = await admin.api("mathilde")
         journal = (await mathilde.get("/api/v1/journal", session=session)).json()["items"]
         file = await mathilde.get(f"/api/v1/journal/{sent['position']}/attachments/0")
@@ -398,28 +405,36 @@ async def test_what_nestor_brings_them_by_itself_reads_as_its_messages_and_what_
             ):
                 await admin.nestor.journal.publish(event)
         thread = (await api.get("/api/v1/chat")).json()
+        read = await unread(api)
 
     assert [(m["role"], m["text"]) for m in thread["messages"]][2:] == [("assistant", "Ton analyse est finie.")]
-    assert thread["unread"]["unread"] == 2, "the answer and the message it brought by itself"
+    assert read["unread"] == 2, "the answer and the message it brought by itself"
 
 
 async def test_how_far_a_thread_was_read_never_moves_back_and_unread_counts_what_came_after(tmp_path: Path) -> None:
     async with Harness(tmp_path, chat=True, replies=("Un.", "Deux.")) as admin:
         api = await admin.api()
         await say(api, "Premier")
-        first = (await api.get("/api/v1/chat")).json()
+        first = await unread(api)
         await say(api, "Second")
-        before = (await api.get("/api/v1/chat/unread")).json()
+        before = await unread(api)
         last = (await api.get("/api/v1/chat")).json()["messages"][-1]["position"]
-        read = (await api.post("/api/v1/chat/seen", {"position": last})).json()
-        back = (await api.post("/api/v1/chat/seen", {"position": 1})).json()
+        async with EventStream(api) as page:
+            await page.next("read")
+            marked = await api.post("/api/v1/chat/seen", {"position": last})
+            _, read = await page.next("read")
+            await api.post("/api/v1/chat/seen", {"position": 1})
+            _, back = await page.next("read")
+        seen = (await api.get("/api/v1/chat")).json()["seen"]
         await admin.account("mathilde", Role.MEMBER, "mathilde")
-        hers = (await (await admin.api("mathilde")).get("/api/v1/chat/unread")).json()
+        hers = await unread(await admin.api("mathilde"))
 
-    assert first["unread"] == {"session": "web:mathis", "seen": 0, "unread": 1}
-    assert before == {"session": "web:mathis", "seen": 0, "unread": 2}
-    assert read == back == {"session": "web:mathis", "seen": last, "unread": 0}, "an older position never moves it back"
-    assert hers == {"session": "web:mathilde", "seen": 0, "unread": 0}, "each reads their own"
+    assert (first["seen"], first["unread"]) == (0, 1)
+    assert (before["seen"], before["unread"]) == (0, 2)
+    assert marked.status_code == 204
+    assert read == back == {"type": "read", "seen": last, "unread": 0}, "an older position never moves it back"
+    assert seen == last
+    assert (hers["seen"], hers["unread"]) == (0, 0), "each reads their own"
 
 
 def test_a_file_is_measured_as_sent_not_as_its_base64() -> None:
@@ -482,6 +497,7 @@ async def test_nestor_may_only_react_and_then_no_message_is_sent(tmp_path: Path)
             said = await send(api, "Merci !")
             events = await heard(page, said)
         thread = (await api.get("/api/v1/chat")).json()
+        read = await unread(api)
 
     [reaction] = [e for e in events if e["type"] == "reaction"]
     assert (reaction["message"], reaction["by"], reaction["emoji"]) == (said, "assistant", "🙏")
@@ -489,7 +505,7 @@ async def test_nestor_may_only_react_and_then_no_message_is_sent(tmp_path: Path)
     assert [(m["role"], m["text"], m["reactions"]) for m in thread["messages"]] == [
         ("person", "Merci !", [{"by": "assistant", "emoji": "🙏"}])
     ]
-    assert thread["unread"]["unread"] == 0, "nothing to read: nothing rings"
+    assert read["unread"] == 0, "nothing to read: nothing rings"
 
 
 async def test_a_message_answers_another_which_the_thread_quotes_and_nestor_reads(tmp_path: Path) -> None:

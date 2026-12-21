@@ -8,6 +8,7 @@ from nestor.modules.channels import AttachmentKind, Exchange, Quoted
 from nestor.modules.cognition.model import Document, Image, Message, Role, ToolCall
 from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolDeferred
 from nestor.modules.conversation.events import (
+    AnswerAbandoned,
     AnswerCut,
     AnswerWithheld,
     AssistantTurn,
@@ -19,12 +20,17 @@ from nestor.modules.conversation.types import Attached, Handled, Notification
 from nestor.modules.identity import Identified, Speaker
 from nestor.modules.journal import FileRef
 
+ABANDONED = (
+    "[Your answer stopped here, cut short by them: what you were still writing was never sent; what you sent before "
+    "and what your tools did stand]"
+)
 QUOTE_CHARS = 500  # of the message a message answers, as the model reads it
 IMAGE_BYTES = 5_000_000  # the most providers take for one image (Anthropic): a larger one is only mentioned
 HISTORY_EVENTS = (
     UserTurn,
     NotificationTurn,
     AssistantTurn,
+    AnswerAbandoned,
     AnswerCut,
     AnswerWithheld,
     HandledAtHome,
@@ -36,6 +42,7 @@ type HistoryEvent = (
     UserTurn
     | NotificationTurn
     | AssistantTurn
+    | AnswerAbandoned
     | AnswerCut
     | AnswerWithheld
     | HandledAtHome
@@ -72,11 +79,14 @@ def opens(event: object) -> TypeGuard[UserTurn | NotificationTurn]:
 
 
 def after[E: InExchange](events: Sequence[E], through: str | None) -> list[E]:
-    """The events of one conversation, in order, after those of turn `through`, the last its summary covers (the
-    events of a turn follow each other: one turn at a time per session). All of them when nothing is summed up or when
-    that turn is earlier than they are."""
-    covered = [i for i, e in enumerate(events) if e.exchange is not None and e.exchange.turn_id == through]
-    return list(events[covered[-1] + 1 :] if covered else events)
+    """The events of one conversation, in order, without those of turn `through`, the last its summary covers, nor of
+    the turns opened before it: a person's message is written as it comes, so a turn may open while the one before it
+    goes on, and its events mix with that one's. All of them when nothing is summed up, but for that turn's."""
+    opened = [e.exchange.turn_id for e in events if opens(e)]
+    if through in opened:  # with those opened before it, and what is left of turns opened earlier than `events`
+        later = set(opened) - set(opened[: opened.index(through) + 1])  # a turn may open twice (words in a second go)
+        return [e for e in events if e.exchange is None or e.exchange.turn_id in later]
+    return [e for e in events if e.exchange is None or e.exchange.turn_id != through]
 
 
 def from_a_turn[E](events: Sequence[E]) -> list[E]:
@@ -242,6 +252,8 @@ def to_messages(
             messages.append(Message(role=Role.ASSISTANT, content=text))
         elif isinstance(event, HandledAtHome):  # what the home did for the turn: the model knows it
             messages.append(Message.user(_done_at_home(event)))
+        elif isinstance(event, AnswerAbandoned):  # cut short by them: the model knows what they saw of it
+            messages.append(Message.user(ABANDONED))
         elif isinstance(event, ToolCalled) and (result := results.get(event.call_id)):
             call = ToolCall(event.call_id, event.name, event.arguments)
             before = messages[-1] if messages else None

@@ -44,9 +44,6 @@ ALREADY_TOLD = """You already wrote to them about this; what you told them, olde
 Tell only what is new or has changed since (another offer, a lower price, something that ended): what they already \
 know is not news."""
 
-STEERED = """Their new message interrupted your answer to the previous one: what you wrote of it was seen, and what \
-your tools did stands. Answer with both in mind, without starting over."""
-
 REACTED = """Reactions since your last turn, as on a messaging app: they ask for no answer of their own; keep them in \
 mind when they matter.
 {reactions}"""

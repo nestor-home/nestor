@@ -60,11 +60,14 @@ class NotificationTurn(Event, event_type="conversation.turn.notification"):
 class AssistantTurn(Event, event_type="conversation.turn.assistant"):
     """What the user actually received: on voice, only the part played before an interruption. In the turn it
     answers: a person's message, or a notification of Nestor's (an unprompted message), whose `private` it carries:
-    all that may show of it where others may see (a notification on a locked phone)."""
+    all that may show of it where others may see (a notification on a locked phone). `attachments`: the files that
+    went with it, kept like the files people send: its recording when it went as a voice message, what tools made
+    for it (a picture)."""
 
     address: Address
     text: str
     interrupted: bool = False
+    attachments: tuple[Attached, ...] = ()
     exchange: Exchange | None = None  # None outside a turn: composed, or cut before its turn began
     private: str | None = None
 
@@ -110,8 +113,9 @@ class AnswerFailed(Event, event_type="conversation.turn.failed"):
 
 
 class AnswerAbandoned(Event, event_type="conversation.turn.abandoned"):
-    """A written answer stopped before it was over: the person wrote again (the next turn answers both: steering) or
-    stopped it. What was still being written was dropped, never sent; the answer's messages sent before stand."""
+    """A written answer stopped before it was over: the person wrote again (the next turn answers it all: steering) or
+    stopped it. What was still being written was dropped, never sent; the answer's messages sent before stand, and so
+    does what its tools did. The model reads it in the conversation, where it happened."""
 
     address: Address
     exchange: Exchange
@@ -145,12 +149,3 @@ class AnswerCut(Event, event_type="conversation.turn.cut"):
     answer: str  # id of the AssistantTurn
     heard: str
     exchange: Exchange | None = None  # the turn of the answer it cuts
-
-
-class AnswerAttached(Event, event_type="conversation.turn.attached"):
-    """Files went out with an answer, kept like the files people send: its recording when it went out as a voice
-    message, what tools made for it (a picture)."""
-
-    answer: str  # id of the AssistantTurn
-    files: tuple[Attached, ...]
-    exchange: Exchange | None = None
