@@ -1,8 +1,9 @@
 /**
  * Where a message is written, as in Messages: the clip beside a round field that grows with the text, the buttons at
  * the field's foot, on the middle of a single line. Files come by the clip, a drop or a paste, a voice message is
- * recorded in place; the microphone becomes the send button as soon as there is something to send. Enter sends, Shift+Enter goes to the line; while the answer is written, the send button stops
- * it. The draft is kept in the browser until it is sent.
+ * recorded in place; the microphone becomes the send button as soon as there is something to send, Stop while the
+ * answer is written and nothing is. Enter sends, Shift+Enter goes to the line; a message sent while Nestor writes
+ * interrupts and steers him. The draft is kept in the browser until it is sent.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -99,7 +100,7 @@ export function Composer({
   const submit = async (voice?: PendingFile) => {
     const words = input.current?.text().trim() ?? "";
     const all = voice ? [...files, voice] : files;
-    if (answering || sending || !(words || all.length)) return;
+    if (sending || !(words || all.length)) return;
     setSending(true);
     const sent = await onSend({ text: words, files: all.map((f) => f.file) });
     setSending(false);
@@ -207,25 +208,7 @@ export function Composer({
                 </Button>
               </Hint>
             ) : null}
-            {answering ? (
-              <Hint label={t("chat-stop")}>
-                <Button size="icon" onClick={onStop} aria-label={t("chat-stop")} className="rounded-full">
-                  <Square className="size-3 fill-current" />
-                </Button>
-              </Hint>
-            ) : empty ? (
-              <Hint label={t("chat-record")}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => void recorder.start()}
-                  aria-label={t("chat-record")}
-                  className="rounded-full"
-                >
-                  <Mic />
-                </Button>
-              </Hint>
-            ) : (
+            {!empty ? (
               <Hint label={t("chat-send")}>
                 <Button
                   variant="accent"
@@ -236,6 +219,24 @@ export function Composer({
                   className="rounded-full"
                 >
                   <ArrowUp className="size-4.5" />
+                </Button>
+              </Hint>
+            ) : answering ? (
+              <Hint label={t("chat-stop")}>
+                <Button size="icon" onClick={onStop} aria-label={t("chat-stop")} className="rounded-full">
+                  <Square className="size-3 fill-current" />
+                </Button>
+              </Hint>
+            ) : (
+              <Hint label={t("chat-record")}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => void recorder.start()}
+                  aria-label={t("chat-record")}
+                  className="rounded-full"
+                >
+                  <Mic />
                 </Button>
               </Hint>
             )}

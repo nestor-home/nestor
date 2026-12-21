@@ -120,6 +120,19 @@ describe("the thread", () => {
     await waitFor(() => expect(screen.queryByRole("status", { name: /Richie/ })).not.toBeInTheDocument());
   });
 
+  it("lets one write while the agent writes: Stop until there is something to send, which then goes", async () => {
+    const user = userEvent.setup();
+    const { stream } = renderApp("/chat");
+    const thread = await screen.findByRole("list", { name: "Messages with Richie" });
+    stream.live(typing());
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
+    act(() => screen.getByRole("textbox", { name: "Message Richie" }).focus());
+    await user.keyboard("Actually, the other room");
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(await within(thread).findByText("Actually, the other room")).toBeInTheDocument();
+  });
+
   it("goes back in time, page by page, as far as the first message", async () => {
     const user = userEvent.setup();
     renderApp("/chat");
