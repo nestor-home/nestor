@@ -86,7 +86,7 @@ async def mark_chat_seen(request: Request, chat: Chat, body: ChatSeenIn) -> Chat
     """The page showed the thread up to `position`; never moves back. The account's other pages hear it (`read`)."""
     nestor = state(request).nestor
     seen = await nestor.read_marks.mark(chat.account, body.position)
-    chat.web.seen(chat.person.id, chat.account, seen)
+    chat.web.seen(chat.person.id, seen)
     return await chat.thread.unread(nestor.journal.log, seen)
 
 

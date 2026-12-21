@@ -87,10 +87,10 @@ async def test_a_page_that_cannot_keep_up_is_closed_and_forgotten(monkeypatch: p
     slow, other = web.open(MATHIS, "a1"), web.open(MATHIS, "a1")
     assert slow.news() == other.news() == [Typing(False)], "how the thread stands, first"
     for _ in range(3):
-        web.seen(MATHIS, "a1", 1)
+        web.seen(MATHIS, 1)
     other.news()  # read
-    web.seen(MATHIS, "a1", 2)
+    web.seen(MATHIS, 2)
     assert (slow.overflowed, slow.closed, web.page(slow.id)) == (True, True, None)
-    assert (other.closed, other.news()) == (False, [ThreadSeen("a1", 2)])
+    assert (other.closed, other.news()) == (False, [ThreadSeen(2)])
     await web.close()
     await serving

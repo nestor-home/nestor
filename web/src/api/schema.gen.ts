@@ -2350,7 +2350,7 @@ export interface components {
             price: string | null;
             /** Duration Ms */
             duration_ms: number;
-            outcome: components["schemas"]["nestor__modules__usage__types__Outcome"];
+            outcome: components["schemas"]["Outcome"];
             purpose: components["schemas"]["CallPurpose"];
             person: components["schemas"]["PersonRef"] | null;
             /** Channel */
@@ -3275,86 +3275,10 @@ export interface components {
             activity: components["schemas"]["AgentActivityOut"];
         };
         /**
-         * LiveAnswerEndedOut
-         * @description The answer to `said` is over: done, stopped, failed (the thread says it), or cut short by a newer message.
-         */
-        LiveAnswerEndedOut: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "answer.ended";
-            /** Said */
-            said: string;
-            outcome: components["schemas"]["nestor__modules__channels__chat__Outcome"];
-        };
-        /**
-         * LiveAnswerMessageOut
-         * @description A message of the answer is complete; `id`: the thread's message it becomes; `last`: no other follows.
-         */
-        LiveAnswerMessageOut: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "answer.message";
-            /** Said */
-            said: string;
-            /** Id */
-            id: string | null;
-            /** Last */
-            last: boolean;
-        };
-        /**
-         * LiveAnswerStartedOut
-         * @description Nestor began answering the message `said`: it is writing.
-         */
-        LiveAnswerStartedOut: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "answer.started";
-            /** Said */
-            said: string;
-        };
-        /**
-         * LiveAnswerTextOut
-         * @description Words of the message being written in the answer to `said`.
-         */
-        LiveAnswerTextOut: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "answer.text";
-            /** Said */
-            said: string;
-            /** Text */
-            text: string;
-        };
-        /**
-         * LiveAnswerWorkingOut
-         * @description A tool Nestor began to use between two messages of its answer; `site`: the public site it reads.
-         */
-        LiveAnswerWorkingOut: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "answer.working";
-            /** Said */
-            said: string;
-            /** Tool */
-            tool: string;
-            /** Site */
-            site: string | null;
-        };
-        /**
          * LiveEventOut
          * @description One event of the live stream, the `data` of a Server-Sent Event.
          */
-        LiveEventOut: components["schemas"]["LiveHelloOut"] | components["schemas"]["LiveActivityOut"] | components["schemas"]["LiveItemOut"] | components["schemas"]["LiveMessageOut"] | components["schemas"]["LiveReceivedOut"] | components["schemas"]["LiveAnswerStartedOut"] | components["schemas"]["LiveAnswerTextOut"] | components["schemas"]["LiveAnswerWorkingOut"] | components["schemas"]["LiveAnswerMessageOut"] | components["schemas"]["LiveAnswerEndedOut"] | components["schemas"]["LiveReadOut"];
+        LiveEventOut: components["schemas"]["LiveHelloOut"] | components["schemas"]["LiveActivityOut"] | components["schemas"]["LiveItemOut"] | components["schemas"]["LiveMessageOut"] | components["schemas"]["LiveReceivedOut"] | components["schemas"]["LiveTypingOut"] | components["schemas"]["LiveReadOut"];
         /** LiveFileOut */
         LiveFileOut: {
             kind: components["schemas"]["AttachmentKind"];
@@ -3365,7 +3289,7 @@ export interface components {
         };
         /**
          * LiveHelloOut
-         * @description First, on every connection: what stands now follows (the agent, the answers being written, the thread's unread),
+         * @description First, on every connection: what stands now follows (the agent, whether Nestor writes, the thread's unread),
          *     then everything as it happens. `stream`: what the page tells whether the thread is in front of the person by
          *     (`PUT /live/{stream}/viewing`), when the caller has a thread; `resumed`: it goes on after `Last-Event-ID`, nothing
          *     logged since was missed; else the page reads again what it shows.
@@ -3441,6 +3365,25 @@ export interface components {
             at: string;
             /** Files */
             files: components["schemas"]["LiveFileOut"][];
+        };
+        /**
+         * LiveTypingOut
+         * @description Whether Nestor is writing in the thread, as on a messaging app: nothing of an answer shows before it is sent,
+         *     each of its messages then comes whole (`message`). `tool`: what it began to use on the way, and `site`, the public
+         *     site it reads. Stopped or cut short by a newer message, an answer being written is abandoned: it only stops.
+         */
+        LiveTypingOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "typing";
+            /** Typing */
+            typing: boolean;
+            /** Tool */
+            tool: string | null;
+            /** Site */
+            site: string | null;
         };
         /** LiveViewingIn */
         LiveViewingIn: {
@@ -3734,6 +3677,11 @@ export interface components {
             /** Channel */
             channel: string;
         };
+        /**
+         * Outcome
+         * @enum {string}
+         */
+        Outcome: "ok" | "failed" | "cancelled";
         /** OutcomeOut */
         OutcomeOut: {
             /** Ok */
@@ -4803,16 +4751,6 @@ export interface components {
             /** Pending Changes */
             pending_changes: string[];
         };
-        /**
-         * Outcome
-         * @enum {string}
-         */
-        nestor__modules__channels__chat__Outcome: "done" | "stopped" | "failed" | "interrupted";
-        /**
-         * Outcome
-         * @enum {string}
-         */
-        nestor__modules__usage__types__Outcome: "ok" | "failed" | "cancelled";
     };
     responses: never;
     parameters: never;
@@ -16438,22 +16376,19 @@ export const intervalValues: ReadonlyArray<FlattenedDeepRequired<components>["sc
 export const invitationStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["InvitationStatus"]> = ["pending", "accepted", "expired", "revoked"];
 export const kindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Kind"]> = ["conversation", "delivery", "tool", "task", "alert", "memory", "connection", "presence", "satellite", "voice", "observation", "account", "usage", "other"];
 export const liveActivityOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveActivityOut"]["type"]> = ["activity"];
-export const liveAnswerEndedOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveAnswerEndedOut"]["type"]> = ["answer.ended"];
-export const liveAnswerMessageOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveAnswerMessageOut"]["type"]> = ["answer.message"];
-export const liveAnswerStartedOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveAnswerStartedOut"]["type"]> = ["answer.started"];
-export const liveAnswerTextOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveAnswerTextOut"]["type"]> = ["answer.text"];
-export const liveAnswerWorkingOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveAnswerWorkingOut"]["type"]> = ["answer.working"];
 export const liveHelloOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveHelloOut"]["type"]> = ["hello"];
 export const liveItemOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveItemOut"]["type"]> = ["item"];
 export const liveMessageOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveMessageOut"]["type"]> = ["message"];
 export const liveReadOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveReadOut"]["type"]> = ["read"];
 export const liveReceivedOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveReceivedOut"]["type"]> = ["received"];
+export const liveTypingOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveTypingOut"]["type"]> = ["typing"];
 export const locationValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Location"]> = ["home", "place"];
 export const mediumValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Medium"]> = ["spoken", "written"];
 export const mentionKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MentionKind"]> = ["person", "room", "device", "executor", "connection", "task"];
 export const modelTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ModelType"]> = ["language", "embedding", "speaker", "transcription", "speech", "image"];
 export const nestorToolsValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["NestorTools"]> = ["none", "passed", "configured"];
 export const offValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Off"]> = ["switched_off", "quiet_hours", "someone_home"];
+export const outcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Outcome"]> = ["ok", "failed", "cancelled"];
 export const pairingMethodValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PairingMethod"]> = ["device_code.display", "device_code.speech", "enrollment.input", "enrollment.provisioning", "enrollment.qr"];
 export const periodValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Period"]> = ["today", "7d", "30d", "month", "90d"];
 export const problemValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Problem"]> = ["too_short", "too_quiet", "too_loud", "other_voice"];
@@ -16479,5 +16414,3 @@ export const unitValues: ReadonlyArray<FlattenedDeepRequired<components>["schema
 export const updateStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["UpdateState"]> = ["current", "available", "installing", "failed"];
 export const wakeEngineValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["WakeEngine"]> = ["keywords", "model", "none"];
 export const wakeSensitivityValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["WakeSensitivity"]> = ["low", "balanced", "high"];
-export const nestor__modules__channels__chat__OutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["nestor__modules__channels__chat__Outcome"]> = ["done", "stopped", "failed", "interrupted"];
-export const nestor__modules__usage__types__OutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["nestor__modules__usage__types__Outcome"]> = ["ok", "failed", "cancelled"];

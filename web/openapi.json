@@ -15985,7 +15985,7 @@
             "title": "Duration Ms"
           },
           "outcome": {
-            "$ref": "#/components/schemas/nestor__modules__usage__types__Outcome"
+            "$ref": "#/components/schemas/Outcome"
           },
           "purpose": {
             "$ref": "#/components/schemas/CallPurpose"
@@ -18895,149 +18895,6 @@
         "title": "LiveActivityOut",
         "description": "What the agent is doing, once at the start then on every change (with `agent.read`)."
       },
-      "LiveAnswerEndedOut": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "answer.ended",
-            "title": "Type",
-            "default": "answer.ended"
-          },
-          "said": {
-            "type": "string",
-            "title": "Said"
-          },
-          "outcome": {
-            "$ref": "#/components/schemas/nestor__modules__channels__chat__Outcome"
-          }
-        },
-        "type": "object",
-        "required": [
-          "said",
-          "outcome"
-        ],
-        "title": "LiveAnswerEndedOut",
-        "description": "The answer to `said` is over: done, stopped, failed (the thread says it), or cut short by a newer message."
-      },
-      "LiveAnswerMessageOut": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "answer.message",
-            "title": "Type",
-            "default": "answer.message"
-          },
-          "said": {
-            "type": "string",
-            "title": "Said"
-          },
-          "id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Id"
-          },
-          "last": {
-            "type": "boolean",
-            "title": "Last"
-          }
-        },
-        "type": "object",
-        "required": [
-          "said",
-          "id",
-          "last"
-        ],
-        "title": "LiveAnswerMessageOut",
-        "description": "A message of the answer is complete; `id`: the thread's message it becomes; `last`: no other follows."
-      },
-      "LiveAnswerStartedOut": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "answer.started",
-            "title": "Type",
-            "default": "answer.started"
-          },
-          "said": {
-            "type": "string",
-            "title": "Said"
-          }
-        },
-        "type": "object",
-        "required": [
-          "said"
-        ],
-        "title": "LiveAnswerStartedOut",
-        "description": "Nestor began answering the message `said`: it is writing."
-      },
-      "LiveAnswerTextOut": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "answer.text",
-            "title": "Type",
-            "default": "answer.text"
-          },
-          "said": {
-            "type": "string",
-            "title": "Said"
-          },
-          "text": {
-            "type": "string",
-            "title": "Text"
-          }
-        },
-        "type": "object",
-        "required": [
-          "said",
-          "text"
-        ],
-        "title": "LiveAnswerTextOut",
-        "description": "Words of the message being written in the answer to `said`."
-      },
-      "LiveAnswerWorkingOut": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "answer.working",
-            "title": "Type",
-            "default": "answer.working"
-          },
-          "said": {
-            "type": "string",
-            "title": "Said"
-          },
-          "tool": {
-            "type": "string",
-            "title": "Tool"
-          },
-          "site": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Site"
-          }
-        },
-        "type": "object",
-        "required": [
-          "said",
-          "tool",
-          "site"
-        ],
-        "title": "LiveAnswerWorkingOut",
-        "description": "A tool Nestor began to use between two messages of its answer; `site`: the public site it reads."
-      },
       "LiveEventOut": {
         "oneOf": [
           {
@@ -19056,19 +18913,7 @@
             "$ref": "#/components/schemas/LiveReceivedOut"
           },
           {
-            "$ref": "#/components/schemas/LiveAnswerStartedOut"
-          },
-          {
-            "$ref": "#/components/schemas/LiveAnswerTextOut"
-          },
-          {
-            "$ref": "#/components/schemas/LiveAnswerWorkingOut"
-          },
-          {
-            "$ref": "#/components/schemas/LiveAnswerMessageOut"
-          },
-          {
-            "$ref": "#/components/schemas/LiveAnswerEndedOut"
+            "$ref": "#/components/schemas/LiveTypingOut"
           },
           {
             "$ref": "#/components/schemas/LiveReadOut"
@@ -19080,16 +18925,12 @@
           "propertyName": "type",
           "mapping": {
             "activity": "#/components/schemas/LiveActivityOut",
-            "answer.ended": "#/components/schemas/LiveAnswerEndedOut",
-            "answer.message": "#/components/schemas/LiveAnswerMessageOut",
-            "answer.started": "#/components/schemas/LiveAnswerStartedOut",
-            "answer.text": "#/components/schemas/LiveAnswerTextOut",
-            "answer.working": "#/components/schemas/LiveAnswerWorkingOut",
             "hello": "#/components/schemas/LiveHelloOut",
             "item": "#/components/schemas/LiveItemOut",
             "message": "#/components/schemas/LiveMessageOut",
             "read": "#/components/schemas/LiveReadOut",
-            "received": "#/components/schemas/LiveReceivedOut"
+            "received": "#/components/schemas/LiveReceivedOut",
+            "typing": "#/components/schemas/LiveTypingOut"
           }
         }
       },
@@ -19152,7 +18993,7 @@
           "resumed"
         ],
         "title": "LiveHelloOut",
-        "description": "First, on every connection: what stands now follows (the agent, the answers being written, the thread's unread),\nthen everything as it happens. `stream`: what the page tells whether the thread is in front of the person by\n(`PUT /live/{stream}/viewing`), when the caller has a thread; `resumed`: it goes on after `Last-Event-ID`, nothing\nlogged since was missed; else the page reads again what it shows."
+        "description": "First, on every connection: what stands now follows (the agent, whether Nestor writes, the thread's unread),\nthen everything as it happens. `stream`: what the page tells whether the thread is in front of the person by\n(`PUT /live/{stream}/viewing`), when the caller has a thread; `resumed`: it goes on after `Last-Event-ID`, nothing\nlogged since was missed; else the page reads again what it shows."
       },
       "LiveItemOut": {
         "properties": {
@@ -19249,6 +19090,50 @@
         ],
         "title": "LiveReceivedOut",
         "description": "A message the person sent on one of their devices was taken, under the id that device gave it: logged once its\nturn opens."
+      },
+      "LiveTypingOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "typing",
+            "title": "Type",
+            "default": "typing"
+          },
+          "typing": {
+            "type": "boolean",
+            "title": "Typing"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site"
+          }
+        },
+        "type": "object",
+        "required": [
+          "typing",
+          "tool",
+          "site"
+        ],
+        "title": "LiveTypingOut",
+        "description": "Whether Nestor is writing in the thread, as on a messaging app: nothing of an answer shows before it is sent,\neach of its messages then comes whole (`message`). `tool`: what it began to use on the way, and `site`, the public\nsite it reads. Stopped or cut short by a newer message, an answer being written is abandoned: it only stops."
       },
       "LiveViewingIn": {
         "properties": {
@@ -19974,6 +19859,15 @@
         ],
         "title": "OriginOut",
         "description": "Where something was asked for: a task, an alert."
+      },
+      "Outcome": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "failed",
+          "cancelled"
+        ],
+        "title": "Outcome"
       },
       "OutcomeOut": {
         "properties": {
@@ -23062,25 +22956,6 @@
           "pending_changes"
         ],
         "title": "WrittenOut"
-      },
-      "nestor__modules__channels__chat__Outcome": {
-        "type": "string",
-        "enum": [
-          "done",
-          "stopped",
-          "failed",
-          "interrupted"
-        ],
-        "title": "Outcome"
-      },
-      "nestor__modules__usage__types__Outcome": {
-        "type": "string",
-        "enum": [
-          "ok",
-          "failed",
-          "cancelled"
-        ],
-        "title": "Outcome"
       }
     }
   }

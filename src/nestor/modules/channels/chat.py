@@ -58,9 +58,8 @@ class Typing:
 
 @dataclass(frozen=True, slots=True)
 class ThreadSeen:
-    """The account read its thread up to `position`."""
+    """The thread was read up to `position`, on one of its pages: each page tells how far its own account read it."""
 
-    account: str
     position: int
 
 
@@ -167,8 +166,7 @@ class _Thread:
 
     def tell(self, news: ThreadNews) -> None:
         for page in list(self.pages):
-            if not isinstance(news, ThreadSeen) or news.account == page.account:
-                page.tell(news)
+            page.tell(news)
 
     def typing(self) -> None:
         self.tell(self.state)
@@ -249,10 +247,10 @@ class ChatChannel(Channel):
     def page(self, page_id: str) -> Page | None:
         return self._pages.get(page_id)
 
-    def seen(self, person: PersonId, account: str, position: int) -> None:
-        """`account` read `person`'s thread up to `position`: its other pages hear it."""
+    def seen(self, person: PersonId, position: int) -> None:
+        """`person`'s thread was read up to `position` on one of its pages: the others hear it."""
         if (thread := self._threads.get(person)) is not None:
-            thread.tell(ThreadSeen(account, position))
+            thread.tell(ThreadSeen(position))
 
     def viewing(self, person: PersonId) -> bool:
         """Whether one of `person`'s pages has their thread in front of them."""

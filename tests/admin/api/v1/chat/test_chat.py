@@ -13,12 +13,13 @@ import pytest
 from pydantic import ValidationError
 
 from nestor.admin.api.v1.chat.schemas import FILE_LIMIT, ChatFileIn
-from nestor.core import PersonId
+from nestor.core import PersonId, SessionId
 from nestor.modules.accounts import Role
-from nestor.modules.channels import Address, Exchange
+from nestor.modules.channels import Address, Exchange, Medium
 from nestor.modules.cognition.model import ToolCall, ToolSpec
 from nestor.modules.cognition.tools import Made, Risk, Tool, ToolContext
-from nestor.modules.conversation import About, AssistantTurn, NotificationTurn, Source
+from nestor.modules.conversation import About, AssistantTurn, NotificationTurn, Source, UserTurn
+from nestor.modules.identity import Speaker
 from nestor.testing.channels import DEVIS, SONG
 
 from ....harness import Api, EventStream, Harness
@@ -162,10 +163,30 @@ async def test_a_message_sent_again_under_its_id_is_taken_once(tmp_path: Path) -
             first, again = [await api.post("/api/v1/chat/messages", body) for _ in range(2)]
             await heard(page, body["id"])
         later = await api.post("/api/v1/chat/messages", body)  # once logged
+        before_a_restart = UserTurn(
+            id=uuid4().hex,
+            source="chat",
+            session=SessionId("web:mathis"),
+            address=Address("web", "mathis"),
+            text="Avant",
+            medium=Medium.WRITTEN,
+            speaker=Speaker.account(PersonId("mathis")),
+            exchange=Exchange(conversation_id="c1", turn_id="t0"),
+        )
+        await admin.nestor.journal.publish(before_a_restart)
+        async with EventStream(api) as page:
+            await page.next("typing")
+            logged = await api.post("/api/v1/chat/messages", {"id": before_a_restart.id, "text": "Avant"})
+            with pytest.raises(TimeoutError):
+                await page.next("received", "typing", timeout_s=0.3)
         thread = (await api.get("/api/v1/chat")).json()
 
-    assert [r.status_code for r in (first, again, later)] == [202, 202, 202]
-    assert [(m["role"], m["text"]) for m in thread["messages"]] == [("person", "Bonjour"), ("assistant", "Une fois.")]
+    assert [r.status_code for r in (first, again, later, logged)] == [202, 202, 202, 202]
+    assert [(m["role"], m["text"]) for m in thread["messages"]] == [
+        ("person", "Bonjour"),
+        ("assistant", "Une fois."),
+        ("person", "Avant"),
+    ], "taken once, whether it was taken before the server started or since"
 
 
 async def test_a_message_that_comes_while_nestor_writes_is_taken(tmp_path: Path) -> None:
@@ -287,7 +308,7 @@ async def test_a_document_and_an_audio_file_made_for_an_answer_are_served_with_i
             Tool(spec=ToolSpec("correct_quote", "Corrects the quote."), run=correct, risk=Risk.READ),
         )
         api = await admin.api()
-        await say(api, "Corrige le devis")
+        events = await say(api, "Corrige le devis")
         answer = (await api.get("/api/v1/chat")).json()["messages"][-1]
         served = [await api.get(f"/api/v1/journal/{f['position']}/attachments/{f['index']}") for f in answer["files"]]
 
@@ -297,6 +318,8 @@ async def test_a_document_and_an_audio_file_made_for_an_answer_are_served_with_i
         ("chanson.mp3", "audio", "audio/mpeg"),
     ], "by the names the tool gave them"
     assert [r.content for r in served] == [DEVIS.data, SONG.data]
+    live = [e["message"] for e in events if e["type"] == "message" and e["message"]["id"] == answer["id"]]
+    assert live[-1] == answer, "the pages hear the answer again once its files are attached"
 
 
 async def test_a_message_says_something_in_a_file_the_server_can_read(tmp_path: Path) -> None:
