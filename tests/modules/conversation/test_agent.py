@@ -357,6 +357,56 @@ async def test_text_before_a_tool_call_is_a_message_of_its_own_handed_over_befor
     assert [m async for m in messages] == ["C'est allumé."]
 
 
+class SaysThenCalls(ScriptedModel):
+    """Writes `first` with a call to `name` in the same round, then `then` if asked again."""
+
+    def __init__(self, first: str, name: str, then: str) -> None:
+        super().__init__()
+        self._first, self._name, self._then = first, name, then
+
+    async def stream(self, request: ModelRequest) -> AsyncGenerator[ModelOutput]:
+        self.requests.append(request)
+        if len(self.requests) == 1:
+            yield TextDelta(self._first)
+            yield ToolCallRequested(ToolCall("c1", self._name))
+            yield Finished(FinishReason.TOOL_CALLS)
+        else:
+            yield TextDelta(self._then)
+            yield Finished(FinishReason.STOP)
+
+
+async def test_a_tool_that_ends_the_turn_leaves_the_model_nothing_more_to_say(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """A goodbye written with the call that closes the conversation is the last word: never a second goodbye."""
+    model = SaysThenCalls("Bonne soirée.", "end_conversation", "Bonne soirée à toi !")
+    closing = Tool(
+        spec=ToolSpec("end_conversation", "close", {"type": "object", "properties": {}}), run=light_on, ends_turn=True
+    )
+
+    said = await make_agent(model=model, tools=[closing]).respond(message("Merci, c'est tout", VOICE)).collect()
+
+    assert said == ("Bonne soirée.",)
+    assert len(model.requests) == 1
+    assert [t.text for t in await journal.history(AssistantTurn)] == ["Bonne soirée."]
+    assert len(await journal.history(ToolCompleted)) == 1
+
+
+@pytest.mark.parametrize("address", [VOICE, TELEGRAM])
+async def test_a_round_that_opens_with_the_silence_marker_after_words_says_nothing_more(
+    make_agent: MakeAgent, journal: Journal, address: Address
+) -> None:
+    """Spoken or written, what follows `SILENT` is never said, even once the answer began; nor is it talk aside."""
+    model = SaysThenCalls("C'est fait.", "light_on", "[SILENT] rien de plus")
+    agent = make_agent(model=model, tools=[tool("light_on", light_on)])
+
+    said = await agent.respond(message("Allume", address)).collect()
+
+    assert "".join(said).strip() == "C'est fait."
+    assert [t.text for t in await journal.history(AssistantTurn)] == ["C'est fait."]
+    assert await journal.history(AnswerWithheld) == []
+
+
 async def test_messages_are_logged_in_the_order_the_user_saw_them(make_agent: MakeAgent, journal: Journal) -> None:
     await make_agent(model=Announcing(), tools=[tool("light_on", light_on)]).respond(message("Allume")).collect()
 

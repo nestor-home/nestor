@@ -517,8 +517,8 @@ class AgentReply(Reply):
         self._before_words = before
         self._words = ""  # the person's words in its turn, once read
         self.confirmed = not provisional
-        # what is heard aside may not be said to it: the answer may be `SILENT`, so its first words wait (here) until
-        # they show it is not; what follows `SILENT` is the reason
+        # what is heard aside may not be said to it, and a notification may need no answer: any round may open
+        # with `SILENT`, so its first words wait (`_waiting`) until they show it does not; what follows is the reason
         self._may_keep_silent = isinstance(opening, InboundMessage) and opening.aside
         self._said_to_it = False  # what was heard aside, found said to the assistant (`Addressed.YES`)
         self._holds = {_Hold.ADDRESSED} if self._may_keep_silent and agent.addressed is not None else set[_Hold]()
@@ -527,7 +527,7 @@ class AgentReply(Reply):
         # only a message said to it shows it was heard: a draft is read once written, and what is heard aside may
         # not be answered at all
         self._heard = isinstance(opening, InboundMessage) and not self._may_keep_silent
-        self._waiting: str | None = "" if self._may_keep_silent else None
+        self._waiting: str | None = ""
         self._silence: str | None = None
         self._streaming: asyncio.Task[None] | None = None  # what reads the model's words, while it writes
         # its message taken (written, or known never to be): the next message of its session is taken after it
@@ -973,22 +973,28 @@ class AgentReply(Reply):
                 await self._abandon(begun=bool(done_rounds or self._message))
                 return
             await self._until_released()
-            if self._silence is not None and not calls:  # not said to it: nothing is said
-                if self._turn is not None:
+            if self._silence is not None and not calls:  # the round opened with `SILENT`: nothing more is said
+                if self._may_keep_silent and not self._ended and self._turn is not None:  # heard aside, kept silent on
                     await self._turn.withheld(self._silence)
+                self._final = text.strip()
                 return
+            context = self._context()
+            ending = agent.toolbox.ends_turn(calls, context)
             self._let_through()
-            await self._end_message(last=not calls)
+            await self._end_message(last=not calls or ending)
             if not calls:
                 self._final = text.strip()
                 return
             messages.append(Message(role=Role.ASSISTANT, content=text, tool_calls=calls))
-            agent.replies.set(self, ReplyPhase.THINKING)
+            if not ending:
+                agent.replies.set(self, ReplyPhase.THINKING)
             self._acted = True
-            context = self._context()
             for call in calls:
                 self._working(call, context)
             done = await asyncio.gather(*(agent.toolbox.call(call, context, wait_s=wait_s) for call in calls))
+            if ending:  # what it wrote with the call was its last message
+                self._final = text.strip()
+                return
             self._made += [file for called in done for file in called.files]
             shown = await self._look(seen_attached([f for called in done for f in called.seen]), model, messages)
             messages += [
@@ -1090,12 +1096,12 @@ class AgentReply(Reply):
             self._say(words)
 
     def _let_through(self) -> None:
-        """A round ended without keeping silent: what waited is said, and the next round may still keep silent when
-        nothing was said yet."""
+        """A round ended without keeping silent: what waited is said, and the next round's first words wait too: a
+        round that opens with `SILENT` says nothing more, whatever was said before it."""
         waiting, self._silence = self._waiting, None
         if waiting and waiting.lstrip()[: len(SILENT)].upper() != SILENT:
             self._say(waiting)
-        self._waiting = "" if self._may_keep_silent and not (self._message or self._ended) else None
+        self._waiting = ""
 
     def _slow(self) -> asyncio.Task[None]:
         """Once the first words are slow to come, from when the message is known complete, the surface shows again
@@ -1179,8 +1185,8 @@ class AgentReply(Reply):
         """The message being written is complete: log it with its files (nothing if it is empty), then hand it over
         whole. `last`: the turn ends with it (no tool call follows)."""
         text, self._message = "".join(self._message).strip(), []
-        if not self._streams and self._turn is not None:  # a written message is whole: the silence marker never goes
-            text, _ = silenced(text)  # opening it, nothing to send (a reaction said it all), as an empty message
+        if not self._streams and self._turn is not None:  # a written message is whole: a closing marker never goes
+            text, _ = silenced(text)
         if not text:
             return
         # a draft (no turn) takes its files and its recording along once delivered (`Agent.compose`)
