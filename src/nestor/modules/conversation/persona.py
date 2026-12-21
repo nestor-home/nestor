@@ -44,6 +44,9 @@ ALREADY_TOLD = """You already wrote to them about this; what you told them, olde
 Tell only what is new or has changed since (another offer, a lower price, something that ended): what they already \
 know is not news."""
 
+STEERED = """Their new message interrupted your answer to the previous one: what you wrote of it was seen, and what \
+your tools did stands. Answer with both in mind, without starting over."""
+
 VOICE_ANSWER = """Your answer goes back as a voice message: write it to be heard, briefly, without Markdown, lists, \
 URLs or emoji."""
 

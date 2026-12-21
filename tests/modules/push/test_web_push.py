@@ -16,6 +16,7 @@ from nestor.modules.cognition.tools import Toolbox
 from nestor.modules.conversation import (
     About,
     Agent,
+    AnswerAbandoned,
     AssistantTurn,
     Attachments,
     ModelChoice,
@@ -153,6 +154,8 @@ async def test_nothing_rings_for_their_own_words_nor_an_answer_they_stopped() ->
         await asyncio.sleep(0.1)
         await home.web.stop(LEA.id)
         await asyncio.sleep(0.05)
+    assert await home.journal.history(AssistantTurn) == []
+    assert len(await home.journal.history(AnswerAbandoned)) == 1
     assert home.shown() == [] and await home.journal.history(PushSent) == []
 
 

@@ -54,6 +54,7 @@ from nestor.modules.cognition.tools import ResultStored, ToolCalled, ToolComplet
 from nestor.modules.connectors import ConnectionChanged, ConnectionCreated, ConnectionRemoved
 from nestor.modules.conversation import (
     About,
+    AnswerAbandoned,
     AnswerAttached,
     AnswerCut,
     AnswerFailed,
@@ -170,6 +171,7 @@ CATEGORIES: Mapping[Kind, tuple[type[Event], ...]] = {
         NotificationTurn,
         AssistantTurn,
         AnswerAttached,
+        AnswerAbandoned,
         AnswerFailed,
         AnswerCut,
         AnswerWithheld,
@@ -362,6 +364,9 @@ class EventDescriber:
                 Message.of("journal-answer-withheld", assistant=self.assistant, checked=_yes(e.checked)),
                 detail=e.reason,
                 channels=[e.address],
+            ),
+            AnswerAbandoned: lambda e: self._line(
+                e, Message.of("journal-answer-abandoned", assistant=self.assistant), channels=[e.address]
             ),
             AnswerFailed: lambda e: self._line(
                 e,

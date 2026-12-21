@@ -115,7 +115,7 @@ class SatellitesChannel(Channel, SatelliteHost):
         self._hosting: tuple[Pairing, Journal, WakeWords] | None = None
         self._links: dict[str, SatelliteLink] = {}  # device id → its current link
         self._media = _media(self._links, voice, ice)
-        self._tools = DeviceTools(channel_id, self._links)
+        self._tools = DeviceTools(self._links)
         self._gateway: SatelliteGateway | None = None
         self._server: DeviceServer | None = None
         self._closed = asyncio.Event()

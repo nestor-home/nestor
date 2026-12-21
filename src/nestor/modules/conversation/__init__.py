@@ -8,6 +8,7 @@ from nestor.modules.conversation.attachments import Attachments
 from nestor.modules.conversation.compaction import Compaction
 from nestor.modules.conversation.conversations import Conversations
 from nestor.modules.conversation.events import (
+    AnswerAbandoned,
     AnswerAttached,
     AnswerCut,
     AnswerFailed,
@@ -65,6 +66,7 @@ __all__ = [
     "About",
     "Agent",
     "AgentSettings",
+    "AnswerAbandoned",
     "AnswerAttached",
     "AnswerCut",
     "AnswerFailed",

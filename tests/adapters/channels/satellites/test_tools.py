@@ -55,7 +55,7 @@ class Home:
     def __init__(self, journal: Journal) -> None:
         self.journal = journal
         self.links: dict[str, SatelliteLink] = {}
-        self.toolbox = Toolbox(journal, providers=[DeviceTools(CHANNEL, self.links)])
+        self.toolbox = Toolbox(journal, channels={CHANNEL: [DeviceTools(self.links)]})
         self._running: list[asyncio.Task[LinkEnd]] = []
         self.sockets: dict[str, Socket] = {}
 
@@ -122,7 +122,7 @@ async def test_a_device_offers_its_tools_in_its_room_only_with_the_risk_it_decla
         assert house.offered(ToolContext(address=Address(CHANNEL, "salon"))) == []
         assert house.offered(ToolContext(address=Address("telegram", "cuisine"))) == []
         assert house.toolbox.specs() == ()
-        [look, temperature] = DeviceTools(CHANNEL, house.links).tools_for(KITCHEN)
+        [look, temperature] = DeviceTools(house.links).tools_for(KITCHEN)
         assert (look.risk, temperature.risk) == (Risk.WRITE, Risk.READ)
         assert look.spec.parameters == LOOK.parameters and look.spec.description == LOOK.description
 

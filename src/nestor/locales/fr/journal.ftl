@@ -27,6 +27,7 @@ journal-passed-by-home = { $reason ->
     [question] Laissé au modèle : une question, qui demande des mots
    *[not_understood] Laissé au modèle : la maison n'a pas compris
 }
+journal-answer-abandoned = { $assistant } a cessé d'écrire
 journal-answer-failed = { $assistant } n'a pas pu répondre : aucun modèle n'a répondu
 journal-answer-cut = Réponse interrompue
 journal-model-fell-back = { $model } a échoué : { $fallback } prend le relais
