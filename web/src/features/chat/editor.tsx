@@ -148,7 +148,8 @@ export function ChatEditor({
         "aria-multiline": "true",
         role: "textbox",
         class:
-          "chat-editor max-h-48 min-h-9 overflow-y-auto px-1.5 py-[0.4rem] text-body leading-normal text-ink outline-none [overflow-wrap:anywhere]",
+          // one line is as tall as the composer's buttons (2rem, 2.75rem under a finger), so they sit on its middle
+          "chat-editor max-h-48 min-h-8 overflow-y-auto py-1 text-body leading-6 text-ink outline-none [overflow-wrap:anywhere] pointer-coarse:min-h-11 pointer-coarse:py-2.5",
       },
       handlePaste: (_view, event) => {
         const files = [...(event.clipboardData?.files ?? [])];

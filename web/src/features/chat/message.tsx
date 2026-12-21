@@ -102,7 +102,10 @@ function useTranslations(): Partial<StreamdownTranslations> {
   );
 }
 
-/** Copy an answer: beside its bubble, shown on hover or focus where there is a pointer. */
+/**
+ * Copy an answer: beside its bubble, shown on hover or focus where there is a pointer. As tall as a bubble of one line
+ * (its line and its padding), so the icon sits on the middle of the bubble's last line.
+ */
 export function CopyAnswer({ text }: { text: string }) {
   const t = useT();
   const { copied, copy } = useCopy(text);
@@ -113,7 +116,7 @@ export function CopyAnswer({ text }: { text: string }) {
       onClick={() => void copy()}
       aria-label={label}
       title={label}
-      className="grid size-8 shrink-0 place-items-center self-end rounded-full text-ink-faint opacity-0 transition-opacity group-hover/bubble:opacity-100 hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ember max-md:hidden"
+      className="grid h-[calc(1lh+1rem)] w-8 shrink-0 place-items-center self-end rounded-full text-body leading-normal text-ink-faint opacity-0 transition-opacity group-hover/bubble:opacity-100 hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ember max-md:hidden"
     >
       {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
     </button>
