@@ -41,26 +41,40 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.utils.string import TextPartForConcatenation, concatenate_aggregated_text
 
 from nestor.adapters.channels.satellites.settings import TurnSettings
+from nestor.adapters.channels.satellites.voice.listener import VoiceFollowedFrame, VoiceToldFrame
 from nestor.modules.channels.acknowledgements import is_acknowledgement
 
 
 class BackchannelAwareStart(BaseUserTurnStartStrategy):
-    """Starts the user's turn, and so cuts the assistant off, only for a real reply.
+    """Starts the user's turn, and so cuts the assistant off, only for a real reply from the person it follows.
 
     - Assistant silent: the turn starts on voice activity, without waiting for a transcription.
     - Assistant speaking: it waits for a word that is not an acknowledgement, or for `long_speech_s`
       of continuous speech; an acknowledgement that ends is forgotten so it does not leak into the
       next message.
+    - While a voice is followed (`VoiceFollowedFrame`), speech outside a turn starts nothing until its voice is told
+      (`VoiceToldFrame`): another voice's opens no turn, cuts nothing, and its words are dropped; any other goes on as
+      above, as if it had just been heard.
     """
 
     def __init__(self, *, long_speech_s: float = 1.2) -> None:
         super().__init__()
         self._long_speech_s = long_speech_s
         self._bot_speaking = False
+        self._in_turn = False
+        self._following = False
+        self._speech_from: float | None = None  # when the speech being heard started, on the loop's clock
         self._timer: asyncio.Task[None] | None = None
+        self._held = False  # speech whose voice is being told
+        self._worded = False  # a real reply was heard in it meanwhile
+        self._other: bool | None = None  # whether the last speech outside a turn was another voice's, once told
 
     async def handle_user_turn_started(self) -> None:
+        self._in_turn = True
         self._cancel_timer()
+
+    async def handle_user_turn_stopped(self) -> None:
+        self._in_turn, self._other = False, None
 
     async def cleanup(self) -> None:
         self._cancel_timer()
@@ -71,17 +85,34 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
             self._bot_speaking = True
         elif isinstance(frame, BotStoppedSpeakingFrame):
             self._bot_speaking = False
+        elif isinstance(frame, VoiceFollowedFrame):
+            self._following, self._held, self._other = frame.following, False, None
+        elif isinstance(frame, VoiceToldFrame):
+            return await self._told(frame.other)
         elif isinstance(frame, VADUserStartedSpeakingFrame):
+            self._cancel_timer()
+            self._speech_from = _now()
+            if self._holds():
+                if not self._held:  # not already held on its first words
+                    self._held, self._worded, self._other = True, False, None
+                return ProcessFrameResult.CONTINUE
             if not self._bot_speaking:
                 await self.report_user_turn_started()
                 return ProcessFrameResult.STOP
-            self._cancel_timer()
-            self._timer = asyncio.create_task(self._interrupt_if_long())
+            self._timer = asyncio.create_task(self._interrupt_if_long(self._long_speech_s))
         elif isinstance(frame, VADUserStoppedSpeakingFrame):
+            self._speech_from = None
             self._cancel_timer()
         elif isinstance(frame, InterimTranscriptionFrame | TranscriptionFrame):
+            if self._other and not self._in_turn:
+                if isinstance(frame, TranscriptionFrame):
+                    await self.trigger_reset_aggregation()
+                return ProcessFrameResult.CONTINUE
             heard = frame.text.strip()
             if heard and not (self._bot_speaking and is_acknowledgement(heard)):
+                if self._held or (self._other is None and self._holds()):  # its voice is not told yet
+                    self._held = self._worded = True
+                    return ProcessFrameResult.CONTINUE
                 # Words while silent (very short speech, late VAD) or a real reply over the assistant.
                 await self.report_user_turn_started()
                 return ProcessFrameResult.STOP
@@ -89,8 +120,25 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
                 await self.trigger_reset_aggregation()
         return ProcessFrameResult.CONTINUE
 
-    async def _interrupt_if_long(self) -> None:
-        await asyncio.sleep(self._long_speech_s)
+    def _holds(self) -> bool:
+        """Whether speech heard now waits for its voice to be told."""
+        return self._following and not self._in_turn
+
+    async def _told(self, other: bool) -> ProcessFrameResult:
+        held, self._held, self._other = self._held, False, other
+        if not held:
+            return ProcessFrameResult.CONTINUE
+        if other:
+            await self.trigger_reset_aggregation()  # what it said so far
+        elif not self._bot_speaking or self._worded:
+            await self.report_user_turn_started()
+            return ProcessFrameResult.STOP
+        elif self._speech_from is not None:  # still speaking over the assistant: for as long as it would have to
+            self._timer = asyncio.create_task(self._interrupt_if_long(self._speech_from + self._long_speech_s - _now()))
+        return ProcessFrameResult.CONTINUE
+
+    async def _interrupt_if_long(self, after_s: float) -> None:
+        await asyncio.sleep(after_s)
         self._timer = None
         await self.report_user_turn_started()
 
@@ -98,6 +146,10 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
         timer, self._timer = self._timer, None
         if timer is not None and timer is not asyncio.current_task():
             timer.cancel()
+
+
+def _now() -> float:
+    return asyncio.get_running_loop().time()
 
 
 class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):

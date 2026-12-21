@@ -188,7 +188,9 @@ class TimedReply(Reply):
 
 
 class FakeAssistant(Assistant):
-    """Answers with `answers` in order. With `voice`, it recognises voices: every speech it hears is that one."""
+    """Answers with `answers` in order. With `voice`, it recognises voices: every speech it hears is that one. With
+    `voices` (from when, on the scenario's clock, which voice speaks), each speech is the voice speaking when it is
+    heard."""
 
     def __init__(
         self,
@@ -198,12 +200,13 @@ class FakeAssistant(Assistant):
         ttft_s: float = 0.3,
         token_interval_s: float = 0.02,
         voice: Heard | None = None,
+        voices: list[tuple[float, Heard]] | None = None,
         fail: bool = False,
     ) -> None:
         self._answers = list(answers)
         self._clock = clock
         self._ttft_s, self._token_interval_s = ttft_s, token_interval_s
-        self._voice = voice
+        self._voices = voices or ([(0.0, voice)] if voice else [])
         self.heard: list[bytes] = []  # every speech handed to `hear`
         self._fail = fail
         self.messages: list[InboundMessage] = []
@@ -215,11 +218,12 @@ class FakeAssistant(Assistant):
 
     @property
     def voice_wait_s(self) -> float | None:
-        return 0.5 if self._voice else None
+        return 0.5 if self._voices else None
 
     async def hear(self, address: Address, audio: bytes) -> Heard | None:
         self.heard.append(audio)
-        return self._voice
+        now = self._clock.now() if self._clock is not None else 0.0
+        return next((voice for at, voice in reversed(self._voices) if at <= now), None)
 
     def respond(self, message: InboundMessage, *, provisional: bool = False) -> TimedReply:
         self.messages.append(message)

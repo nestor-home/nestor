@@ -395,6 +395,95 @@ async def test_whoever_is_in_the_room_is_answered_with_what_their_voice_told() -
     assert transport.playback.chunks
 
 
+LEA = Heard(space="s", voiceprint=(1.0, 0.0), duration_s=2.0)
+TV = Heard(space="s", voiceprint=(0.0, 1.0), duration_s=2.0)
+UNTOLD = Heard(space="s", voiceprint=None, duration_s=0.8)
+
+
+@needs_say
+@pytest.mark.parametrize(
+    ("speaker", "cut"), [(TV, False), (UNTOLD, True), (None, True)], ids=["another voice", "untold", "no recognition"]
+)
+async def test_only_the_voice_followed_cuts_the_assistant_off(speaker: Heard | None, cut: bool) -> None:
+    """The conversation follows the first voice answered: another voice over the reply neither cuts it nor reaches
+    the assistant. A voice that cannot be told, or no voice recognition, is heard as anyone is."""
+    question = say(0.5, "C'est quoi la différence entre un ours brun et un grizzly ?")
+    tv_at = question.end_s + 4.0
+    tv = say(tv_at, "Et maintenant, la météo de demain sur toute la France.", voice="Jacques")
+    transport = ReplayTransport([question, tv], tail_s=8)
+    voices = [(0.0, LEA), (tv_at, speaker)] if speaker is not None else None
+    assistant = FakeAssistant([LONG_REPLY, "Demain, du soleil."], clock=transport.clock, voices=voices)
+    stt = ScriptedSTT(transport, ["C'est quoi la différence entre un ours brun et un grizzly ?",
+                                  "Et maintenant, la météo de demain sur toute la France."])  # fmt: skip
+    async with serving(assistant, stt, ToneTTS(transport.clock)) as channel:
+        await converse(channel, transport, woken_at=0.3)
+
+    stopped = transport.playback.sound_stops_after(tv_at)
+    assert stopped is not None
+    if cut:
+        assert stopped - tv_at < 1.5, f"cut after {stopped - tv_at:.2f} s"
+        assert assistant.messages[-1].text.startswith("Et maintenant")
+    else:
+        assert stopped - tv_at > 4.0, f"cut after {stopped - tv_at:.2f} s"
+        assert [m.text for m in assistant.messages] == ["C'est quoi la différence entre un ours brun et un grizzly ?"]
+        assert assistant.replies[0].heard is None, "played to its end"
+
+
+@needs_say
+async def test_the_voice_followed_still_cuts_the_assistant_off() -> None:
+    question = say(0.5, "C'est quoi la différence entre un ours brun et un grizzly ?")
+    barge_in_at = question.end_s + 4.0
+    barge_in = say(barge_in_at, "Attends, attends, et les ours polaires ?")
+    transport = ReplayTransport([question, barge_in], tail_s=6)
+    tv_at = question.end_s + 2.0  # the television, before her, cut nothing
+    voices = [(0.0, LEA), (tv_at, TV), (barge_in_at, LEA)]
+    assistant = FakeAssistant([LONG_REPLY, "Une autre espèce."], clock=transport.clock, voices=voices)
+    stt = ScriptedSTT(transport, ["C'est quoi la différence entre un ours brun et un grizzly ?",
+                                  "Attends, attends, et les ours polaires ?"])  # fmt: skip
+    async with serving(assistant, stt, ToneTTS(transport.clock)) as channel:
+        await converse(channel, transport, woken_at=0.3)
+
+    cut = transport.playback.sound_stops_after(barge_in_at)
+    assert cut is not None and cut - barge_in_at < 1.5, f"cut after {cut and cut - barge_in_at:.2f} s"
+    assert " ".join(m.text for m in assistant.messages[1:]) == "Attends, attends, et les ours polaires ?"
+
+
+@needs_say
+async def test_another_voice_opens_no_turn_nor_keeps_the_conversation_open() -> None:
+    question = say(0.5, "Quelle heure est-il ?")
+    tv = say(question.end_s + 2.2, "Et maintenant, la météo de demain sur toute la France.", voice="Jacques")
+    transport = ReplayTransport([question, tv], tail_s=5)
+    stt = ScriptedSTT(transport, ["Quelle heure est-il ?", "Et maintenant, la météo de demain sur toute la France."])
+    voices = [(0.0, LEA), (tv.at_s, TV)]
+    assistant = FakeAssistant(["Il est midi.", "Du soleil."], clock=transport.clock, voices=voices)
+    async with serving(assistant, stt, ToneTTS(transport.clock), idle_s=3.0) as room:
+        link = await converse(room, transport, woken_at=0.3)
+
+    assert [m.text for m in assistant.messages] == ["Quelle heure est-il ?"]
+    [(told, _)] = [(t, m) for t, m in link.timed if isinstance(m, wire.SleepIntent)]
+    played = transport.playback.sound_stops_after(question.end_s + 0.2, min_gap_s=0.3)
+    assert played is not None and 2.9 <= told - played < 3.7, f"slept {told - (played or 0):.2f} s after its answer"
+
+
+@needs_say
+async def test_a_new_wake_follows_whoever_it_answers_first() -> None:
+    first = say(0.5, "Quelle heure est-il ?")
+    second_at = first.end_s + 6.0
+    second = say(second_at, "Et quel temps fera-t-il demain ?", voice="Jacques")
+    transport = ReplayTransport([first, second], tail_s=4)
+    stt = ScriptedSTT(transport, ["Quelle heure est-il ?", "Et quel temps fera-t-il demain ?"])
+    voices = [(0.0, LEA), (second_at - 0.3, TV)]
+    assistant = FakeAssistant(["Il est midi.", "Du soleil."], clock=transport.clock, voices=voices)
+    link = FakeLink(clock=transport.clock)
+    async with serving(assistant, stt, ToneTTS(transport.clock), idle_s=1.5) as room:
+        waking = asyncio.create_task(wake_at(link, transport, second_at - 0.3, Wake.WORD))
+        await converse(room, transport, link, woken_at=0.3)
+        await waking
+
+    assert [s.reason for s in await link.journal.history(SatelliteSlept)][:1] == [Sleep.NO_SPEECH]
+    assert [m.text for m in assistant.messages] == ["Quelle heure est-il ?", "Et quel temps fera-t-il demain ?"]
+
+
 def noise(at_s: float, seconds: float) -> Utterance:
     """Loud sound: whatever the room makes, speech or not."""
     pcm = np.random.default_rng(7).integers(-8000, 8000, int(seconds * 16000)).astype(np.int16)
