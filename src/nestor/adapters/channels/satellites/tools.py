@@ -1,6 +1,7 @@
 """The tools linked devices offer the model (`device.tools`): a robot's gestures, a sensor of its own.
 
-A device is a place: its tools are offered in its room's conversation only, to whoever speaks there, named
+A device is a place: its tools are offered in its room's conversation only (the toolbox keeps them to the channel's
+turns: `Channel.tool_providers`), to whoever speaks there, named
 `device_<name>` with the risk the device declares. A call goes over the device's current link and waits for its
 result `TOOL_WAIT_S` at most; the toolbox journals it like any call. When two devices of one room declare the same
 name, the one whose id comes first runs it, whichever linked first, so a reconnection does not move it; a move is
@@ -22,20 +23,18 @@ PREFIX = "device_"  # what a device's tool is named by, for the model
 
 
 class DeviceTools(ToolProvider):
-    """The tools of the devices `links` holds, linked to the channel `channel_id`."""
+    """The tools of the devices `links` holds, linked to the channel that offers them."""
 
     name = "device-tools"
 
-    def __init__(self, channel_id: str, links: Mapping[str, SatelliteLink]) -> None:
-        self._channel_id, self._links = channel_id, links
+    def __init__(self, links: Mapping[str, SatelliteLink]) -> None:
+        self._links = links
         self._owners: dict[tuple[str, str], str] = {}  # (room, tool name) → the device that last ran it, to log moves
 
     def tools(self) -> Sequence[Tool]:
         return ()
 
     def tools_for(self, context: ToolContext) -> Sequence[Tool]:
-        if context.address.channel != self._channel_id:
-            return ()
         room = context.address.conversation
         offered: list[Tool] = []
         for name, device, declared in self._declared(room):

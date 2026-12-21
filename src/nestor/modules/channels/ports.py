@@ -6,9 +6,9 @@ speech-to-speech model each implement `Channel`, so every channel reaches the sa
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from nestor.core import Component, ContractError, Model, ModelType, PersonId
 from nestor.core.i18n import Locale
@@ -27,6 +27,9 @@ from nestor.modules.channels.types import (
 )
 from nestor.modules.identity import Heard
 
+if TYPE_CHECKING:  # the tools import the channels' types
+    from nestor.modules.cognition.tools import ToolProvider
+
 
 @dataclass(frozen=True, slots=True)
 class MessageEnd:
@@ -34,11 +37,13 @@ class MessageEnd:
     and the next words start a new message. `last`: no other message follows in this turn, so a
     screen can stop showing that the assistant is still at work. `attachments` go with the message: its recording,
     when the answer goes back as a voice message. `answer`: the id it is logged under (`AssistantTurn`), when it is,
-    for a surface that shows the journal to know it as the message it has already shown."""
+    for a surface that shows the journal to know it as the message it has already shown. `interrupted`: the message
+    was cut short there, a newer message of the person's taking over (`Assistant.respond`)."""
 
     last: bool = True
     attachments: tuple[Attachment, ...] = ()
     answer: str | None = None
+    interrupted: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,7 +186,12 @@ class Assistant(ABC):
         """The reply to `message`. `provisional`: the message may not be complete yet (a voice that paused, as LiveKit
         and Pipecat anticipate a turn): the reply prepares everything and starts its model, but nothing comes out of it
         until `Reply.confirm` (no word, no signal, no tool call, nothing in the conversation); `Reply.drop` abandons
-        it. An interruption before `confirm` drops it."""
+        it. An interruption before `confirm` drops it.
+
+        A written message takes over from the answer to the previous one in its session while that one is written: it
+        stops there (its last message ends `interrupted`), and this reply answers both. So a written channel hands each
+        message over as soon as it comes, reading its reply at once, and delivers the answers in the order the
+        messages came."""
 
     def anticipate(self, message: InboundMessage) -> None:
         """`message` is about to be answered, once something else is known (who said it, from their voice): start
@@ -220,7 +230,9 @@ class Channel(Component, ABC):
       message's recording (`Answer.voice`) as a voice message, and writes the text when there is none;
     - a file the platform refuses (too large, a type it does not take), a recording too, is logged and left out,
       the text going without it: `send` raises only when the text itself could not go, so that a retry elsewhere
-      never says it twice.
+      never says it twice;
+    - `tool_providers` are its own tools (a device's gestures, closing a spoken conversation): the toolbox offers them
+      only in the turns of its own addresses, so a provider never checks where it is called from.
     """
 
     media: frozenset[Medium] = frozenset({Medium.WRITTEN})  # how its turns can travel
@@ -247,6 +259,11 @@ class Channel(Component, ABC):
 
     @abstractmethod
     async def serve(self, assistant: Assistant) -> None: ...
+
+    def tool_providers(self) -> "Sequence[ToolProvider]":
+        """Its own tools, offered in its turns only (`Toolbox`); none by default. Read once, when the toolbox is
+        built."""
+        return ()
 
     @abstractmethod
     async def send(

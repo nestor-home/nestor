@@ -1,6 +1,6 @@
 """A household, a journal and an agent wired with doubles: the conversation without any provider."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -95,6 +95,7 @@ def make_agent(journal: Journal) -> MakeAgent:
         models: ModelChoice | None = None,
         tools: Iterable[Tool] = (),
         providers: Iterable[ToolProvider] = (),
+        channel_tools: Mapping[str, Sequence[ToolProvider]] | None = None,
         context: Iterable[ContextProvider] = (),
         settings: AgentSettings | None = None,
         clock: Callable[[], datetime] = utc_now,
@@ -120,7 +121,12 @@ def make_agent(journal: Journal) -> MakeAgent:
             journal=journal,
             household=household or Household([MATHIS]),
             toolbox=Toolbox(
-                journal, tools, [*providers, *([speakers] if speakers else ())], results=results, blobs=blobs
+                journal,
+                tools,
+                [*providers, *([speakers] if speakers else ())],
+                results=results,
+                blobs=blobs,
+                channels=channel_tools,
             ),
             surfaces=surfaces or on(),
             presence=presence,

@@ -351,6 +351,24 @@ class MessagingChannelContract:
             (photo.kind, photo.data, photo.media_type)
         ]
 
+    async def test_a_message_reaches_the_assistant_while_the_answer_before_is_written_and_answers_keep_their_order(
+        self,
+    ) -> None:
+        """Handed over at once, so that it may interrupt the answer being written (`Assistant.respond`); a quick answer
+        to it still goes out after the slow one before."""
+        long = "Une longue réponse écrite mot à mot"
+        assistant = ScriptedAssistant(lambda message: long if message.text == "un" else "Court.", word_delay_s=0.05)
+        async with self.serving(assistant) as platform:
+            await platform.send("un")
+            await platform.send("deux")
+            for _ in range(100):
+                if len(assistant.messages) == 2:
+                    break
+                await asyncio.sleep(0.01)
+            assert ([m.text for m in assistant.messages], platform.texts()) == (["un", "deux"], []), "both, at once"
+            await platform.answered(2)
+            assert platform.texts() == [long, "Court."]
+
     async def test_a_document_or_an_audio_file_made_for_an_answer_goes_with_it_by_its_name(self) -> None:
         assistant = ScriptedAssistant(lambda message: "Voici le devis corrigé.", files=(DEVIS, SONG))
         async with self.serving(assistant) as platform:

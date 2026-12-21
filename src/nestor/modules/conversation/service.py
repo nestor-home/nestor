@@ -15,7 +15,7 @@ from datetime import datetime
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-from nestor.core import ContractError, PersonId, ProviderError, new_id, shorten, utc_now
+from nestor.core import ContractError, PersonId, ProviderError, SessionId, new_id, shorten, utc_now
 from nestor.core.i18n import Locale, language_of
 from nestor.modules.channels import (
     Address,
@@ -56,6 +56,7 @@ from nestor.modules.conversation.persona import (
     FILES_GO,
     MUST_TELL,
     OVERHEARD,
+    STEERED,
     VOICE_ANSWER,
     Instructions,
     Persona,
@@ -215,6 +216,7 @@ class Agent(Assistant):
             else None
         )
         self.replies = LiveReplies()  # what it is answering right now
+        self._written: dict[SessionId, AgentReply] = {}  # the answer to each session's latest written message
         self._anticipating: set[asyncio.Task[None]] = set()
 
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
@@ -415,7 +417,11 @@ class AgentReply(Reply):
     provisional one confirmed from the start.
 
     The answer to a notification is a draft, logged with its notification by whoever delivers it (`Agent.delivered`):
-    it signals nothing, and fails its delivery when the model fails."""
+    it signals nothing, and fails its delivery when the model fails.
+
+    A written message takes over from the answer to the one before it in its session (steering): that answer stops at
+    once (`steer`), what it wrote stays, interrupted, a tool call running goes to its end, and the model answers the
+    new message with all of it, told its answer was interrupted."""
 
     def __init__(
         self,
@@ -472,6 +478,10 @@ class AgentReply(Reply):
         self._heard = isinstance(opening, InboundMessage) and not self._may_keep_silent
         self._waiting: str | None = "" if self._may_keep_silent else None
         self._silence: str | None = None
+        self._streaming: asyncio.Task[None] | None = None  # what reads the model's words, while it writes
+        self._steered = False  # a newer written message took over: no round of the model starts any more
+        self.stopped_short = False  # steered while there was more to write: the next answer is told
+        self._steers: AgentReply | None = None  # the answer this one took over from, if any
 
     async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal | Working]:
         if self._worker is not None:
@@ -556,6 +566,7 @@ class AgentReply(Reply):
         opening = self._opening
         try:
             if isinstance(opening, InboundMessage):
+                self._take_over()
                 async with agent.conversations.free(self._address):  # after the turn in progress, if any
                     await self._reply_to(opening)
             else:  # a notification's draft belongs to the conversation open there, if any
@@ -573,8 +584,29 @@ class AgentReply(Reply):
             await self._until(lambda: self.confirmed)
             raise
         finally:
-            self._agent.replies.set(self, None)
+            if agent._written.get(self._address.session) is self:
+                del agent._written[self._address.session]
+            agent.replies.set(self, None)
             self._chunks.put_nowait(None)
+
+    def _take_over(self) -> None:
+        """A written message takes over its session from the answer to the previous one, being written or waiting
+        its turn: that one is steered."""
+        if self._medium is not Medium.WRITTEN:
+            return
+        written = self._agent._written
+        self._steers = written.get(self._address.session)
+        written[self._address.session] = self
+        if self._steers is not None:
+            self._steers.steer()
+
+    def steer(self) -> None:
+        """A newer written message in the session takes over: the model stops at once, what it wrote of its message
+        stays, interrupted; a tool call running goes to its end, its result kept for the next answer; no round of the
+        model starts any more. A voice cut stops it all (`interrupt`): here, what was asked is done."""
+        self._steered = True
+        if self._streaming is not None:
+            self._streaming.cancel()
 
     def _begun(self) -> None:
         """Once the message is known complete, while the answer is produced: it is thinking, and shows it heard."""
@@ -825,6 +857,8 @@ class AgentReply(Reply):
                 rules.append(ALREADY_TOLD.format(told=told))
         if self._voiced:
             rules.append(VOICE_ANSWER)
+        if self._steers is not None and self._steers.stopped_short:
+            rules.append(STEERED)
         messages = [
             Message(role=Role.SYSTEM, layers=(instructions.stable, instructions.household), content="\n\n".join(rules)),
             *history,
@@ -832,7 +866,7 @@ class AgentReply(Reply):
         wait_s = agent.settings.tool_wait_s(self._medium)
         for _ in range(agent.settings.max_tool_rounds):
             try:
-                text, calls = await self._round(messages)
+                text, calls, cut = await self._round(messages)
             except ProviderError as error:
                 if isinstance(opening, Notification):  # a draft fails its delivery rather than excuse itself
                     raise
@@ -845,7 +879,7 @@ class AgentReply(Reply):
                     await self._turn.withheld(self._silence)
                 return
             self._let_through()
-            await self._end_message(last=not calls)
+            await self._end_message(last=not calls, interrupted=cut)
             if not calls:
                 self._final = text.strip()
                 return
@@ -878,8 +912,12 @@ class AgentReply(Reply):
             for a in await self._agent.conversations.told(thread)
         )
 
-    async def _round(self, messages: list[Message]) -> tuple[str, tuple[ToolCall, ...]]:
-        """One model call: stream its text out, collect its tool calls."""
+    async def _round(self, messages: list[Message]) -> tuple[str, tuple[ToolCall, ...], bool]:
+        """One model call: stream its text out, collect its tool calls; and whether it was cut (`steer`), its calls
+        then dropped. Steered before, the model is not asked."""
+        if self._steered:
+            self.stopped_short = True
+            return "", (), True
         agent = self._agent
         opening = self._opening
         quiet = isinstance(opening, Notification) and not opening.acts  # only told: nothing to call
@@ -891,7 +929,9 @@ class AgentReply(Reply):
         with attributed(prompt=_shape(request)):  # what the ledger shows of the request
             stream = model.stream(request)
             slow = self._slow() if self._heard and not self._ended else None  # once words came, nothing more to show
-            try:
+
+            async def read() -> None:
+                nonlocal slow
                 async for output in stream:
                     if isinstance(output, TextDelta) and output.text:
                         if slow:
@@ -901,11 +941,22 @@ class AgentReply(Reply):
                         self._pass(output.text)
                     elif isinstance(output, ToolCallRequested):
                         calls.append(output.call)  # the calls asked for are the signal, whatever reason it ends with
+
+            self._streaming = asyncio.create_task(read(), name=f"model {self._address}")
+            try:
+                await self._streaming
+            except asyncio.CancelledError:
+                current = asyncio.current_task()
+                if not self._steered or (current is not None and current.cancelling()):
+                    raise  # stopped from outside, not steered
+                self.stopped_short = True
+                return "".join(text), (), True
             finally:
+                self._streaming = None
                 if slow:
                     slow.cancel()
                 await stream.aclose()
-        return "".join(text), tuple(calls)
+        return "".join(text), tuple(calls), False
 
     def _pass(self, chunk: str) -> None:
         """Say `chunk`, unless the answer may still be `SILENT`: its first words wait until they show it is not."""
@@ -1002,9 +1053,9 @@ class AgentReply(Reply):
         if isinstance(self._opening, InboundMessage):
             await self._written()
 
-    async def _end_message(self, *, last: bool = True) -> None:
+    async def _end_message(self, *, last: bool = True, interrupted: bool = False) -> None:
         """The message being written is complete: hand it over and log it (nothing if it is empty).
-        `last`: the turn ends with it (no tool call follows)."""
+        `last`: the turn ends with it (no tool call follows); `interrupted`: it was cut there (`steer`)."""
         text, self._message = "".join(self._message).strip(), []
         if not text:
             return
@@ -1012,14 +1063,16 @@ class AgentReply(Reply):
         attaching = self._turn is not None and (self._voiced or (last and bool(self._made)))
         logged = new_id() if self._turn is not None else None  # its id, told the surface before it is logged
         if not attaching:
-            self._chunks.put_nowait(MessageEnd(last=last, answer=logged))
-        answer = await self._turn.answered(text, answer_id=logged) if self._turn else None
+            self._chunks.put_nowait(MessageEnd(last=last, answer=logged, interrupted=interrupted))
+        answer = await self._turn.answered(text, answer_id=logged, interrupted=interrupted) if self._turn else None
         self._ended.append((text, answer))
         if attaching:  # with its files once logged: a voice message is sent whole, a picture with its message
             files = await self._files(text, last=last)
             if files.kept and self._turn is not None and answer is not None:
                 await self._turn.attached(answer, files.kept)
-            self._chunks.put_nowait(MessageEnd(last=last, attachments=files.sent, answer=logged))
+            self._chunks.put_nowait(
+                MessageEnd(last=last, attachments=files.sent, answer=logged, interrupted=interrupted)
+            )
 
     async def _files(self, text: str, *, last: bool) -> Outgoing:
         """What goes with a message: its recording, when the answer goes back in voice, and on the last one the files
