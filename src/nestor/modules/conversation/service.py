@@ -90,6 +90,7 @@ from nestor.modules.conversation.types import (
     Recognised,
     ReplyPhase,
     Situation,
+    silenced,
 )
 from nestor.modules.household import Household, Person
 from nestor.modules.identity import Heard, Speaker
@@ -312,11 +313,9 @@ class Agent(Assistant):
         Raises `ProviderError` when the model cannot write it, or wrote nothing: only a choice is silence."""
         reply = AgentReply(self, address, medium, notification, person=person)
         await reply.collect()
-        final = reply._final.strip()
-        if final[: len(SILENT)].upper() == SILENT:
-            return Silence(final[len(SILENT) :].strip())
-        if final[-len(SILENT) :].upper() == SILENT:  # words, then the marker: the words go
-            final = final[: -len(SILENT)].strip()
+        final, reason = silenced(reply._final.strip())
+        if reason is not None:
+            return Silence(reason)
         if not final:
             raise ProviderError("model", "wrote nothing for a notification", transient=True)
         return Draft(final, (*notification.files, *reply._made), voiced=reply._voiced)
@@ -1180,6 +1179,8 @@ class AgentReply(Reply):
         """The message being written is complete: log it with its files (nothing if it is empty), then hand it over
         whole. `last`: the turn ends with it (no tool call follows)."""
         text, self._message = "".join(self._message).strip(), []
+        if not self._streams and self._turn is not None:  # a written message is whole: the silence marker never goes
+            text, _ = silenced(text)  # opening it, nothing to send (a reaction said it all), as an empty message
         if not text:
             return
         # a draft (no turn) takes its files and its recording along once delivered (`Agent.compose`)

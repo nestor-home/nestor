@@ -94,7 +94,17 @@ class About:
         return (self.key, self.part) == (other.key, other.part)
 
 
-SILENT = "[SILENT]"  # opens the answer to a notification with nothing to tell; what follows it is the reason
+SILENT = "[SILENT]"  # opens an answer with nothing to tell; what follows it is the reason
+
+
+def silenced(text: str) -> tuple[str, str | None]:
+    """A whole answer read for `SILENT`: the words to send, and the reason when it opens with the marker (then nothing
+    goes). A closing marker after real words is dropped from them."""
+    if text[: len(SILENT)].upper() == SILENT:
+        return "", text[len(SILENT) :].strip()
+    if text[-len(SILENT) :].upper() == SILENT:
+        return text[: -len(SILENT)].strip(), None
+    return text, None
 
 
 @dataclass(frozen=True, slots=True)

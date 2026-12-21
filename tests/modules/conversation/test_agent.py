@@ -895,6 +895,21 @@ async def test_an_answer_that_only_starts_like_the_silence_marker_is_said_whole(
     assert await journal.history(AnswerWithheld) == []
 
 
+@pytest.mark.parametrize("answer", ["[SILENT] the reaction said it", "[silent]"])
+async def test_a_written_answer_that_is_only_the_silence_marker_sends_nothing(
+    make_agent: MakeAgent, journal: Journal, answer: str
+) -> None:
+    """A reaction may say it all: what the model writes after it to say nothing more is never sent, and the message
+    stays one said to it (never kept silent on as talk aside)."""
+    assert await make_agent(answer).respond(message("Top")).collect() == ()
+    assert await journal.history(AnswerWithheld) == []
+    assert await journal.history(AssistantTurn) == []
+
+
+async def test_a_written_answer_ending_with_the_silence_marker_sends_its_words_only(make_agent: MakeAgent) -> None:
+    assert await make_agent("Avec plaisir. [SILENT]").respond(message("Merci")).collect() == ("Avec plaisir.",)
+
+
 async def test_only_what_is_heard_after_an_answer_may_be_kept_silent(make_agent: MakeAgent) -> None:
     """Written to it, or the first words after the device woke: said to it, it answers."""
     for said in (message("Note du pain"), message("Quelle heure est-il ?", VOICE)):
