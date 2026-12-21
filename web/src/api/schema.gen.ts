@@ -4114,7 +4114,7 @@ export interface components {
             can_update: boolean;
             update: components["schemas"]["UpdateOut"] | null;
             /** Tools */
-            tools: components["schemas"]["DeviceToolOut"][] | null;
+            tools: components["schemas"]["DeviceToolOut"][];
             /**
              * Paired At
              * Format: date-time

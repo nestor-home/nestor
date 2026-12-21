@@ -21376,17 +21376,10 @@
             ]
           },
           "tools": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/DeviceToolOut"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "items": {
+              "$ref": "#/components/schemas/DeviceToolOut"
+            },
+            "type": "array",
             "title": "Tools"
           },
           "paired_at": {

@@ -193,7 +193,7 @@ export function SatelliteCapabilities({ satellite: s }: { satellite: Satellite }
           </li>
         ))}
       </ul>
-      {s.tools ? <DeviceTools tools={s.tools} /> : null}
+      {s.tools.length > 0 ? <DeviceTools tools={s.tools} /> : null}
     </div>
   );
 }

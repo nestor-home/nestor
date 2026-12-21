@@ -36,6 +36,7 @@ from nestor.http import file_response
 from nestor.modules.satellites import (
     AUDIO,
     AUDIO_CAPTURE,
+    TOOLS,
     VIDEO_CAPTURE,
     EnrollmentRefused,
     Manifest,
@@ -164,7 +165,7 @@ class SatelliteGateway:
         if greeted is None:
             return
         satellite, manifest = greeted
-        allowed = self._allowed(satellite)
+        allowed = self._allowed(satellite) | (manifest.names & {TOOLS})  # its tools come with each hello
         if VIDEO_CAPTURE in allowed and not secure(socket.scope):  # M7: its token would travel in the clear
             logger.warning("satellites: %s links without TLS: it may not film", device_id)
             allowed -= {VIDEO_CAPTURE}

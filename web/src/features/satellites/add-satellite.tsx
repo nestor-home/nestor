@@ -66,7 +66,6 @@ export const KNOWN_CAPABILITIES = [
   "expression.emotion",
   "motion.head",
   "device.identify",
-  "device.tools",
 ] as const;
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

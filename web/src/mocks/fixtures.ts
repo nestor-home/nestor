@@ -675,7 +675,6 @@ const IDENTIFY = cap(
   fr("identify (light, motion or sound)", "se signaler (lumière, mouvement ou son)"),
 );
 const UPDATE = cap("device.update", fr("update itself", "se mettre à jour"));
-const TOOLS = cap("device.tools", fr("tools of its own", "outils à lui"));
 
 /** The tools the living room's Reachy offers the model, as the robot words them (in English, for the model). */
 const REACHY_TOOLS: NonNullable<Satellite["tools"]> = [
@@ -796,7 +795,7 @@ export function satellites(): Satellite[] {
       can_identify: true,
       model: "Reachy Mini",
       room: LIVING_ROOM,
-      capabilities: [MIC, SPEAKER, VAD, CAMERA, PEOPLE, FACE, HEAD, UPDATE, TOOLS],
+      capabilities: [MIC, SPEAKER, VAD, CAMERA, PEOPLE, FACE, HEAD, UPDATE],
       films: true,
       calls: true,
       paired_at: minutes(60 * 24 * 26),
@@ -835,7 +834,7 @@ export function satellites(): Satellite[] {
       protocol: PROTOCOL,
       can_update: false,
       update: null,
-      tools: null,
+      tools: [],
       access: { viewers: [], callers: [], camera: false, privacy: NO_RULE() },
       awaits_answers: false,
       wake: SPOTS_KEYWORDS(),
@@ -858,7 +857,7 @@ export function satellites(): Satellite[] {
       protocol: PROTOCOL,
       can_update: true,
       update: { state: "current", version: null, notes: null },
-      tools: null,
+      tools: [],
       access: { viewers: [], callers: [ref("lea")], camera: true, privacy: NO_RULE() },
       awaits_answers: true,
       wake: null, // it has not said yet

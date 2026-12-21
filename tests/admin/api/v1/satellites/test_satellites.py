@@ -4,6 +4,7 @@ capabilities, revocation, and the local command line's bearer token."""
 
 import asyncio
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -355,21 +356,20 @@ async def test_a_connected_satellite_shows_its_software_and_installs_the_newer_v
         assert device.updates == ["1.1.0"]
 
 
-async def test_a_satellite_allowed_its_tools_shows_those_it_offers_while_connected(tmp_path: Path) -> None:
+async def test_a_satellite_shows_the_tools_it_declares_on_connecting_even_paired_before_it_had_any(
+    tmp_path: Path,
+) -> None:
     nod = DeviceTool(name="nod", description="Nod once.", parameters={"type": "object"}, risk=ToolRisk.WRITE)
-    robot = Manifest(
-        Device("robot-salon", "reachy-mini", "salon"), (DeclaredCapability(TOOLS),), software=SOFTWARE, tools=(nod,)
-    )
+    before = Manifest(Device("robot-salon", "reachy-mini", "salon"), (), software=SOFTWARE)
+    updated = replace(before, capabilities=(DeclaredCapability(TOOLS),), tools=(nod,))
     async with Harness(tmp_path) as admin:
         pairing = admin.nestor.pairing
-        await pair_by_code(pairing, robot)
-        await pair_by_code(pairing, MIC)
+        await pair_by_code(pairing, before)
         api = await admin.api()
-        with pairing.online("robot-salon", RecordingDevice(), robot):
+        with pairing.online("robot-salon", RecordingDevice(), updated):
             shown = (await api.get("/api/v1/satellites/robot-salon")).json()
             assert shown["tools"] == [{"name": "nod", "description": "Nod once.", "risk": "write"}]
         assert (await api.get("/api/v1/satellites/robot-salon")).json()["tools"] == []  # offline: offers none
-        assert (await api.get("/api/v1/satellites/mic-bureau")).json()["tools"] is None
 
 
 async def test_whether_the_assistant_waits_for_an_answer_on_a_satellite_is_kept_across_restarts(

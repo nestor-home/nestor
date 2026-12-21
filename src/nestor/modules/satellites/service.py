@@ -545,9 +545,8 @@ class Pairing(Component):
         return self._wakes.get(device_id)
 
     def tools(self, device_id: str) -> tuple[DeviceTool, ...]:
-        """The tools the device offers the model, while its link is up and it is allowed `device.tools`."""
-        satellite = self._satellites.get(device_id)
-        return self._tools.get(device_id, ()) if satellite is not None and TOOLS in satellite.capabilities else ()
+        """The tools the device offers the model, as its link's `hello` declared them; none while it is offline."""
+        return self._tools.get(device_id, ())
 
     def last_seen(self, device_id: str) -> datetime | None:
         """When the device last connected or disconnected; `None` when never since it was paired."""
@@ -665,7 +664,7 @@ class Pairing(Component):
             source=self.name,
             pairing_id=request.ticket.id,
             device=device,
-            capabilities=tuple(sorted(allowed)),
+            capabilities=tuple(sorted(set(allowed) - {TOOLS})),  # its tools come with each hello, not its pairing
             token_hash=hash_token(token),
             proof=proof,
             method=method,

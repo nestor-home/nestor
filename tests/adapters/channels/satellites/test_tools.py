@@ -126,12 +126,6 @@ async def test_a_device_offers_its_tools_in_its_room_only_with_the_risk_it_decla
         assert look.spec.parameters == LOOK.parameters and look.spec.description == LOOK.description
 
 
-async def test_a_device_not_allowed_its_tools_offers_none() -> None:
-    async with home() as house:
-        await house.link(allowed=frozenset())
-        assert house.offered() == []
-
-
 async def test_a_call_runs_on_the_device_and_its_output_goes_to_the_model_journaled() -> None:
     async with home() as house:
         socket = await house.link()
