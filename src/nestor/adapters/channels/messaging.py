@@ -401,10 +401,10 @@ class _Conversations:
                     await self._deliver(message, reply)
                 except Exception:
                     logger.exception("could not answer in %s", message.address)
-        finally:  # closed: the answers nobody will deliver stop (the one being delivered stops with its reader)
+        finally:  # closed: the answers nobody will deliver stop at once (the one being delivered, with its reader)
             while not replies.empty():
                 if (reply := replies.get_nowait()[1]) is not None:
-                    await reply.interrupt("")
+                    await reply.close()
 
     async def aclose(self) -> None:
         tasks, self._tasks, self._inboxes = self._tasks, set(), {}

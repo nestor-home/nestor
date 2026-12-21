@@ -54,6 +54,7 @@ class ScriptedReply(Reply):
             self._released.set()
         self.confirmed = not provisional
         self.heard: str | None = None
+        self.closed = False  # nobody would read it any more
 
     async def __aiter__(self) -> AsyncIterator[str | Answer | Signal]:
         await self._released.wait()
@@ -74,6 +75,10 @@ class ScriptedReply(Reply):
         if not self.confirmed:
             await self.drop()
         self.heard = heard
+
+    async def close(self) -> None:
+        self.closed = True
+        self.heard = ""
 
     async def _on_confirm(self) -> None:
         self._released.set()

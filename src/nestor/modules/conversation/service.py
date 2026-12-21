@@ -449,10 +449,11 @@ class AgentReply(Reply):
     message long before it is played: an interruption that comes after it was logged is recorded as an `AnswerCut`, so
     the history keeps only what the user heard.
 
-    A written message takes over from the answers to the messages before it in its session, once it is taken
+    A written message takes over from the written answers to the messages before it in its session, once it is taken
     (steering), and so does the person stopping them (`interrupt`): an answer taken over stops at once, its messages
     already given stay, the one being written is abandoned, never given (`AnswerAbandoned`), a tool call running goes
-    to its end, and no other round of the model starts. The next answer reads all of it in the conversation.
+    to its end, and no other round of the model starts, nor an action the home recognised. The next answer reads all
+    of it in the conversation.
 
     The answer to a message signals (`Signal`): heard as soon as it starts, and again when its first words are slow;
     done for a quick action the home did without a word; failed when no model could answer, which the journal keeps
@@ -547,11 +548,15 @@ class AgentReply(Reply):
             read = True
         finally:
             if not read:  # whoever read it went away (its channel stopped, Nestor restarts): the answer stops too
-                self._worker.cancel()
-                await asyncio.wait({self._worker})  # cancelled itself: the reader's own cancellation goes on
-                self._end_turn()
+                await self.close()
         if not self._interrupted:
             await self._worker  # surface a bug in the agent instead of ending silently
+
+    async def close(self) -> None:
+        self._interrupted = True
+        self._worker.cancel()
+        await asyncio.wait({self._worker})  # cancelled itself: a caller's own cancellation goes on
+        self._end_turn()
 
     def _gone(self) -> None:
         """Its work is over, however it ended (even cancelled before it began): the next message of its session is
@@ -763,9 +768,10 @@ class AgentReply(Reply):
                 message.id,
                 replies_to=message.replies_to,
             )
-            if not self._streams:
+            if not self._streams:  # a voice in the same room goes on: it is cut by being spoken over
                 for earlier in self._agent.replies.before(self):
-                    earlier._supersede()
+                    if not earlier._streams:
+                        earlier._supersede()
         finally:
             if not self._accepted.done():
                 self._accepted.set_result(None)
@@ -867,16 +873,20 @@ class AgentReply(Reply):
                 self._discard(answering)
         if isinstance(found, Passed):
             return
+        await self._until(lambda: self.confirmed)
+        if self._superseded:  # taken over before the home did it: nothing is done
+            self._release(_Hold.HOME)
+            await self._abandon(begun=False)
+            return
         done = await self._act(commands, found)
         self._release(_Hold.HOME)
         if not done:
             await self._answer((await self._written()).exchange.conversation_id)
 
     async def _act(self, commands: LocalCommands, found: Recognised) -> bool:
-        """Whether the home did what it recognised, once the message is known complete, its turn written meanwhile.
+        """Whether the home did what it recognised, the message known complete, its turn written meanwhile.
         Done, nothing is said and the surface shows it. Tried and failed, the model answers, the attempt in its
         history; what it left goes on to the model too."""
-        await self._until(lambda: self.confirmed)
         self._acted = True  # whatever it may do stands
         local, turn = await asyncio.gather(commands.act(found), self._written())
         if isinstance(local, Passed):

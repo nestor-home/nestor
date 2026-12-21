@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.types import Receive, Scope, Send
 
 from nestor.adapters.channels.openai_api.wire import (
     FAILED,
@@ -18,7 +19,17 @@ from nestor.adapters.channels.openai_api.wire import (
     whole,
 )
 from nestor.core import ProviderError
-from nestor.modules.channels import Address, Assistant, Attachment, Channel, InboundMessage, Medium, Sender, Signal
+from nestor.modules.channels import (
+    Address,
+    Assistant,
+    Attachment,
+    Channel,
+    InboundMessage,
+    Medium,
+    Reply,
+    Sender,
+    Signal,
+)
 from nestor.runtime.server import EmbeddedServer
 
 
@@ -70,7 +81,7 @@ class OpenAIApiChannel(Channel):
             message = InboundMessage(address=address, sender=sender, text=text, attachments=attachments)
             reply = assistant.respond(message)
             if body.get("stream"):
-                return StreamingResponse(stream(reply), media_type="text/event-stream")
+                return _Streamed(reply)
             if (text := await whole(reply)) is None:
                 return error(503, FAILED["code"], FAILED["message"])
             return JSONResponse(completion(text))
@@ -103,3 +114,18 @@ class OpenAIApiChannel(Channel):
             return None
         given = key.strip().encode()
         return next((name for name, known in self._keys.items() if hmac.compare_digest(given, known.encode())), None)
+
+
+class _Streamed(StreamingResponse):
+    """An answer streamed as OpenAI streams it, closed once the response ends however it does: a client that leaves,
+    even before reading anything, stops it."""
+
+    def __init__(self, reply: Reply) -> None:
+        super().__init__(stream(reply), media_type="text/event-stream")
+        self._reply = reply
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._reply.close()

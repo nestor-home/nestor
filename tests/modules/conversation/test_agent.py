@@ -1290,6 +1290,67 @@ async def test_written_messages_sent_together_are_answered_once_all_of_them_read
     assert not await journal.history(AnswerAbandoned), "nothing of the first answers had begun"
 
 
+async def test_an_action_the_home_would_do_is_not_done_once_a_newer_written_message_took_over(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """« Allume la lumière du salon », then « Non, attends » while the answer before them is still written: the home
+    recognises the action once the session is free, and does nothing."""
+    home = Home()
+    model = ScriptedModel("Il était une fois un très long conte sans fin", "D'accord, j'attends.", word_delay_s=0.02)
+    agent = make_agent(model=model, commands=home, surfaces=on("telegram", signals=frozenset(Signal)))
+    telling = asyncio.create_task(agent.respond(message("Raconte")).collect())
+    await started(model)
+
+    lights = agent.respond(message("Allume la lumière du salon"))
+    waiting = agent.respond(message("Non, attends"))
+    answers = await asyncio.wait_for(asyncio.gather(telling, lights.collect(), waiting.collect()), 2)
+
+    assert answers == [(), (), ("D'accord, j'attends.",)]
+    assert ("Allume la lumière du salon", "fr") in home.asked, "recognised, once its turn came"
+    assert home.done == [], "taken over: nothing done"
+    assert not await journal.history(HandledAtHome)
+
+
+async def test_a_message_typed_in_a_room_leaves_the_answer_spoken_there_to_its_end(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """A satellite's typed text shares the room's session: only written answers are taken over by it, a voice is cut by
+    being spoken over (`interrupt`)."""
+    model = ScriptedModel("Il fait vingt degrés au salon.", "C'est noté.", word_delay_s=0.02)
+    agent = make_agent(model=model)
+    spoken = asyncio.create_task(agent.respond(message("Quelle température ?", VOICE)).collect())
+    await started(model, 1)
+
+    typed = agent.respond(message("Note-le", VOICE, medium=Medium.WRITTEN))
+
+    assert await asyncio.wait_for(spoken, 1) == ("Il fait vingt degrés au salon.",)
+    assert await asyncio.wait_for(typed.collect(), 1) == ("C'est noté.",)
+    assert not await journal.history(AnswerAbandoned)
+
+
+async def test_a_reply_closed_stops_at_once_whatever_it_was_doing_and_nothing_more_of_it_happens(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """Nobody will read it (its channel closes): its tool call stops, and no other round of the model starts."""
+    running, ran = asyncio.Event(), []
+
+    async def slow(arguments: Mapping[str, object], context: ToolContext) -> dict[str, object]:
+        running.set()
+        await asyncio.sleep(0.2)
+        ran.append(True)
+        return {"lit": True}
+
+    model = ScriptedModel(ToolCall("c1", "light"), "C'est allumé.")
+    reply = make_agent(model=model, tools=[tool("light", slow)]).respond(message("Allume le salon"))
+    await asyncio.wait_for(running.wait(), 1)
+
+    await reply.close()
+    await asyncio.sleep(0.3)
+
+    assert ran == [] and len(model.requests) == 1
+    assert not await journal.history(ToolCompleted, AssistantTurn)
+
+
 async def test_an_interrupted_turn_frees_the_conversation_for_the_next(make_agent: MakeAgent) -> None:
     agent = make_agent(model=ScriptedModel("Alors voilà une très longue histoire", "D'accord.", word_delay_s=0.05))
     talking = agent.respond(message("Raconte", VOICE))

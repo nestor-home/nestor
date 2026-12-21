@@ -80,6 +80,12 @@ class Reply(ABC):
         """Stop the answer. Spoken, `heard` is the part the user received before cutting in; written, the messages
         already given stand whole and the one being written is abandoned, a tool call running going to its end."""
 
+    async def close(self) -> None:
+        """Nobody will read it (its channel closes, its client left before reading): it stops at once, whatever it was
+        doing (a tool call too), and nothing more of it happens. Reading it to its end, or going away while reading
+        it, closes it too. Nothing to do for a reply that does nothing until it is read."""
+        return
+
     confirmed: bool = True  # an ordinary reply is; a provisional one once `confirm` is called
     dropped: bool = False  # a provisional reply `drop` was called on
 
