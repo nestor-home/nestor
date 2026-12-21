@@ -15,7 +15,7 @@ import pytest
 import websockets
 
 from nestor.adapters.channels.satellites.channel import SatellitesChannel
-from nestor.adapters.channels.satellites.gateway import Connection, SatelliteGateway
+from nestor.adapters.channels.satellites.gateway import Close, Connection, SatelliteGateway
 from nestor.adapters.channels.satellites.server import DeviceServer
 from nestor.adapters.channels.satellites.turn import TurnServer
 from nestor.adapters.channels.satellites.voice.audio import SatelliteVoice
@@ -386,6 +386,22 @@ async def test_a_device_paired_before_it_had_tools_is_allowed_those_it_declares_
 
     assert isinstance(welcome, wire.Welcome) and TOOLS in welcome.capabilities
     assert "device_nod" in offered
+
+
+async def test_revoking_a_linked_device_ends_its_link_at_once_and_with_it_its_tools() -> None:
+    async with home() as (channel, pairing, journal, url):
+        token = await paired(pairing, ROBOT)
+        async with websockets.connect(link_url(url, ROBOT.device.id)) as link:
+            await link.send(hello(ROBOT, token))
+            await received(link)
+            await pairing.revoke(ROBOT.device.id)
+            with pytest.raises(websockets.ConnectionClosed) as closed:
+                await asyncio.wait_for(link.recv(), 10)
+        assert await ended(journal) == [LinkEnd.REVOKED]
+        offered = [t.spec.name for p in channel.tool_providers() for t in p.tools_for(ToolContext(address=KITCHEN))]
+
+    assert closed.value.rcvd is not None and closed.value.rcvd.code == Close.TOKEN_REFUSED
+    assert offered == []
 
 
 async def test_without_a_voice_the_core_does_not_talk_and_audio_only_serves_calls() -> None:

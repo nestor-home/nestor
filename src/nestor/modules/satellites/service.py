@@ -93,6 +93,10 @@ class Online(ABC):
     def update(self, version: str) -> None:
         """Ask it to install `version` of its software and start again on it."""
 
+    @abstractmethod
+    async def revoked(self) -> None:
+        """Its pairing was revoked: end its link now, telling it to forget its token."""
+
 
 class PairingRefused(ContractError):
     """A pairing step cannot be accepted. `reason` says why, for programs."""
@@ -581,6 +585,8 @@ class Pairing(Component):
         await self.journal.publish(SatelliteRevoked(source=self.name, device_id=device_id, revoked_by=by))
         del self._satellites[device_id]
         self._wakes.pop(device_id, None)
+        if (online := self._online.get(device_id)) is not None:  # its tools, its voice, its calls end with its link
+            await online.revoked()
 
     # Inside.
 

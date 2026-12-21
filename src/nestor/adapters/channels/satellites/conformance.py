@@ -273,6 +273,9 @@ class _Link(SatelliteSession, Online):
     def update(self, version: str) -> None:
         pass
 
+    async def revoked(self) -> None:
+        pass
+
 
 type Offered = Callable[[str, str, bool], None]  # a device's id, the SDP of an offer it made, whether for its voice
 
