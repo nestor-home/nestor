@@ -529,3 +529,31 @@ async def test_a_message_answers_another_which_the_thread_quotes_and_nestor_read
     assert asked[0].messages[-1].content == quoted, "with the message it answers"
     assert quoted in [m.content for m in asked[1].messages], "and so on, in the conversation"
     assert nowhere.status_code == 404
+
+
+async def test_a_stream_opened_after_the_thread_was_read_says_whether_something_came_in_between(
+    tmp_path: Path,
+) -> None:
+    """The page reads the thread, then opens its stream, which brings what is logged after it opened: a message logged
+    in between is after the position the thread was read at, and not after the stream's."""
+    async with Harness(tmp_path, chat=True) as admin:
+        api = await admin.api()
+        read = (await api.get("/api/v1/chat")).json()
+        async with EventStream(api) as page:
+            _, quiet = await page.next("hello")
+        web = Address("web", "mathis")
+        between = AssistantTurn(
+            source="courier",
+            session=web.session,
+            address=web,
+            text="Ton analyse est finie.",
+            exchange=Exchange(conversation_id="c9", turn_id="n1"),
+        )
+        await admin.nestor.journal.publish(between)
+        async with EventStream(api) as page:
+            _, later = await page.next("hello")
+        again = (await api.get("/api/v1/chat")).json()
+
+    assert quiet["position"] == read["position"], "nothing came in between"
+    [logged] = [m for m in again["messages"] if m["text"] == "Ton analyse est finie."]
+    assert read["position"] < logged["position"] <= later["position"] == again["position"]

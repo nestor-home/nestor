@@ -2609,7 +2609,7 @@
           "chat"
         ],
         "summary": "Get Chat",
-        "description": "The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first, with\nthe reactions they have now; and how far it was read (the live stream counts what Nestor wrote since).",
+        "description": "The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first, with\nthe reactions they have now; how far it was read (the live stream counts what Nestor wrote since), and the\njournal's position as it was read, from which a live stream misses nothing of it.",
         "operationId": "getChat",
         "parameters": [
           {
@@ -7608,7 +7608,7 @@
           "live"
         ],
         "summary": "Set Live Viewing",
-        "description": "Whether the thread is in front of the person on the page of this stream (`hello.stream`): shown, and the page\nvisible. While it is on one of their pages, nothing rings on their devices; a page that closes stops it.",
+        "description": "Whether the thread is in front of the person on the page of this stream (`hello.stream`): shown, and the page\nvisible. While it is on one of their pages, nothing rings on their devices. It holds for 45 s: a page that still\nhas it in front says it again before then (a page frozen in the background cannot say it stopped); a page that\ncloses stops it at once.",
         "operationId": "setLiveViewing",
         "parameters": [
           {
@@ -16609,13 +16609,18 @@
           "seen": {
             "type": "integer",
             "title": "Seen"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
           }
         },
         "type": "object",
         "required": [
           "messages",
           "before",
-          "seen"
+          "seen",
+          "position"
         ],
         "title": "ChatThreadOut"
       },
@@ -19106,15 +19111,20 @@
           "resumed": {
             "type": "boolean",
             "title": "Resumed"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
           }
         },
         "type": "object",
         "required": [
           "stream",
-          "resumed"
+          "resumed",
+          "position"
         ],
         "title": "LiveHelloOut",
-        "description": "First, on every connection: what stands now follows (the agent, whether Nestor writes, the thread's unread),\nthen everything as it happens. `stream`: what the page tells whether the thread is in front of the person by\n(`PUT /live/{stream}/viewing`), when the caller has a thread; `resumed`: it goes on after `Last-Event-ID`, nothing\nlogged since was missed; else the page reads again what it shows."
+        "description": "First, on every connection: what stands now follows (the agent, whether Nestor writes, the thread's unread),\nthen everything as it happens. `stream`: what the page tells whether the thread is in front of the person by\n(`PUT /live/{stream}/viewing`), when the caller has a thread; `resumed`: it goes on after `Last-Event-ID`, nothing\nlogged since was missed; else it starts after `position`, the journal's position now, and a thread read at an\nearlier one is read again (`ChatThreadOut.position`)."
       },
       "LiveItemOut": {
         "properties": {

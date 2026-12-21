@@ -2,11 +2,21 @@
  * What the live stream says of the thread that the journal does not log: whether the agent is writing (and the tool
  * it uses). Everything else comes from the server's pages (`chatQuery`), joined by the stream's `message` events, a
  * message sent on any of the person's devices included. The only thing this page makes up is the message it just
- * sent, until the stream brings it logged. Kept in the query cache (`keys.chatLive`), never fetched: the stream
+ * sent, until the stream brings it logged. And how far in the journal the thread, as read, must reach for the stream
+ * to have missed nothing of it (`reach`): read before the stream started, or before a message the stream brought
+ * while it was being read, it is read again. Kept in the query cache (`keys.chatLive`), never fetched: the stream
  * (`features/shell/live`) and the composer change it.
  */
 import { type QueryClient, queryOptions, skipToken, useQuery } from "@tanstack/react-query";
-import { type ChatDraft, type ChatFileIn, type ChatQuote, keys, type LiveReaction, type LiveTyping } from "@/api";
+import {
+  type ChatDraft,
+  type ChatFileIn,
+  type ChatQuote,
+  keys,
+  type LiveHello,
+  type LiveReaction,
+  type LiveTyping,
+} from "@/api";
 
 /** A message this page sent, not logged yet: shown fainter. */
 export interface Pending {
@@ -31,9 +41,11 @@ export interface ChatLive {
   pending: Pending[];
   /** the agent's latest reaction heard live, for a screen reader to say */
   reacted: string | null;
+  /** the journal position the thread as read must reach (`ChatThread.position`), else it is read again */
+  reach: number;
 }
 
-const IDLE: ChatLive = { typing: null, doing: null, pending: [], reacted: null };
+const IDLE: ChatLive = { typing: null, doing: null, pending: [], reacted: null, reach: 0 };
 
 export const chatLiveQuery = queryOptions<ChatLive>({
   queryKey: keys.chatLive,
@@ -49,9 +61,6 @@ export function useChatLive(): ChatLive {
 function change(queryClient: QueryClient, next: (live: ChatLive) => ChatLive): void {
   queryClient.setQueryData<ChatLive>(keys.chatLive, (live = IDLE) => next(live));
 }
-
-/** A random id for a message about to be sent: its id in the thread, once taken. */
-export const messageId = (): string => crypto.randomUUID().replaceAll("-", "");
 
 /** This page sends a message, answering `quote` if it does: shown at once, until the server takes it. */
 export function sending(queryClient: QueryClient, id: string, body: ChatDraft, quote: ChatQuote | null): void {
@@ -82,8 +91,18 @@ export function reacted(queryClient: QueryClient, event: LiveReaction): void {
 
 /**
  * The stream (re)connected: it says again how the thread stands, so what it said before is forgotten, but for the
- * messages this page sent that it has not named yet.
+ * messages this page sent that it has not named yet. Not where it was, it brings what is logged after `position`
+ * only: the thread must have been read there at least.
  */
-export function restart(queryClient: QueryClient): void {
-  change(queryClient, (live) => ({ ...IDLE, pending: live.pending }));
+export function restart(queryClient: QueryClient, event: LiveHello): void {
+  change(queryClient, (live) => ({
+    ...IDLE,
+    pending: live.pending,
+    reach: event.resumed ? live.reach : Math.max(live.reach, event.position),
+  }));
+}
+
+/** The stream brought a message logged at `position` before the thread was read: it must be read again with it. */
+export function unjoined(queryClient: QueryClient, position: number): void {
+  change(queryClient, (live) => (live.reach < position ? { ...live, reach: position } : live));
 }

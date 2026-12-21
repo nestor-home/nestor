@@ -16,11 +16,13 @@ class LiveHelloOut(BaseModel):
     """First, on every connection: what stands now follows (the agent, whether Nestor writes, the thread's unread),
     then everything as it happens. `stream`: what the page tells whether the thread is in front of the person by
     (`PUT /live/{stream}/viewing`), when the caller has a thread; `resumed`: it goes on after `Last-Event-ID`, nothing
-    logged since was missed; else the page reads again what it shows."""
+    logged since was missed; else it starts after `position`, the journal's position now, and a thread read at an
+    earlier one is read again (`ChatThreadOut.position`)."""
 
     type: Literal["hello"] = "hello"
     stream: str | None
     resumed: bool
+    position: int  # what it brings is what the journal logs after it
 
 
 class LiveActivityOut(BaseModel):
@@ -87,4 +89,6 @@ class LiveEventOut(RootModel[LiveEvent]):
 
 
 class LiveViewingIn(BaseModel):
-    viewing: bool  # the thread is in front of the person on this page: shown, and the page visible
+    # the thread is in front of the person on this page: shown, and the page visible; said again while it is (it holds
+    # 45 s), false as soon as it is not
+    viewing: bool

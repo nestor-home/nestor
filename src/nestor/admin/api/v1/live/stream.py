@@ -79,7 +79,9 @@ async def events(
 
     try:
         yield "retry: 3000\n\n"
-        yield frame(LiveHelloOut(stream=thread.page.id if thread else None, resumed=resumed), position)
+        yield frame(
+            LiveHelloOut(stream=thread.page.id if thread else None, resumed=resumed, position=position), position
+        )
         if thread is not None:
             yield await read()
         while True:

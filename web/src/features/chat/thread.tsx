@@ -34,6 +34,7 @@ import {
   type ChatQuote,
   chatQuery,
   chatUnreadQuery,
+  keys,
   type Mention,
   mentionsQuery,
   messageOf,
@@ -50,7 +51,7 @@ import { useIsMobile, useReducedMotion } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
 import { hourMinute } from "@/lib/dates";
 import { useMe } from "@/lib/session";
-import { cn } from "@/lib/utils";
+import { cn, randomId } from "@/lib/utils";
 import { HoverActions, MessageMenu, QuoteView, Reactions, type Target } from "./actions";
 import { AgentSheet } from "./agent-sheet";
 import { useAlive } from "./alive";
@@ -58,7 +59,7 @@ import { Composer, type ComposerHandle } from "./composer";
 import { useMessageKeys, useThreadGestures } from "./gestures";
 import { MentionText } from "./mentions";
 import { Answer, ARRIVES, Aside, Bubble, FailedText, Files, type Side, Stamp, Typing, UnreadDivider } from "./message";
-import { type ChatLive, messageId, sending, settled, useChatLive } from "./state";
+import { type ChatLive, sending, settled, useChatLive } from "./state";
 import { type Entry, layout, type Row } from "./timeline";
 
 const WEB_CHANNEL = "channels:\n  - kind: web"; // what turns the thread on, in the configuration
@@ -93,6 +94,13 @@ export function ChatThread() {
     opened.current = { seen: unread ? seen : null, first: !messages.length && !newest.before };
   }
 
+  // read before the stream started, or before a message it brought meanwhile: read again, with what it missed
+  const reach = live.reach;
+  const readAt = newest?.position;
+  useEffect(() => {
+    if (readAt !== undefined && readAt < reach) void queryClient.invalidateQueries({ queryKey: keys.chat });
+  }, [readAt, reach, queryClient]);
+
   const inFront = useInFront();
   useSeen(messages.at(-1)?.position ?? 0, seen ?? newest?.seen ?? 0, inFront && scroller.isAtBottom);
   useViewing(inFront && scroller.isAtBottom);
@@ -104,7 +112,7 @@ export function ChatThread() {
   byId.current = index;
 
   const onSend = async (body: ChatDraft): Promise<boolean> => {
-    const id = messageId();
+    const id = randomId(); // its id in the thread, once taken
     const answering = replying;
     sending(queryClient, id, body, answering ? quoteOf(answering) : null);
     setReplying(null);

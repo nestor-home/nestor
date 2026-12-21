@@ -3,10 +3,14 @@ off; nobody sees or turns off another's. Only an https push service is taken, an
 Nothing rings while one of their open pages has the thread in front of them; once it is hidden or closed, it rings."""
 
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
 from nestor.modules.accounts import Role
+from nestor.modules.channels import chat
 from nestor.modules.conversation import AssistantTurn
 from nestor.modules.push import PushSent, PushSubscribed, PushUnavailable, PushUnsubscribed
 from nestor.testing.push import subscription
@@ -81,9 +85,11 @@ async def test_without_the_web_notifications_cannot_be_turned_on(tmp_path: Path)
 UNREACHABLE = "https://127.0.0.1/push/laptop"
 
 
-async def answered(admin: Harness, api: Api, *, viewing: bool, hidden: bool = False) -> list[PushSent]:
-    """Mathis writes on his thread from a page that has it in front of him or not (shown, then hidden); the
-    notifications his answer rang."""
+async def answered(
+    admin: Harness, api: Api, *, viewing: bool, hidden: bool = False, then: Callable[[], None] = lambda: None
+) -> list[PushSent]:
+    """Mathis writes on his thread from a page that has it in front of him or not (shown, then hidden), `then`
+    happening before he writes; the notifications his answer rang."""
     await api.post("/api/v1/push/devices", device(UNREACHABLE))
     async with EventStream(api) as page:
         _, hello = await page.next("hello")
@@ -92,6 +98,7 @@ async def answered(admin: Harness, api: Api, *, viewing: bool, hidden: bool = Fa
             assert put.status_code == 204
         if hidden:
             await api.put(f"/api/v1/live/{hello['stream']}/viewing", {"viewing": False})
+        then()
         sent = await api.post("/api/v1/chat/messages", {"id": uuid4().hex, "text": "Allume le salon"})
         assert sent.status_code == 202
         async with asyncio.timeout(5):
@@ -110,6 +117,20 @@ async def test_it_rings_once_the_page_is_hidden(tmp_path: Path) -> None:
     async with Harness(tmp_path, chat=True, replies=("C'est allumé.",)) as admin:
         [sent] = await answered(admin, await admin.api(), viewing=True, hidden=True)
     assert (sent.person, sent.reached, len(sent.failed)) == ("mathis", (), 1), "tried: its push service is refused"
+
+
+async def test_it_rings_once_the_page_stopped_saying_the_thread_is_in_front(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page frozen in the background (a phone asleep) cannot say it stopped, and its stream may look open."""
+    async with Harness(tmp_path, chat=True, replies=("C'est allumé.",)) as admin:
+        later = chat.monotonic() + chat.VIEWING_S + 1
+
+        def asleep() -> None:
+            monkeypatch.setattr(chat, "monotonic", lambda: later)
+
+        [sent] = await answered(admin, await admin.api(), viewing=True, then=asleep)
+    assert sent.person == "mathis"
 
 
 async def test_it_rings_once_the_page_that_showed_it_is_closed(tmp_path: Path) -> None:

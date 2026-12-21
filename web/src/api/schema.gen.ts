@@ -434,7 +434,8 @@ export interface paths {
         /**
          * Get Chat
          * @description The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first, with
-         *     the reactions they have now; and how far it was read (the live stream counts what Nestor wrote since).
+         *     the reactions they have now; how far it was read (the live stream counts what Nestor wrote since), and the
+         *     journal's position as it was read, from which a live stream misses nothing of it.
          */
         get: operations["getChat"];
         put?: never;
@@ -1120,7 +1121,9 @@ export interface paths {
         /**
          * Set Live Viewing
          * @description Whether the thread is in front of the person on the page of this stream (`hello.stream`): shown, and the page
-         *     visible. While it is on one of their pages, nothing rings on their devices; a page that closes stops it.
+         *     visible. While it is on one of their pages, nothing rings on their devices. It holds for 45 s: a page that still
+         *     has it in front says it again before then (a page frozen in the background cannot say it stopped); a page that
+         *     closes stops it at once.
          */
         put: operations["setLiveViewing"];
         post?: never;
@@ -2530,6 +2533,8 @@ export interface components {
             before: number | null;
             /** Seen */
             seen: number;
+            /** Position */
+            position: number;
         };
         /** ClientIn */
         ClientIn: {
@@ -3309,7 +3314,8 @@ export interface components {
          * @description First, on every connection: what stands now follows (the agent, whether Nestor writes, the thread's unread),
          *     then everything as it happens. `stream`: what the page tells whether the thread is in front of the person by
          *     (`PUT /live/{stream}/viewing`), when the caller has a thread; `resumed`: it goes on after `Last-Event-ID`, nothing
-         *     logged since was missed; else the page reads again what it shows.
+         *     logged since was missed; else it starts after `position`, the journal's position now, and a thread read at an
+         *     earlier one is read again (`ChatThreadOut.position`).
          */
         LiveHelloOut: {
             /**
@@ -3321,6 +3327,8 @@ export interface components {
             stream: string | null;
             /** Resumed */
             resumed: boolean;
+            /** Position */
+            position: number;
         };
         /**
          * LiveItemOut

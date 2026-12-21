@@ -69,12 +69,14 @@ async def set_live_viewing(
     request: Request, stream: str, body: LiveViewingIn, writer: Annotated[Member, Depends(member)]
 ) -> None:
     """Whether the thread is in front of the person on the page of this stream (`hello.stream`): shown, and the page
-    visible. While it is on one of their pages, nothing rings on their devices; a page that closes stops it."""
+    visible. While it is on one of their pages, nothing rings on their devices. It holds for 45 s: a page that still
+    has it in front says it again before then (a page frozen in the background cannot say it stopped); a page that
+    closes stops it at once."""
     web = state(request).nestor.chat
     page = web.page(stream) if web is not None else None
     if page is None or page.account != writer.account:
         raise not_found("live_stream_unknown")
-    page.viewing = body.viewing
+    page.view(body.viewing)
 
 
 def _reading(web: ChatChannel | None, caller: Caller) -> Callable[[], Reading] | None:

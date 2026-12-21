@@ -168,6 +168,7 @@ export type ChatMessageIn = S["ChatMessageIn"];
 export type ChatDraft = Omit<ChatMessageIn, "id">;
 /** One event of the live stream (`GET /live`), named by its `type`. */
 export type LiveEvent = S["LiveEventOut"];
+export type LiveHello = S["LiveHelloOut"];
 export type LiveTyping = S["LiveTypingOut"];
 export type LiveReaction = S["LiveReactionOut"];
 export type Mention = S["MentionOut"];

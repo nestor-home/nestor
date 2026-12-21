@@ -592,6 +592,17 @@ export const readOf = (): In<"LiveReadOut"> => {
   return { type: "read", seen, unread: Math.min(unread, 100) };
 };
 
+/** Where the mock's journal is, for the thread: its last message. */
+const threadPosition = () => db.thread.messages.at(-1)?.position ?? 0;
+
+/** A stream that opens now: its journal is the thread's, as far as the stream and the thread's pages tell. */
+export const helloOf = (stream: string): In<"LiveHelloOut"> => ({
+  type: "hello",
+  stream,
+  resumed: false,
+  position: threadPosition(),
+});
+
 type LiveEvent = In<"LiveEventOut">;
 const pages = new Set<(event: LiveEvent) => void>();
 
@@ -680,6 +691,7 @@ const chatHandlers = [
       messages,
       before: start > 0 ? (messages[0]?.position ?? null) : null,
       seen: db.thread.seen,
+      position: threadPosition(),
     } satisfies In<"ChatThreadOut">);
   }),
 
@@ -2122,7 +2134,7 @@ function plug(
 export function liveStream() {
   return sse(`${API}/live`, ({ client, request }) => {
     const send = (event: LiveEvent) => client.send({ data: JSON.stringify(event) });
-    send({ type: "hello", stream: `page-${Math.random().toString(16).slice(2)}`, resumed: false });
+    send(helloOf(`page-${Math.random().toString(16).slice(2)}`));
     send({ type: "activity", activity: activityOut() });
     send(typingOf());
     send(readOf());

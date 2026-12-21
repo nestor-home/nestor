@@ -20,6 +20,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from time import monotonic
 
 from nestor.core import PersonId, ProviderError, new_id
 from nestor.modules.channels.ports import Assistant, Channel, Reply
@@ -28,6 +29,9 @@ from nestor.modules.channels.types import Address, Attachment, AttachmentKind, I
 logger = logging.getLogger(__name__)
 
 PAGE_NEWS = 1_000  # news a page holds before it is read; beyond, it is closed and opens again with what stands
+# a page that has the thread in front of the person says it again within this, or no longer counts: a page frozen in
+# the background (a phone asleep) cannot say it stopped, and its connection may look open for a long while
+VIEWING_S = 45.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,15 +57,23 @@ type ThreadNews = Typing | ThreadSeen
 class Page:
     """A page that shows a person's thread, open on one of their devices: it hears the thread's news in order. It
     holds at most `PAGE_NEWS` unread; a page that cannot keep up is closed (`overflowed`) and opens again with what
-    stands. `viewing`: the thread is in front of the person on it."""
+    stands. `viewing`: the thread is in front of the person on it, as it said within `VIEWING_S` (`view`)."""
 
     def __init__(self, person: PersonId, account: str, on_close: Callable[["Page"], None]) -> None:
         self.id, self.person, self.account = new_id(), person, account
-        self.viewing = False
+        self._viewing_until = 0.0  # on the monotonic clock
         self.overflowed = self.closed = False
         self._news: list[ThreadNews] = []
         self._changed = asyncio.Event()
         self._on_close = on_close
+
+    @property
+    def viewing(self) -> bool:
+        return not self.closed and monotonic() < self._viewing_until
+
+    def view(self, viewing: bool) -> None:
+        """The page says whether the thread is in front of the person: for `VIEWING_S`, unless it says it again."""
+        self._viewing_until = monotonic() + VIEWING_S if viewing else 0.0
 
     def news(self) -> list[ThreadNews]:
         """What it has not read yet, in order; read once."""

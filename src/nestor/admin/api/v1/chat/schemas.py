@@ -77,6 +77,9 @@ class ChatThreadOut(BaseModel):
     messages: list[ChatMessageOut]  # a page, oldest first; a turn is never split between two pages
     before: int | None  # pass it as `before` for the page before this one; `None` at the thread's start
     seen: int  # the position the caller read it up to (`POST /chat/seen`); the live stream says what came since
+    # the journal's position as it was read: all it logged up to there is in it, what follows comes on a live stream
+    # that started there or earlier (`hello.position`)
+    position: int
 
 
 class ChatSeenIn(BaseModel):

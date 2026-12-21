@@ -1,9 +1,11 @@
 /**
  * The page's one live stream (`GET /live`), for the whole admin: the shell shows its status, the journal and the day
  * listen to its items, the agent's activity and the thread are kept current from it. The thread's messages join the
- * server's pages in the cache as they are logged; whether the agent writes and the messages not logged yet, in
- * `features/chat/state`'s; how far the thread was read, in its unread count, which nothing else writes. The page tells the server whether the thread
- * is in front of the person on it (`useViewing`), again on every connection.
+ * server's pages in the cache as they are logged; whether the agent writes, the messages not logged yet and how far the
+ * thread must have been read for the stream to miss nothing of it, in `features/chat/state`'s; how far the thread was
+ * read, in its unread count, which nothing else writes. The page tells the server whether the thread is in front of
+ * the person on it (`useViewing`), again on every connection and every `VIEWING_EVERY_MS` while it is: the server
+ * forgets it soon after, for a page frozen in the background cannot say it stopped.
  */
 import { type InfiniteData, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -20,7 +22,7 @@ import {
   updateMessage,
 } from "@/api";
 import { withReaction } from "@/features/chat/reactions";
-import { reacted, restart, settled, typing } from "@/features/chat/state";
+import { reacted, restart, settled, typing, unjoined } from "@/features/chat/state";
 import { closeNotifications } from "@/lib/push";
 
 type Listener = (item: JournalItem) => void;
@@ -33,6 +35,8 @@ interface Live {
 }
 
 const LiveContext = createContext<Live | null>(null);
+
+const VIEWING_EVERY_MS = 20_000; // the server forgets it 45 s after it was last said
 
 // what a live item makes stale elsewhere in the admin, by its kind (the journal's categories)
 const STALE: Partial<Record<Kind, readonly (readonly unknown[])[]>> = {
@@ -51,15 +55,12 @@ export function LiveProvider({ stream, children }: { stream: LiveStream; childre
   const [status, setStatus] = useState<LiveStatus>("connecting");
   const listeners = useRef(new Set<Listener>());
   const queryClient = useQueryClient();
-  const page = useRef<{ stream: string | null; viewing: boolean; connected: boolean }>({
-    stream: null,
-    viewing: false,
-    connected: false,
-  });
+  const page = useRef<{ stream: string | null; viewing: boolean }>({ stream: null, viewing: false });
 
+  // a word lost: said again soon while the thread is in front, and forgotten by the server soon after it is not
   const tell = useCallback(() => {
     const { stream: id, viewing } = page.current;
-    if (id) void api.viewing(id, viewing).catch(() => undefined); // a word lost only lets one notification ring
+    if (id) void api.viewing(id, viewing).catch(() => undefined);
   }, []);
 
   useEffect(
@@ -69,13 +70,8 @@ export function LiveProvider({ stream, children }: { stream: LiveStream; childre
           for (const listener of listeners.current) listener(event.item);
           for (const queryKey of STALE[event.item.kind] ?? []) void queryClient.invalidateQueries({ queryKey });
         } else if (event.type === "hello") {
-          // connected again without picking up where it was: something may be missed (the first time, the thread
-          // is read as it is anyway)
-          const again = page.current.connected;
-          page.current.connected = true;
           page.current.stream = event.stream;
-          restart(queryClient);
-          if (again && !event.resumed) void queryClient.invalidateQueries({ queryKey: keys.chat });
+          restart(queryClient, event); // not where it was: a thread read before it started is read again
           tell();
         } else apply(queryClient, event);
       }, setStatus),
@@ -88,6 +84,13 @@ export function LiveProvider({ stream, children }: { stream: LiveStream; childre
       listeners.current.delete(listener);
     };
   }, []);
+
+  useEffect(() => {
+    const again = setInterval(() => {
+      if (page.current.viewing) tell();
+    }, VIEWING_EVERY_MS);
+    return () => clearInterval(again);
+  }, [tell]);
 
   const view = useCallback(
     (viewing: boolean) => {
@@ -112,7 +115,9 @@ function apply(queryClient: QueryClient, event: LiveEvent): void {
       typing(queryClient, event);
       return;
     case "message":
-      queryClient.setQueryData<InfiniteData<ChatThread>>(keys.chat, (data) => data && joined(data, event.message));
+      if (queryClient.getQueryData(keys.chat)) {
+        queryClient.setQueryData<InfiniteData<ChatThread>>(keys.chat, (data) => data && joined(data, event.message));
+      } else unjoined(queryClient, event.message.position); // the thread being read may have been read before it
       settled(queryClient, event.message.id);
       return;
     case "reaction":

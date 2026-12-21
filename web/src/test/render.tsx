@@ -17,7 +17,7 @@ import { I18nProvider } from "@/i18n";
 import { DEFAULT_LOCALE } from "@/i18n/catalog";
 import { fetchCatalogue } from "@/i18n/provider";
 import { ThemeProvider } from "@/lib/theme";
-import { CSRF, onLive, readOf } from "@/mocks/handlers";
+import { CSRF, helloOf, onLive, readOf } from "@/mocks/handlers";
 import { toItem } from "@/mocks/messages";
 import { createAppRouter } from "@/router";
 
@@ -38,7 +38,7 @@ export function fakeStream() {
       deliver = onEvent;
       report = onStatus;
       onStatus("open");
-      onEvent({ type: "hello", stream: "page-test", resumed: false }); // a page that just opened
+      onEvent(helloOf("page-test")); // a page that just opened
       onEvent(readOf());
       const leave = onLive((event) => act(() => onEvent(event)));
       return () => {

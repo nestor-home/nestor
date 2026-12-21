@@ -3,11 +3,13 @@
  * not read counted on the rail and marked once seen, a message sent that stays where it appeared, the agent typing
  * (and what it is at) until its answer comes whole, its face following it, a first meeting, and when the thread is off.
  */
+
+import type { InfiniteData } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
-import { type ChatMessage, keys, type LiveEvent } from "@/api";
+import { type ChatMessage, type ChatThread, keys, type LiveEvent } from "@/api";
 import { addMessage } from "@/mocks/chats";
 import { db } from "@/mocks/db";
 import { server } from "@/mocks/server";
@@ -196,15 +198,57 @@ describe("the thread", () => {
     expect(within(sent).getByText("The dishwasher has finished.")).toBeInTheDocument();
   });
 
-  it("reads the thread again when the stream comes back without picking up where it was, only then", async () => {
+  it("reads the thread again when the stream starts after where it was read, only then", async () => {
     const { stream, queryClient } = renderApp("/chat");
     await screen.findByRole("table");
     const reading = () => queryClient.isFetching({ queryKey: keys.chat });
-    stream.live({ type: "hello", stream: "page-test", resumed: true }); // back where it was: nothing missed
+    const readAt = queryClient.getQueryData<InfiniteData<ChatThread>>(keys.chat)?.pages[0]?.position ?? 0;
+    stream.live({ type: "hello", stream: "page-test", resumed: true, position: readAt + 5 }); // nothing missed
+    stream.live({ type: "hello", stream: "page-test", resumed: false, position: readAt }); // nothing logged since
+    await act(() => Promise.resolve());
     expect(reading()).toBe(0);
-    stream.live({ type: "hello", stream: "page-test", resumed: false });
-    expect(reading()).toBe(1);
+    // logged between the thread read and the stream starting: the stream will never bring it
+    const between = addMessage(db.thread, "assistant", "Logged in between");
+    stream.live({ type: "hello", stream: "page-test", resumed: false, position: between.position });
+    expect(await screen.findByText("Logged in between")).toBeInTheDocument();
     await waitFor(() => expect(reading()).toBe(0));
+  });
+
+  it("reads the thread again with a message the stream brought while it was being read", async () => {
+    const before = await (await fetch("http://localhost:3000/api/v1/chat")).json(); // as read, before the message
+    let answer: (() => void) | undefined;
+    const read = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let asked = 0;
+    server.use(
+      http.get("/api/v1/chat", async () => {
+        if (asked++) return undefined; // read again: the mock's own
+        await read;
+        return HttpResponse.json(before);
+      }),
+    );
+    const { stream } = renderApp("/chat");
+    await waitFor(() => expect(asked).toBe(1));
+    stream.live(logged(addMessage(db.thread, "assistant", "Came while it was read")));
+    answer?.();
+    expect(await screen.findByText("Came while it was read")).toBeInTheDocument();
+  });
+
+  it("gives a message an id where the page is not served over https, and the browser has no randomUUID", async () => {
+    const answer = holdAnswer();
+    const user = userEvent.setup();
+    Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+    try {
+      renderApp("/chat");
+      const thread = await screen.findByRole("list", { name: "Messages with Richie" });
+      act(() => screen.getByRole("textbox", { name: "Message Richie" }).focus());
+      await user.keyboard("Over plain http{Enter}");
+      expect(await within(thread).findByText("Over plain http")).toBeInTheDocument();
+      await waitFor(() => expect(answer.said()).toMatch(/^[0-9a-f]{32}$/));
+    } finally {
+      Reflect.deleteProperty(crypto, "randomUUID");
+    }
   });
 
   it("goes back in time, page by page, as far as the first message", async () => {

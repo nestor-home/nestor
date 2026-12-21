@@ -62,14 +62,16 @@ async def get_chat(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> ChatThreadOut:
     """The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first, with
-    the reactions they have now; and how far it was read (the live stream counts what Nestor wrote since)."""
+    the reactions they have now; how far it was read (the live stream counts what Nestor wrote since), and the
+    journal's position as it was read, from which a live stream misses nothing of it."""
     nestor, thread = state(request).nestor, chat.thread
+    position = await nestor.journal.last_position()  # before reading: all logged up to it is read
     (entries, earlier), seen = await asyncio.gather(
         thread.page(nestor.journal.log, before=before, limit=limit), nestor.read_marks.seen(chat.account)
     )
     messages = thread.messages(entries, chat.caller.phrasebook, nestor.config.persona.name)
     await thread.reactions(nestor.journal.log, messages)
-    return ChatThreadOut(messages=messages, before=earlier, seen=seen)
+    return ChatThreadOut(messages=messages, before=earlier, seen=seen, position=position)
 
 
 @router.post("/chat/seen", status_code=204)

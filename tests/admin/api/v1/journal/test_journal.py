@@ -159,11 +159,12 @@ async def test_the_live_stream_sends_new_entries_with_their_position(tmp_path: P
         api = await admin.api()
         async with EventStream(api) as stream:
             assert await stream.frame() == "retry: 3000"
-            assert (await stream.next("hello"))[1] == {"type": "hello", "stream": None, "resumed": False}
+            started, hello = await stream.next("hello")
+            assert hello == {"type": "hello", "stream": None, "resumed": False, "position": int(started or -1)}
             await admin.nestor.journal.publish(turn(MATHIS_CHAT, "Bonjour", "mathis"))
             position, item = await stream.event()
             assert stream.status == 200 and item["text"] == "Mathis a dit" and item["detail"] == "Bonjour"
-            assert int(position) == item["position"]
+            assert int(position) == item["position"] > hello["position"]
 
 
 async def test_the_live_stream_respects_the_readers_scopes(tmp_path: Path) -> None:
