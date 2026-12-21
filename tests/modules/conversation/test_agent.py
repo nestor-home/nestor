@@ -358,38 +358,58 @@ async def test_text_before_a_tool_call_is_a_message_of_its_own_handed_over_befor
 
 
 class SaysThenCalls(ScriptedModel):
-    """Writes `first` with a call to `name` in the same round, then `then` if asked again."""
+    """Writes `first` with calls to `names` in the same round, then `then` if asked again."""
 
-    def __init__(self, first: str, name: str, then: str) -> None:
+    def __init__(self, first: str, names: str | tuple[str, ...], then: str) -> None:
         super().__init__()
-        self._first, self._name, self._then = first, name, then
+        self._first, self._then = first, then
+        self._names = (names,) if isinstance(names, str) else names
 
     async def stream(self, request: ModelRequest) -> AsyncGenerator[ModelOutput]:
         self.requests.append(request)
         if len(self.requests) == 1:
             yield TextDelta(self._first)
-            yield ToolCallRequested(ToolCall("c1", self._name))
+            for i, name in enumerate(self._names):
+                yield ToolCallRequested(ToolCall(f"c{i}", name))
             yield Finished(FinishReason.TOOL_CALLS)
         else:
             yield TextDelta(self._then)
             yield Finished(FinishReason.STOP)
 
 
+@pytest.mark.parametrize("names", [("end_conversation",), ("light_on", "end_conversation")])
 async def test_a_tool_that_ends_the_turn_leaves_the_model_nothing_more_to_say(
-    make_agent: MakeAgent, journal: Journal
+    make_agent: MakeAgent, journal: Journal, names: tuple[str, ...]
 ) -> None:
     """A goodbye written with the call that closes the conversation is the last word: never a second goodbye."""
-    model = SaysThenCalls("Bonne soirée.", "end_conversation", "Bonne soirée à toi !")
+    model = SaysThenCalls("Bonne soirée.", names, "Bonne soirée à toi !")
     closing = Tool(
         spec=ToolSpec("end_conversation", "close", {"type": "object", "properties": {}}), run=light_on, ends_turn=True
     )
 
-    said = await make_agent(model=model, tools=[closing]).respond(message("Merci, c'est tout", VOICE)).collect()
+    agent = make_agent(model=model, tools=[closing, tool("light_on", light_on)])
+
+    said = await agent.respond(message("Merci, c'est tout", VOICE)).collect()
 
     assert said == ("Bonne soirée.",)
     assert len(model.requests) == 1
     assert [t.text for t in await journal.history(AssistantTurn)] == ["Bonne soirée."]
-    assert len(await journal.history(ToolCompleted)) == 1
+    assert len(await journal.history(ToolCompleted)) == len(names)
+
+
+async def test_a_call_that_failed_with_the_closing_one_is_still_told(make_agent: MakeAgent) -> None:
+    async def broken(arguments: Mapping[str, object], context: ToolContext) -> str:
+        raise ToolFailed("the light does not answer")
+
+    model = SaysThenCalls("Bonne soirée.", ("light_on", "end_conversation"), "La lumière ne répond pas.")
+    closing = Tool(
+        spec=ToolSpec("end_conversation", "close", {"type": "object", "properties": {}}), run=light_on, ends_turn=True
+    )
+    agent = make_agent(model=model, tools=[closing, tool("light_on", broken)])
+
+    said = await agent.respond(message("Éteins, merci c'est tout", VOICE)).collect()
+
+    assert "".join(said).endswith("La lumière ne répond pas.")
 
 
 @pytest.mark.parametrize("address", [VOICE, TELEGRAM])

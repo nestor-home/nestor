@@ -174,8 +174,8 @@ class Tool:
     writing (handing work to an executor with real power). `connection`, the connected account it acts on, by its
     id. `site`, when given, names what a call reads that anyone may see, for a surface that shows the assistant at
     work (`Working.site`): the public site of a web page; nothing private, so a tool says it only of what is public.
-    `ends_turn`: once it ran, the model is not asked again; what it wrote with the call is its last message (closing a
-    conversation: a goodbye, and nothing after it)."""
+    `ends_turn`: once the round's calls ran, the model is not asked again, unless one of them failed (it says so);
+    what it wrote with the calls is its last message (closing a conversation: a goodbye, and nothing after it)."""
 
     spec: ToolSpec
     run: Callable[[Mapping[str, object], ToolContext], Awaitable[ToolOutput | Made]]

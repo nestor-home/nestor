@@ -992,7 +992,7 @@ class AgentReply(Reply):
             for call in calls:
                 self._working(call, context)
             done = await asyncio.gather(*(agent.toolbox.call(call, context, wait_s=wait_s) for call in calls))
-            if ending:  # what it wrote with the call was its last message
+            if ending and all(d.ok for d in done):  # what it wrote with the calls was its last message
                 self._final = text.strip()
                 return
             self._made += [file for called in done for file in called.files]
