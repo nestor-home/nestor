@@ -33,7 +33,7 @@ from nestor.core import PersonId
 from nestor.core.i18n import Locale, among
 from nestor.modules.channels import Address, Assistant, InboundMessage, Reply, Sender, Signal
 from nestor.modules.identity import Heard
-from nestor.modules.satellites import Sleep, Wake
+from nestor.modules.satellites import Sleep, SleepReason, Wake, wire
 from nestor.testing.channels import ScriptedAssistant
 
 from .doubles import FakeLink
@@ -474,9 +474,10 @@ class _Doing(Assistant):
         return _Done()
 
 
-async def test_the_signals_of_a_reply_are_shown_and_an_action_done_keeps_the_conversation_open() -> None:
+async def test_the_signals_of_a_reply_are_shown_and_an_action_done_at_a_glance_ends_the_wake() -> None:
     signals: list[Signal] = []
-    wake = FakeLink().wake
+    link = FakeLink()
+    wake = link.wake
     await wake.audio(True)
     await wake.wake(Wake.MANUAL)
     gate = WakeGate(wake, listen_s=0.1, idle_s=60, question_s=60)
@@ -489,4 +490,4 @@ async def test_the_signals_of_a_reply_are_shown_and_an_action_done_keeps_the_con
     frames = [audio, turn("Allume le salon"), SleepFrame(0.5)]
     down, _ = await run_test(Pipeline([gate, bridge, played]), frames_to_send=frames)
     assert signals == [Signal.HEARD, Signal.DONE] and spoken(list(down)) == ""
-    assert wake.awake, "an action done is an answer: the conversation stays open"
+    assert link.sent[-1] == wire.SleepIntent(reason=SleepReason.DONE), "nothing more is expected"

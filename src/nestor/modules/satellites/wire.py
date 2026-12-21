@@ -46,6 +46,7 @@ from nestor.modules.satellites.types import (
     TOOLS,
     UPDATE,
     VIDEO_CAPTURE,
+    Attention,
     Manifest,
     Meaning,
     PairingMethod,
@@ -344,9 +345,20 @@ class ListenIntent(Message, message_type="intent.listen", direction=Direction.TO
 
 
 class SleepIntent(Message, message_type="intent.sleep", direction=Direction.TO_SATELLITE):
-    """Sleep: send only silence again until the next wake (W1, W4)."""
+    """Sleep: send only silence again until the next wake (W1, W4). `ended`: the conversation was closed; `no_speech`:
+    nothing was said to the assistant within the listening window; `done`: a quick action was done at a glance and
+    nothing more is expected, right after the turn's `intent.acknowledge {done}` (finish showing it, then sleep)."""
 
     reason: SleepReason
+
+
+class AttentionIntent(Message, message_type="intent.attention", direction=Direction.TO_SATELLITE):
+    """How far to turn to the person since the wake (W8). Every wake starts at `glance`: a light, quick sign, woken
+    for one request and ready to sleep again. `conversation`, sent at most once per wake when the exchange goes on (the
+    first answer asks the person something, or a second request is answered): full attention, head up and following
+    the person, until the device sleeps. Sent only to a device allowed `audio.capture`."""
+
+    attention: Attention
 
 
 class AcknowledgeIntent(Message, message_type="intent.acknowledge", direction=Direction.TO_SATELLITE):

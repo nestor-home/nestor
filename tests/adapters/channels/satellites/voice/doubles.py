@@ -149,10 +149,13 @@ class FakeSpeech(Speech):
 
 
 class TimedReply(Reply):
-    """Streams `text` word by word after `ttft_s`, like a model; remembers what it was told was heard. `provisional`:
-    the model starts at once, its words held back until it is confirmed, never said if it is dropped."""
+    """Streams `text` word by word after `ttft_s`, like a model, or only shows a signal when `text` is one;
+    remembers what it was told was heard. `provisional`: the model starts at once, its words held back until it is
+    confirmed, never said if it is dropped."""
 
-    def __init__(self, text: str, *, ttft_s: float, token_interval_s: float, fail: bool, provisional: bool) -> None:
+    def __init__(
+        self, text: str | Signal, *, ttft_s: float, token_interval_s: float, fail: bool, provisional: bool
+    ) -> None:
         self.text = text
         self._ttft_s, self._token_interval_s, self._fail = ttft_s, token_interval_s, fail
         self._released = asyncio.Event()  # confirmed, or dropped
@@ -161,13 +164,16 @@ class TimedReply(Reply):
         self.confirmed = not provisional
         self.heard: str | None = None
 
-    async def __aiter__(self) -> AsyncIterator[str | Answer]:
+    async def __aiter__(self) -> AsyncIterator[str | Answer | Signal]:
         await asyncio.sleep(self._ttft_s)
         await self._released.wait()
         if self.dropped:
             return
         if self._fail:
             raise RuntimeError("the agent crashed")
+        if isinstance(self.text, Signal):
+            yield self.text
+            return
         for i, word in enumerate(self.text.split(" ")):
             if self.heard is not None:
                 return
@@ -188,11 +194,12 @@ class TimedReply(Reply):
 
 
 class FakeAssistant(Assistant):
-    """Answers with `answers` in order. With `voice`, it recognises voices: every speech it hears is that one."""
+    """Answers with `answers` in order (a signal alone: a quick action done without a word). With `voice`, it
+    recognises voices: every speech it hears is that one."""
 
     def __init__(
         self,
-        answers: list[str],
+        answers: list[str | Signal],
         *,
         clock: ScenarioClock | None = None,
         ttft_s: float = 0.3,

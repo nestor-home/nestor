@@ -4,9 +4,13 @@ A device is asleep from its welcome: whatever audio it sends is dropped before t
 wakes when it says so (`observation.wake`): its word, a person's action on it, or `intent.listen` it took to hear the
 answer to the question the core just said (a device ignores one it may not take, W5: unconfirmed, nothing opens). A
 wake while its audio is down opens nothing: the core could not hear it, so the device is told to sleep again. It
-sleeps when the core says so (`intent.sleep`: the conversation was closed, or nothing was said to the assistant),
-when the person cuts it (`observation.wake.cancelled`), or when its link or its audio goes down. Every change is
-journaled (`satellite.woke`, `satellite.slept`, `satellite.audio.*`), so a false wake reads directly in the journal.
+sleeps when the core says so (`intent.sleep`: the conversation was closed, nothing was said to the assistant, or a
+quick action was done at a glance), when the person cuts it (`observation.wake.cancelled`), or when its link or its
+audio goes down. Every change is journaled (`satellite.woke`, `satellite.slept`, `satellite.audio.*`), so a false
+wake reads directly in the journal.
+
+Each wake starts at a glance; the core turns the device to the conversation once, when the exchange goes on
+(`intent.attention {conversation}`, W8).
 
 The voice session of the device (`listener`) follows the changes: it shows them on the body, decides when the
 conversation ends, and cuts a reply when the person cut the listening.
@@ -19,6 +23,7 @@ from collections.abc import Callable
 
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
+    Attention,
     AudioEnd,
     Satellite,
     SatelliteAudioConnected,
@@ -34,6 +39,7 @@ from nestor.modules.satellites import (
 logger = logging.getLogger(__name__)
 
 SOURCE = "satellites"
+_TOLD = frozenset(SleepReason)  # the reasons the core decides, so tells the device
 CONFIRM_S = 2.0  # how long the core waits for a device to confirm `intent.listen`; not measured
 
 
@@ -67,6 +73,7 @@ class Wakefulness:
         self._hears = hears
         self._awaits_answers = awaits_answers
         self.awake = False
+        self._conversing = False  # turned to the conversation since its wake (W8)
         self.talking = False  # someone speaks near it, as it reports (`observation.speech.activity`, W6)
         self.listener: WakeListener | None = None
         self._turn = False  # someone spoke to the assistant since it woke
@@ -96,7 +103,7 @@ class Wakefulness:
             logger.debug("satellite %s woke while its audio is down", self._satellite.id)
             self._send(wire.SleepIntent(reason=SleepReason.NO_SPEECH))
             return
-        self.awake, self._turn = True, False
+        self.awake, self._turn, self._conversing = True, False, False
         self.talking = False  # what it reported before its wake is stale: it reports anew (W6)
         satellite = self._satellite
         await self._journal.publish(SatelliteWoke(source=SOURCE, device_id=satellite.id, room=satellite.room, by=by,
@@ -109,13 +116,20 @@ class Wakefulness:
         if not self.awake:
             return
         self.awake = False
-        if reason in (Sleep.ENDED, Sleep.NO_SPEECH):
-            self._send(wire.SleepIntent(reason=SleepReason(reason.value)))
+        if reason in _TOLD:
+            self._send(wire.SleepIntent(reason=SleepReason(reason)))
         satellite = self._satellite
         await self._journal.publish(SatelliteSlept(source=SOURCE, device_id=satellite.id, room=satellite.room,
                                                    reason=reason, turn=self._turn))  # fmt: skip
         if self.listener is not None and not self.awake:  # not woken again meanwhile
             await self.listener.slept(reason)
+
+    def converse(self) -> None:
+        """The exchange goes on: the device gives the conversation its full attention, once per wake (W8)."""
+        if not self.awake or self._conversing:
+            return
+        self._conversing = True
+        self._send(wire.AttentionIntent(attention=Attention.CONVERSATION))
 
     def listen(self) -> None:
         """Ask the device to hear the answer to the question just played (C9), when it hears and the household lets

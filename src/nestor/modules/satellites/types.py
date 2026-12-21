@@ -556,6 +556,14 @@ class SleepReason(StrEnum):
 
     ENDED = "ended"  # the person closed the conversation, or the assistant did
     NO_SPEECH = "no_speech"  # nothing was said to the assistant within the listening window
+    DONE = "done"  # a quick action was done at a glance, and nothing more is expected
+
+
+class Attention(StrEnum):
+    """How far a device turns to the person since its wake (`intent.attention`)."""
+
+    GLANCE = "glance"  # a light, quick sign: woken for one request, ready to sleep again; every wake starts there
+    CONVERSATION = "conversation"  # the exchange goes on: full attention, until it sleeps
 
 
 class Sleep(StrEnum):
@@ -563,6 +571,7 @@ class Sleep(StrEnum):
 
     ENDED = "ended"
     NO_SPEECH = "no_speech"
+    DONE = "done"
     CANCELLED = "cancelled"  # the person cut it on the device (`observation.wake.cancelled`)
     LOST = "lost"  # its link or its audio went down
 
