@@ -331,6 +331,12 @@ export const api = {
   mentions: () => unwrap(client.GET("/api/v1/chat/mentions")),
   sendChat: (body: ChatMessageIn) => unwrap(client.POST("/api/v1/chat/messages", { body })),
   stopChat: () => done(client.POST("/api/v1/chat/stop")),
+  reactInChat: (position: number, emoji: string | null) =>
+    emoji === null
+      ? done(client.DELETE("/api/v1/chat/messages/{position}/reaction", { params: { path: { position } } }))
+      : done(
+          client.PUT("/api/v1/chat/messages/{position}/reaction", { params: { path: { position } }, body: { emoji } }),
+        ),
   confirmations: () => unwrap(client.GET("/api/v1/confirmations")),
   answerConfirmation: (id: Id, approved: boolean) =>
     unwrap(

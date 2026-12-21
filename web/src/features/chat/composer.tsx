@@ -3,18 +3,20 @@
  * the field's foot, on the middle of a single line. Files come by the clip, a drop or a paste, a voice message is
  * recorded in place; the microphone becomes the send button as soon as there is something to send, Stop while the
  * answer is written and nothing is. Enter sends, Shift+Enter goes to the line; a message sent while Nestor writes
- * interrupts and steers him. The draft is kept in the browser until it is sent.
+ * interrupts and steers him. Answering a chosen message, the composer shows it above the text, with a way to stop
+ * answering it (or Escape). The draft is kept in the browser until it is sent.
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUp, AtSign, FileText, Mic, Paperclip, Square, Trash2, X } from "lucide-react";
+import { ArrowUp, AtSign, FileText, Mic, Paperclip, Reply, Square, Trash2, X } from "lucide-react";
 import { type ReactElement, type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { toast } from "sonner";
-import { type ChatDraft, mentionsQuery } from "@/api";
+import { type ChatDraft, type ChatQuote, mentionsQuery } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useT } from "@/i18n";
 import { fileSize } from "@/lib/time";
+import { plain } from "./actions";
 import { ChatEditor, type EditorHandle } from "./editor";
 import { FILE_LIMIT, FILES_PER_MESSAGE, kindOf, type PendingFile, pending } from "./files";
 import { useRecorder } from "./recorder";
@@ -41,10 +43,13 @@ function keepDraft(text: string): void {
 export interface ComposerHandle {
   add: (files: Iterable<File>) => void;
   write: (text: string) => void;
+  focus: () => void;
 }
 
 export function Composer({
   assistant,
+  replying,
+  onCancelReply,
   answering,
   onSend,
   onStop,
@@ -52,6 +57,9 @@ export function Composer({
   ref,
 }: {
   assistant: string;
+  /** the message the next one answers, if the person chose one */
+  replying: ChatQuote | null;
+  onCancelReply: () => void;
   answering: boolean;
   onSend: (message: ChatDraft) => Promise<boolean>; // false: refused, keep what was written
   onStop: () => void;
@@ -95,6 +103,7 @@ export function Composer({
   useImperativeHandle(ref, () => ({
     add: (picked) => void add(picked),
     write: (words) => input.current?.write(words),
+    focus: () => input.current?.focus(),
   }));
 
   const submit = async (voice?: PendingFile) => {
@@ -145,7 +154,39 @@ export function Composer({
           </Button>
         </Hint>
       )}
-      <div className="surface relative min-w-0 flex-1 rounded-[1.25rem] transition-shadow duration-200 focus-within:shadow-(--lift-hover)">
+      {/* Escape stops answering a message, once the editor's own lists had it */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only hears what its field does not take */}
+      <div
+        className="surface relative min-w-0 flex-1 rounded-[1.25rem] transition-shadow duration-200 focus-within:shadow-(--lift-hover)"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && replying && !event.defaultPrevented) {
+            event.preventDefault();
+            onCancelReply();
+          }
+        }}
+      >
+        {replying ? (
+          <div className="flex items-center gap-2 py-1.5 pr-1.5 pl-3.5">
+            <Reply className="size-4 shrink-0 text-ink-muted" aria-hidden="true" />
+            <p className="min-w-0 flex-1 text-meta leading-snug">
+              <span className="block font-medium text-ink">
+                {t(replying.role === "assistant" ? "chat-replying-to" : "chat-replying-to-yourself", { assistant })}
+              </span>
+              <span className="block truncate text-ink-muted">{plain(replying.text)}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                onCancelReply();
+                input.current?.focus();
+              }}
+              aria-label={t("chat-reply-cancel")}
+              className="grid size-8 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-ink/5 hover:text-ink focus-visible:outline-2 focus-visible:outline-ember"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
         {files.length ? (
           <ul className="flex flex-wrap gap-2 px-2 pt-2" aria-label={t("chat-attached")}>
             {files.map((file) => (

@@ -9,12 +9,16 @@
 import type { NestorController } from "@nestor-home/character";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, ChevronLeft, Upload } from "lucide-react";
+import { ChevronDown, ChevronLeft, Reply, Upload } from "lucide-react";
 import {
+  createContext,
   type DragEvent,
   memo,
+  type ReactNode,
+  type RefCallback,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -23,7 +27,17 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { useStickToBottom } from "use-stick-to-bottom";
-import { api, type ChatDraft, type ChatMessage, chatQuery, keys, type Mention, mentionsQuery, messageOf } from "@/api";
+import {
+  api,
+  type ChatDraft,
+  type ChatMessage,
+  type ChatQuote,
+  chatQuery,
+  keys,
+  type Mention,
+  mentionsQuery,
+  messageOf,
+} from "@/api";
 import { ApiError } from "@/api/client";
 import { AgentFigure, type FigureState } from "@/components/agent-figure";
 import { Failure, Loading, Notice } from "@/components/states";
@@ -32,15 +46,18 @@ import { useViewing } from "@/features/shell/live";
 import { visibleSpaces } from "@/features/shell/nav";
 import { useInFront } from "@/hooks/use-in-front";
 import { useLoadMore } from "@/hooks/use-load-more";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useIsMobile, useReducedMotion } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
+import { hourMinute } from "@/lib/dates";
 import { useMe } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { HoverActions, MessageMenu, QuoteView, Reactions, type Target } from "./actions";
 import { AgentSheet } from "./agent-sheet";
 import { useAlive } from "./alive";
 import { Composer, type ComposerHandle } from "./composer";
+import { useMessageKeys, useThreadGestures } from "./gestures";
 import { MentionText } from "./mentions";
-import { Answer, ARRIVES, Aside, Bubble, CopyAnswer, FailedText, Files, Stamp, Typing, UnreadDivider } from "./message";
+import { Answer, ARRIVES, Aside, Bubble, FailedText, Files, type Side, Stamp, Typing, UnreadDivider } from "./message";
 import { type ChatLive, messageId, sending, unsent, useChatLive } from "./state";
 import { type Entry, layout, type Row } from "./timeline";
 
@@ -58,6 +75,9 @@ export function ChatThread() {
   const [composing, setComposing] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [replying, setReplying] = useState<ChatMessage | null>(null); // the message the next one answers
+  const [target, setTarget] = useState<Target | null>(null); // the message whose actions are open
+  const reduced = useReducedMotion();
   const pages = thread.data?.pages;
   const newest = pages?.[0];
   const messages = useMemo(() => (pages ? pages.toReversed().flatMap((page) => page.messages) : []), [pages]);
@@ -84,20 +104,75 @@ export function ChatThread() {
   const older = useOlder(scroller.scrollRef, thread, scroller.isAtBottom);
   const arrived = useMemo(() => messages.filter((m) => m.role === "assistant").length, [messages]);
 
+  const byId = useRef(new Map<string, ChatMessage>());
+  byId.current = new Map(messages.map((m) => [m.id, m]));
+
   const onSend = async (body: ChatDraft): Promise<boolean> => {
     const id = messageId();
-    sending(id, body);
+    const answering = replying;
+    sending(id, body, answering ? quoteOf(answering) : null);
+    setReplying(null);
     setSent((count) => count + 1);
     void scroller.scrollToBottom();
     try {
-      await api.sendChat({ ...body, id });
+      await api.sendChat({ ...body, id, reply_to: answering?.position ?? null });
       return true;
     } catch (error) {
       unsent(id);
+      setReplying(answering);
       toast.error(messageOf(error));
       return false;
     }
   };
+
+  const reply = useCallback((message: ChatMessage) => {
+    setReplying(message);
+    composer.current?.focus();
+  }, []);
+
+  const open = useCallback((id: string, element: HTMLElement) => {
+    const message = byId.current.get(id);
+    if (message) setTarget({ message, element });
+  }, []);
+
+  useThreadGestures(
+    scroller.scrollRef,
+    scroller.contentRef,
+    {
+      onHold: open,
+      onReply: (id) => {
+        const message = byId.current.get(id);
+        if (message) reply(message);
+      },
+    },
+    { reduced, ready: thread.isSuccess },
+  );
+  const list = useMessageKeys(open);
+
+  // a quoted message: shown in the middle of the thread, a little pulse to find it, the pages before read if need be
+  const { hasNextPage, fetchNextPage } = thread;
+  const goTo = useCallback(
+    async (id: string) => {
+      const scroll = scroller.scrollRef.current;
+      for (let tries = 0; tries < 10; tries++) {
+        const element = scroll?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
+        if (element) {
+          element.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+          element.focus({ preventScroll: true });
+          if (!reduced)
+            element.animate([{ scale: 1 }, { scale: 1.04 }, { scale: 1 }], { duration: 480, easing: "ease-out" });
+          return;
+        }
+        if (!hasNextPage) break;
+        await fetchNextPage();
+        await new Promise(requestAnimationFrame);
+      }
+      toast(t("chat-quote-gone"));
+    },
+    [scroller.scrollRef, hasNextPage, fetchNextPage, reduced, t],
+  );
+
+  const actions = useMemo(() => ({ assistant: me.assistant, onReply: reply, onGo: goTo }), [me.assistant, reply, goTo]);
 
   const onStop = () => void api.stopChat().catch((error) => toast.error(messageOf(error)));
 
@@ -155,7 +230,7 @@ export function ChatThread() {
       ) : (
         <div
           ref={scroller.scrollRef}
-          className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent_calc(5.25rem+env(safe-area-inset-top)),black_calc(8.25rem+env(safe-area-inset-top)))] md:[mask-image:linear-gradient(to_bottom,transparent_6.5rem,black_9.5rem)]"
+          className="relative min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent_calc(5.25rem+env(safe-area-inset-top)),black_calc(8.25rem+env(safe-area-inset-top)))] md:[mask-image:linear-gradient(to_bottom,transparent_6.5rem,black_9.5rem)]"
         >
           <div
             ref={scroller.contentRef}
@@ -173,7 +248,15 @@ export function ChatThread() {
                 offered={!messages.length && !live.pending.length}
               />
             ) : null}
-            <Thread messages={messages} live={live} seen={opened.current?.seen ?? null} assistant={me.assistant} />
+            <ThreadActions.Provider value={actions}>
+              <Thread
+                list={list}
+                messages={messages}
+                live={live}
+                seen={opened.current?.seen ?? null}
+                assistant={me.assistant}
+              />
+            </ThreadActions.Provider>
           </div>
         </div>
       )}
@@ -196,6 +279,8 @@ export function ChatThread() {
           <Composer
             ref={composer}
             assistant={me.assistant}
+            replying={replying ? quoteOf(replying) : null}
+            onCancelReply={() => setReplying(null)}
             answering={live.typing}
             onSend={onSend}
             onStop={onStop}
@@ -203,6 +288,10 @@ export function ChatThread() {
           />
         </div>
       ) : null}
+      <MessageMenu target={target} onClose={() => setTarget(null)} onReply={reply} />
+      <p className="sr-only" aria-live="polite">
+        {live.reacted ? t("chat-reaction-of", { emoji: live.reacted, assistant: me.assistant }) : null}
+      </p>
       {dragging ? (
         <div className="pointer-events-none absolute inset-2 z-20 grid animate-in place-items-center rounded-(--radius-surface) border-2 border-dashed border-ember bg-paper/90 duration-150 fade-in-0 motion-reduce:animate-none">
           <p className="flex items-center gap-2 text-ink">
@@ -214,6 +303,16 @@ export function ChatThread() {
     </section>
   );
 }
+
+/** A message as the one that answers it quotes it. */
+const quoteOf = (message: ChatMessage): ChatQuote => ({ id: message.id, role: message.role, text: message.text });
+
+/** What a message's actions do, the same for every row: answer it, go to the one a message answers. */
+const ThreadActions = createContext<{
+  assistant: string;
+  onReply: (message: ChatMessage) => void;
+  onGo: (id: string) => void;
+}>({ assistant: "", onReply: () => undefined, onGo: () => undefined });
 
 /** The agent's face from what happens: thinking while it writes, at work while it uses a tool, concerned when its
  * last answer broke off, listening while the person writes. */
@@ -351,11 +450,13 @@ function useOlder(
 
 /** What the journal holds, then what it has not logged yet: the messages taken, the agent typing. */
 function Thread({
+  list,
   messages,
   live,
   seen,
   assistant,
 }: {
+  list: RefCallback<HTMLElement>;
   messages: ChatMessage[];
   live: ChatLive;
   seen: number | null;
@@ -365,11 +466,21 @@ function Thread({
   const { data: mentions = NO_MENTIONS } = useQuery(mentionsQuery); // what the message sent names, before it is logged
   const rows = layout(entriesOf(messages, live, new Date().toISOString()), seen);
   return (
-    <ol className="flex flex-col" aria-label={t("chat-messages", { assistant })}>
-      {rows.map((row) => (
-        <RowView key={row.key} row={row} assistant={assistant} mentions={mentions} />
-      ))}
-    </ol>
+    <>
+      <p id="chat-keys" className="sr-only">
+        {t("chat-keys")}
+      </p>
+      <ol
+        ref={list}
+        className="flex flex-col"
+        aria-label={t("chat-messages", { assistant })}
+        aria-describedby="chat-keys"
+      >
+        {rows.map((row) => (
+          <RowView key={row.key} row={row} assistant={assistant} mentions={mentions} />
+        ))}
+      </ol>
+    </>
   );
 }
 
@@ -419,17 +530,31 @@ const RowView = memo(
       );
     const { entry, side } = row;
     const arrives = entry.kind === "sent" || entry.kind === "typing";
+    // what one reacts to or answers: a message of the person's or the agent's, logged
+    const message = entry.kind === "message" && entry.message.role !== "failed" ? entry.message : null;
     return (
       <li
+        data-message-id={message?.id}
+        tabIndex={message ? -1 : undefined}
         className={cn(
-          "flex min-w-0 flex-col",
+          "group/message relative flex min-w-0 flex-col rounded-2xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember",
           side === "me" ? "items-end pl-8 sm:pl-16" : "items-start pr-8 sm:pr-16",
           row.opens ? "mt-2.5" : row.joinsAbove ? "mt-0.5" : "mt-1",
           arrives && ARRIVES,
         )}
       >
         <EntryView row={row} assistant={assistant} mentions={mentions} />
-        {entry.kind === "message" && entry.message.interrupted ? <Aside side={side}>{t("chat-stopped")}</Aside> : null}
+        {message?.interrupted ? <Aside side={side}>{t("chat-stopped")}</Aside> : null}
+        {message ? (
+          // shown as the thread is pulled to the left, as on iMessage
+          <time
+            dateTime={message.at}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 right-0 translate-x-[calc(100%+0.75rem)] -translate-y-1/2 text-micro text-ink-faint tabular opacity-(--revealed)"
+          >
+            {hourMinute(message.at)}
+          </time>
+        ) : null}
       </li>
     );
   },
@@ -453,6 +578,7 @@ function EntryView({
     case "sent":
       return (
         <>
+          {entry.sent.quote ? <SentQuote quote={entry.sent.quote} /> : null}
           {entry.sent.files.length ? (
             <Aside side="me">{t("chat-sending-files", { count: entry.sent.files.length })}</Aside>
           ) : null}
@@ -475,39 +601,36 @@ function EntryView({
   }
 }
 
+function SentQuote({ quote }: { quote: ChatQuote }) {
+  const { assistant, onGo } = useContext(ThreadActions);
+  return <QuoteView quote={quote} side="me" assistant={assistant} onGo={onGo} />;
+}
+
 function MessageView({
   message,
   shape,
 }: {
   message: ChatMessage;
-  shape: { side: "me" | "agent"; joinsAbove: boolean; joinsBelow: boolean };
+  shape: { side: Side; joinsAbove: boolean; joinsBelow: boolean };
 }) {
+  const { assistant, onReply, onGo } = useContext(ThreadActions);
+  const { side } = shape;
+  let body: ReactNode;
   switch (message.role) {
     case "person":
-      return (
-        <div className="flex max-w-full flex-col items-end gap-1.5">
-          <Files files={message.files} side="me" />
-          {message.text ? (
-            <Bubble {...shape} className="whitespace-pre-wrap">
-              <MentionText text={message.text} mentions={message.mentions} onAccent />
-            </Bubble>
-          ) : null}
-        </div>
-      );
+      body = message.text ? (
+        <Bubble {...shape} className="whitespace-pre-wrap">
+          <MentionText text={message.text} mentions={message.mentions} onAccent />
+        </Bubble>
+      ) : null;
+      break;
     case "assistant":
-      return (
-        <div className="group/bubble flex max-w-full flex-col items-start gap-1.5">
-          {message.text ? (
-            <div className="flex max-w-full items-end gap-1">
-              <Bubble {...shape}>
-                <Answer text={message.text} />
-              </Bubble>
-              <CopyAnswer text={message.text} />
-            </div>
-          ) : null}
-          <Files files={message.files} side="agent" />
-        </div>
-      );
+      body = message.text ? (
+        <Bubble {...shape}>
+          <Answer text={message.text} />
+        </Bubble>
+      ) : null;
+      break;
     case "failed":
       return (
         <Bubble {...shape} tone="failed">
@@ -515,6 +638,37 @@ function MessageView({
         </Bubble>
       );
   }
+  const files = <Files files={message.files} side={side} />;
+  return (
+    <div className={cn("flex max-w-full flex-col gap-1.5", side === "me" ? "items-end" : "items-start")}>
+      {message.reply_to ? <QuoteView quote={message.reply_to} side={side} assistant={assistant} onGo={onGo} /> : null}
+      {side === "me" && body ? files : null}
+      <div className="flex max-w-full flex-col">
+        <div className={cn("flex max-w-full items-center gap-1", side === "me" && "flex-row-reverse")}>
+          {/* what the person sees appear as they pull the message to answer it */}
+          <span className="relative min-w-0 max-w-full pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]">
+            <PullHint />
+            {body ?? files}
+          </span>
+          <HoverActions message={message} side={side} onReply={onReply} />
+        </div>
+        <Reactions message={message} side={side} assistant={assistant} />
+      </div>
+      {side === "agent" && body ? files : null}
+    </div>
+  );
+}
+
+/** Beside a message pulled to the right: the reply arrow, coming as it nears the point where it answers. */
+function PullHint() {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute top-1/2 right-full mr-3 grid size-7 -translate-y-1/2 scale-(--pulled) place-items-center rounded-full bg-ink/8 text-ink-muted opacity-(--pulled)"
+    >
+      <Reply className="size-4" />
+    </span>
+  );
 }
 
 interface Suggestion {

@@ -622,12 +622,31 @@ const typingOf = (): LiveEvent => ({
   site: answer?.doing?.site ?? null,
 });
 
-/** Write the answer to `text` in the background, as the server does: it goes on if the page is left, and comes whole. */
-async function write(current: MockAnswer, text: string, files: number): Promise<void> {
+/** `by`'s reaction to the message `id` is now `emoji` (none when `null`), as the server keeps it, told to every page. */
+function react(id: string, by: "person" | "assistant", emoji: string | null): void {
+  const message = db.thread.messages.find((m) => m.id === id);
+  if (!message) return;
+  const others = message.reactions.filter((r) => r.by !== by);
+  message.reactions = emoji === null ? others : [...others, { by, emoji }];
+  save();
+  tell({ type: "reaction", message: id, by, emoji });
+}
+
+/**
+ * Write the answer to the message `asked` (`text`) in the background, as the server does: it goes on if the page is
+ * left, and comes whole. A thanks or an acknowledgement is only reacted to, as Nestor does with its `react` tool.
+ */
+async function write(current: MockAnswer, asked: string, text: string, files: number): Promise<void> {
   const reply = answerTo(text, files);
   const said = lang === "fr" ? inFrench(reply.answer) : reply.answer;
   tell(typingOf());
   await delay(700);
+  if (reply.reaction) {
+    if (!current.stopped) react(asked, "assistant", reply.reaction);
+    answer = null;
+    tell(typingOf());
+    return;
+  }
   for (const working of reply.working) {
     if (current.stopped) break;
     current.doing = working;
@@ -704,7 +723,10 @@ const chatHandlers = [
     }));
     const said = [body.text ?? "", ...files.map((f) => f.transcript ?? "")].join(" ");
     const mentions = mentionedIn(body.text ?? "");
-    const sent = addMessage(db.thread, "person", body.text ?? "", { files, mentions, id: body.id });
+    const quoted = body.reply_to ? db.thread.messages.find((m) => m.position === body.reply_to) : undefined;
+    if (body.reply_to && !quoted) return fail(404, "chat_message_unknown");
+    const reply_to = quoted ? { id: quoted.id, role: quoted.role, text: quoted.text } : null;
+    const sent = addMessage(db.thread, "person", body.text ?? "", { files, mentions, id: body.id, reply_to });
     save();
     tell({
       type: "received",
@@ -717,8 +739,27 @@ const chatHandlers = [
     if (answer) answer.stopped = true; // a new message: what was being written is abandoned
     const current: MockAnswer = { doing: null, stopped: false };
     answer = current;
-    void write(current, said, files.length);
+    void write(current, sent.id, said, files.length);
     return json({ id: sent.id } satisfies In<"ChatSentOut">, { status: 202 });
+  }),
+
+  http.put(`${API}/chat/messages/:position/reaction`, async ({ request, params }) => {
+    const refused = guard(request) ?? needsPerson();
+    if (refused) return refused;
+    const message = db.thread.messages.find((m) => m.position === Number(params.position));
+    if (!message || message.role === "failed") return fail(404, "chat_message_unknown");
+    const { emoji } = (await request.json()) as In<"ChatReactionIn">;
+    react(message.id, "person", emoji);
+    return noContent();
+  }),
+
+  http.delete(`${API}/chat/messages/:position/reaction`, ({ request, params }) => {
+    const refused = guard(request) ?? needsPerson();
+    if (refused) return refused;
+    const message = db.thread.messages.find((m) => m.position === Number(params.position));
+    if (!message || message.role === "failed") return fail(404, "chat_message_unknown");
+    react(message.id, "person", null);
+    return noContent();
   }),
 
   http.post(`${API}/chat/stop`, ({ request }) => {

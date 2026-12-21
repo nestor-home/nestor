@@ -159,6 +159,8 @@ export type ChatThread = S["ChatThreadOut"];
 export type ChatUnread = S["ChatUnreadOut"];
 export type ChatMessage = S["ChatMessageOut"];
 export type ChatFile = S["ChatFileOut"];
+export type ChatReaction = S["ChatReactionOut"];
+export type ChatQuote = S["ChatQuoteOut"];
 export type ChatFileIn = S["ChatFileIn"];
 export type ChatMessageIn = S["ChatMessageIn"];
 /** A message as the composer writes it: its id is given as it is sent. */
@@ -168,6 +170,7 @@ export type ChatSent = S["ChatSentOut"];
 export type LiveEvent = S["LiveEventOut"];
 export type LiveTyping = S["LiveTypingOut"];
 export type LiveReceived = S["LiveReceivedOut"];
+export type LiveReaction = S["LiveReactionOut"];
 export type Mention = S["MentionOut"];
 
 // -- what Nestor costs -----------------------------------------------------------------------------

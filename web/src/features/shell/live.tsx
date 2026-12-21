@@ -19,7 +19,8 @@ import {
   type LiveStatus,
   type LiveStream,
 } from "@/api";
-import { logged, received, restart, typing } from "@/features/chat/state";
+import { withReaction } from "@/features/chat/reactions";
+import { logged, reacted, received, restart, typing } from "@/features/chat/state";
 import { closeNotifications } from "@/lib/push";
 
 type Listener = (item: JournalItem) => void;
@@ -109,6 +110,12 @@ function apply(queryClient: QueryClient, event: LiveEvent): void {
       queryClient.setQueryData<InfiniteData<ChatThread>>(keys.chat, (data) => data && joined(data, event.message));
       logged(event.message.id);
       return;
+    case "reaction":
+      queryClient.setQueryData<InfiniteData<ChatThread>>(keys.chat, (data) =>
+        withReaction(data, event.message, event.by, event.emoji),
+      );
+      reacted(event);
+      return;
     case "read":
       read(queryClient, event.unread);
   }
@@ -124,11 +131,17 @@ function read(queryClient: QueryClient, unread: ChatUnread): void {
   if (!unread.unread) void closeNotifications(); // read here or elsewhere: what rang for it is done
 }
 
-/** The thread's pages with a message logged or changed: it takes the place of the one of its id, or joins the newest. */
+/**
+ * The thread's pages with a message logged or changed: it takes the place of the one of its id (keeping its
+ * reactions, which come by themselves), or joins the newest.
+ */
 function joined(data: InfiniteData<ChatThread>, message: ChatMessage): InfiniteData<ChatThread> {
   const pages = data.pages.map((page) =>
     page.messages.some((m) => m.id === message.id)
-      ? { ...page, messages: page.messages.map((m) => (m.id === message.id ? message : m)) }
+      ? {
+          ...page,
+          messages: page.messages.map((m) => (m.id === message.id ? { ...message, reactions: m.reactions } : m)),
+        }
       : page,
   );
   const [first, ...rest] = pages;

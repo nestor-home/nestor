@@ -5,7 +5,7 @@
  * The only thing this page makes up is the message it just sent, until the server names it.
  */
 import { useSyncExternalStore } from "react";
-import type { ChatDraft, LiveReceived, LiveTyping } from "@/api";
+import type { ChatDraft, ChatQuote, LiveReaction, LiveReceived, LiveTyping } from "@/api";
 
 export interface Pending {
   id: string;
@@ -14,6 +14,8 @@ export interface Pending {
   at: string;
   /** sent from this page and not taken yet: shown fainter */
   local: boolean;
+  /** what it answers, when this page sent it so */
+  quote: ChatQuote | null;
 }
 
 export interface Doing {
@@ -26,9 +28,11 @@ export interface ChatLive {
   doing: Doing | null;
   /** oldest first */
   pending: Pending[];
+  /** the agent's latest reaction heard live, for a screen reader to say */
+  reacted: string | null;
 }
 
-const IDLE: ChatLive = { typing: false, doing: null, pending: [] };
+const IDLE: ChatLive = { typing: false, doing: null, pending: [], reacted: null };
 let current: ChatLive = IDLE;
 const listeners = new Set<() => void>();
 
@@ -50,11 +54,11 @@ export function useChatLive(): ChatLive {
 /** A random id for a message about to be sent: its id in the thread, once taken. */
 export const messageId = (): string => crypto.randomUUID().replaceAll("-", "");
 
-/** This page sends a message: shown at once, until the server takes it. */
-export function sending(id: string, body: ChatDraft): void {
+/** This page sends a message, answering `quote` if it does: shown at once, until the server takes it. */
+export function sending(id: string, body: ChatDraft, quote: ChatQuote | null = null): void {
   const files = (body.files ?? []).map((f) => ({ kind: f.kind, media_type: f.media_type, name: f.name ?? null }));
   const at = new Date().toISOString();
-  set({ ...current, pending: [...current.pending, { id, text: body.text ?? "", files, at, local: true }] });
+  set({ ...current, pending: [...current.pending, { id, text: body.text ?? "", files, at, local: true, quote }] });
 }
 
 /** The server refused it: it goes. */
@@ -64,8 +68,15 @@ export function unsent(id: string): void {
 
 /** A message was taken on one of the person's devices. */
 export function received(event: LiveReceived): void {
-  const taken: Pending = { id: event.id, text: event.text, files: event.files, at: event.at, local: false };
-  const known = current.pending.some((p) => p.id === event.id);
+  const known = current.pending.find((p) => p.id === event.id);
+  const taken: Pending = {
+    id: event.id,
+    text: event.text,
+    files: event.files,
+    at: event.at,
+    local: false,
+    quote: known?.quote ?? null,
+  };
   set({
     ...current,
     pending: known ? current.pending.map((p) => (p.id === event.id ? taken : p)) : [...current.pending, taken],
@@ -86,12 +97,17 @@ export function typing(event: LiveTyping): void {
   });
 }
 
+/** A reaction was heard live: the agent's is said to a screen reader. */
+export function reacted(event: LiveReaction): void {
+  if (event.by === "assistant" && event.emoji) set({ ...current, reacted: event.emoji });
+}
+
 /**
  * The stream (re)connected: it says again how the thread stands, so what it said before is forgotten, but for the
  * messages this page sent that it has not named yet.
  */
 export function restart(): void {
-  set({ typing: false, doing: null, pending: current.pending.filter((p) => p.local) });
+  set({ ...IDLE, pending: current.pending.filter((p) => p.local) });
 }
 
 /** For tests: as at the start. */

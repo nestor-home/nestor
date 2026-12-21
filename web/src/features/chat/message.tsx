@@ -3,11 +3,10 @@
  * the left on paper, shaped by their neighbours), the agent's words as Markdown rendered while they stream, its dots
  * while it works (with what it is at), the time between two moments, and the files of a message.
  */
-import { AlertCircle, Check, Copy, FileText } from "lucide-react";
+import { AlertCircle, FileText } from "lucide-react";
 import { memo, type ReactNode, useMemo } from "react";
 import { Streamdown, type StreamdownTranslations } from "streamdown";
 import type { ChatFile } from "@/api";
-import { useCopy } from "@/components/copy-field";
 import { IconTile } from "@/components/marks";
 import { attachmentUrl } from "@/features/journal/attachments";
 import { useT } from "@/i18n";
@@ -99,27 +98,6 @@ function useTranslations(): Partial<StreamdownTranslations> {
       openLink: t("chat-md-open-link"),
     }),
     [t],
-  );
-}
-
-/**
- * Copy an answer: beside its bubble, shown on hover or focus where there is a pointer. As tall as a bubble of one line
- * (its line and its padding), so the icon sits on the middle of the bubble's last line.
- */
-export function CopyAnswer({ text }: { text: string }) {
-  const t = useT();
-  const { copied, copy } = useCopy(text);
-  const label = t(copied ? "action-copied" : "action-copy");
-  return (
-    <button
-      type="button"
-      onClick={() => void copy()}
-      aria-label={label}
-      title={label}
-      className="grid h-[calc(1lh+1rem)] w-8 shrink-0 place-items-center self-end rounded-full text-body leading-normal text-ink-faint opacity-0 transition-opacity group-hover/bubble:opacity-100 hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ember max-md:hidden"
-    >
-      {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
-    </button>
   );
 }
 

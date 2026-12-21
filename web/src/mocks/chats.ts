@@ -27,6 +27,8 @@ function message(role: ChatMessage["role"], text: string, at: string, extra: Par
     text,
     interrupted: false,
     ...extra,
+    reply_to: extra.reply_to ?? null,
+    reactions: extra.reactions ?? [],
     mentions: extra.mentions ?? [],
     files: (extra.files ?? []).map((f, index) => ({ ...f, position: entry, index })), // served with their entry
   };
@@ -53,6 +55,8 @@ export function thread(): MockThread {
     message("person", text, minutes(n), extra);
   const answered = (text: string, n: number, extra: Partial<ChatMessage> = {}) =>
     message("assistant", text, minutes(n), extra);
+  const quoted = (m: ChatMessage | undefined): ChatMessage["reply_to"] =>
+    m ? { id: m.id, role: m.role, text: m.text } : null;
 
   // the first days: short questions, a few a day
   const early: [string, string, string, string][] = [
@@ -154,6 +158,9 @@ export function thread(): MockThread {
       ),
       9 * DAY + 460,
     ),
+  );
+  const covered = messages.at(-1);
+  messages.push(
     answered(
       fr(
         "Leaks from appliances are included; a slow leak you could have seen is not.",
@@ -165,7 +172,21 @@ export function thread(): MockThread {
       fr("Remember that Odile's birthday is on 14 March.", "Retiens que l'anniversaire d'Odile est le 14 mars."),
       7 * DAY + 200,
     ),
-    answered(fr("Noted: 14 March for Odile.", "C'est noté : le 14 mars pour Odile."), 7 * DAY + 200),
+    // a burst pipe, asked about the line on water damage
+    said(fr("And a burst pipe?", "Et une canalisation qui casse ?"), 9 * DAY + 440, { reply_to: quoted(covered) }),
+    answered(
+      fr(
+        "Covered too, as sudden damage: the same €150 deductible.",
+        "Couverte aussi, comme un dommage soudain : la même franchise de 150 €.",
+      ),
+      9 * DAY + 440,
+      { reactions: [{ by: "person", emoji: "👍" }] },
+    ),
+    answered(fr("Noted: 14 March for Odile.", "C'est noté : le 14 mars pour Odile."), 7 * DAY + 200, {
+      reactions: [{ by: "person", emoji: "❤️" }],
+    }),
+    // a thanks the agent only reacts to
+    said(fr("Thanks!", "Merci !"), 7 * DAY + 199, { reactions: [{ by: "assistant", emoji: "🙏" }] }),
     said(fr("What's the weather tomorrow?", "Quel temps demain ?"), 6 * DAY + 100),
     answered(
       fr(
@@ -250,6 +271,8 @@ export function thread(): MockThread {
       ),
       42,
     ),
+  );
+  messages.push(
     answered(
       fr(
         "The kitchen lights are on.\n\nFrom what you bought on Tuesday, you could make:\n\n- **Leek and comté quiche**, about 45 minutes\n- **Leek omelette**, ready in 15\n\n| Dish | Time | Missing |\n| --- | --- | --- |\n| Quiche | 45 min | pastry |\n| Omelette | 15 min | nothing |",
@@ -257,6 +280,13 @@ export function thread(): MockThread {
       ),
       42,
     ),
+  );
+  const dinner = messages.at(-1);
+  messages.push(
+    said(fr("The omelette, then.", "Va pour l'omelette."), 40, {
+      reply_to: quoted(dinner),
+      reactions: [{ by: "assistant", emoji: "👍" }],
+    }),
   );
   const seen = messages.at(-1)?.position ?? 0; // read up to the dinner; what follows came after
   messages.push(
@@ -339,8 +369,10 @@ export interface Using {
   site: string | null;
 }
 
-export function answerTo(text: string, files: number): { working: Using[]; answer: string } {
+export function answerTo(text: string, files: number): { working: Using[]; answer: string; reaction?: string } {
   const words = text.toLocaleLowerCase();
+  if (/^(thanks|thank you|merci|ok|okay|d'accord|parfait|super|top)\b/.test(words.trim()))
+    return { working: [], answer: "", reaction: /^(ok|d'accord)/.test(words.trim()) ? "👍" : "❤️" };
   const using = (tool: string, site: string | null = null): Using => ({ tool, site });
   if (mentionedIn(text).some((m) => m.kind === "executor")) {
     return {

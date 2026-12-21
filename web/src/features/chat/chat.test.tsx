@@ -133,6 +133,74 @@ describe("the thread", () => {
     expect(await within(thread).findByText("Actually, the other room")).toBeInTheDocument();
   });
 
+  it("reacts to a message from its actions, held or from the keyboard, and shows the agent's reaction everywhere", async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.put("/api/v1/chat/messages/:position/reaction", async ({ request, params }) => {
+        sent.push([Number(params.position), await request.json()]);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    const { stream } = renderApp("/chat");
+    const thread = await screen.findByRole("list", { name: "Messages with Richie" });
+    const dishwasher = db.thread.messages.find((m) => m.text === "The dishwasher has finished.");
+    const row = (await within(thread).findByText("The dishwasher has finished.")).closest("li") as HTMLElement;
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message Richie" })).toHaveFocus()); // it takes it first
+
+    act(() => row.focus()); // the arrows lead from message to message; Enter opens its actions
+    await user.keyboard("{Enter}");
+    const menu = await screen.findByRole("dialog", { name: "Message actions" });
+    await user.click(within(menu).getByRole("button", { name: "React with ❤️" }));
+    expect(await within(row).findByRole("button", { name: "Your reaction, ❤️: take it back" })).toBeInTheDocument();
+    await waitFor(() => expect(sent).toEqual([[dishwasher?.position, { emoji: "❤️" }]]));
+    expect(screen.queryByRole("dialog", { name: "Message actions" })).not.toBeInTheDocument();
+
+    // the agent reacts to the person's message, on every page: shown under it and said aloud
+    const mine = db.thread.messages.findLast((m) => m.role === "person");
+    if (!mine) throw new Error("no message of the person's in the mock thread");
+    stream.live({ type: "reaction", message: mine.id, by: "assistant", emoji: "🎉" });
+    expect(await within(thread).findByRole("img", { name: "Richie reacted 🎉" })).toBeInTheDocument();
+    expect(screen.getByText("Richie reacted 🎉", { selector: "[aria-live]" })).toBeInTheDocument(); // said aloud
+  });
+
+  it("answers a message: quoted over the composer until sent or Escape, then above the message sent", async () => {
+    let body: { reply_to?: number | null } = {};
+    server.use(
+      http.post("/api/v1/chat/messages", async ({ request }) => {
+        body = (await request.json()) as typeof body;
+        return HttpResponse.json({ id: "b".repeat(32) }, { status: 202 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/chat");
+    const thread = await screen.findByRole("list", { name: "Messages with Richie" });
+    const dishwasher = db.thread.messages.find((m) => m.text === "The dishwasher has finished.");
+    const row = (await within(thread).findByText("The dishwasher has finished.")).closest("li") as HTMLElement;
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message Richie" })).toHaveFocus()); // it takes it first
+    const reply = async () => {
+      act(() => row.focus());
+      await user.keyboard("{Enter}");
+      await user.click(
+        within(await screen.findByRole("dialog", { name: "Message actions" })).getByRole("button", { name: "Reply" }),
+      );
+      // once the actions have closed, the composer has the focus, to write the answer
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Message Richie" })).toHaveFocus());
+    };
+
+    await reply();
+    expect(await screen.findByText("Replying to Richie")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText("Replying to Richie")).not.toBeInTheDocument();
+
+    await reply();
+    await user.keyboard("Empty it then{Enter}");
+    await waitFor(() => expect(body.reply_to).toBe(dishwasher?.position));
+    expect(screen.queryByText("Replying to Richie")).not.toBeInTheDocument();
+    const sent = (await within(thread).findByText("Empty it then")).closest("li") as HTMLElement;
+    expect(within(sent).getByText("The dishwasher has finished.")).toBeInTheDocument();
+  });
+
   it("goes back in time, page by page, as far as the first message", async () => {
     const user = userEvent.setup();
     renderApp("/chat");
