@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.24.0](https://github.com/nestor-home/nestor/compare/v0.23.0...v0.24.0) (2026-12-21)
+
+
+### Features
+
+* the thread lives on the server: steering, one live stream, reactions and replies ([#392](https://github.com/nestor-home/nestor/issues/392)) ([432f2bd](https://github.com/nestor-home/nestor/commit/432f2bdf6f85baa4b133f164c46e236fb6f6f100))
+
+
+### Bug Fixes
+
+* a satellite's tools come with each hello, not with its pairing ([#388](https://github.com/nestor-home/nestor/issues/388)) ([6857ad8](https://github.com/nestor-home/nestor/commit/6857ad84735ce87e0e70a2005e0d72424b32f76d))
+* **deps:** update dependency aiortc to v1.18.0 ([#391](https://github.com/nestor-home/nestor/issues/391)) ([5d5f14d](https://github.com/nestor-home/nestor/commit/5d5f14deaf41615da2de53a9cd078ded0dc3f2bf))
+* revoking a satellite ends its link at once ([#390](https://github.com/nestor-home/nestor/issues/390)) ([395c0d1](https://github.com/nestor-home/nestor/commit/395c0d1d8d449bb83f3f359cb06f2f469a3122d2))
+
 ## [0.23.0](https://github.com/nestor-home/nestor/compare/v0.22.3...v0.23.0) (2026-12-20)
 
 
