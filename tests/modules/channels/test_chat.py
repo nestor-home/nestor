@@ -14,6 +14,7 @@ from nestor.modules.channels import (
     ChatChannel,
     InboundMessage,
     MessageEnd,
+    Received,
     Reply,
     Sender,
     ThreadSeen,
@@ -79,6 +80,19 @@ async def test_stopping_keeps_the_messages_sent_and_abandons_the_one_being_writt
 
     assert reply.heard == "Je regarde.", "the message sent, nothing of the one being written"
     assert heard[-1] == Typing(False)
+
+
+async def test_a_message_taken_once_is_not_taken_again_before_it_is_logged() -> None:
+    web, serving = await served(Writing())
+    page = web.open(MATHIS, "a1")
+    sent = message(web)
+    taken = [web.say(sent), web.say(sent)]
+    heard = page.news()
+    await web.close()
+    await serving
+
+    assert taken == [True, False]
+    assert sum(isinstance(news, Received) for news in heard) == 1
 
 
 async def test_a_page_that_cannot_keep_up_is_closed_and_forgotten(monkeypatch: pytest.MonkeyPatch) -> None:
