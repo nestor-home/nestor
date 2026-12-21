@@ -2,18 +2,18 @@
  * What the live stream says of the thread that the journal does not log: whether the agent is writing (and the tool
  * it uses). Everything else comes from the server's pages (`chatQuery`), joined by the stream's `message` events, a
  * message sent on any of the person's devices included. The only thing this page makes up is the message it just
- * sent, until the stream brings it logged.
+ * sent, until the stream brings it logged. Kept in the query cache (`keys.chatLive`), never fetched: the stream
+ * (`features/shell/live`) and the composer change it.
  */
-import { useSyncExternalStore } from "react";
-import type { ChatDraft, ChatQuote, LiveReaction, LiveTyping } from "@/api";
+import { type QueryClient, queryOptions, skipToken, useQuery } from "@tanstack/react-query";
+import { type ChatDraft, type ChatFileIn, type ChatQuote, keys, type LiveReaction, type LiveTyping } from "@/api";
 
+/** A message this page sent, not logged yet: shown fainter. */
 export interface Pending {
   id: string;
   text: string;
-  files: { kind: string; media_type: string; name: string | null }[];
+  files: Omit<ChatFileIn, "data">[];
   at: string;
-  /** sent from this page and not logged yet: shown fainter */
-  local: boolean;
   /** what it answers, when this page sent it so */
   quote: ChatQuote | null;
 }
@@ -24,7 +24,8 @@ export interface Doing {
 }
 
 export interface ChatLive {
-  typing: boolean;
+  /** since when the agent writes, `null` when it does not */
+  typing: string | null;
   doing: Doing | null;
   /** oldest first */
   pending: Pending[];
@@ -32,68 +33,57 @@ export interface ChatLive {
   reacted: string | null;
 }
 
-const IDLE: ChatLive = { typing: false, doing: null, pending: [], reacted: null };
-let current: ChatLive = IDLE;
-const listeners = new Set<() => void>();
+const IDLE: ChatLive = { typing: null, doing: null, pending: [], reacted: null };
 
-function set(next: ChatLive): void {
-  current = next;
-  for (const listener of listeners) listener();
-}
+export const chatLiveQuery = queryOptions<ChatLive>({
+  queryKey: keys.chatLive,
+  queryFn: skipToken,
+  staleTime: Number.POSITIVE_INFINITY,
+  gcTime: Number.POSITIVE_INFINITY, // kept while the thread is closed: the agent may still be writing
+});
 
 export function useChatLive(): ChatLive {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => current,
-  );
+  return useQuery(chatLiveQuery).data ?? IDLE;
+}
+
+function change(queryClient: QueryClient, next: (live: ChatLive) => ChatLive): void {
+  queryClient.setQueryData<ChatLive>(keys.chatLive, (live = IDLE) => next(live));
 }
 
 /** A random id for a message about to be sent: its id in the thread, once taken. */
 export const messageId = (): string => crypto.randomUUID().replaceAll("-", "");
 
 /** This page sends a message, answering `quote` if it does: shown at once, until the server takes it. */
-export function sending(id: string, body: ChatDraft, quote: ChatQuote | null = null): void {
-  const files = (body.files ?? []).map((f) => ({ kind: f.kind, media_type: f.media_type, name: f.name ?? null }));
-  const at = new Date().toISOString();
-  set({ ...current, pending: [...current.pending, { id, text: body.text ?? "", files, at, local: true, quote }] });
+export function sending(queryClient: QueryClient, id: string, body: ChatDraft, quote: ChatQuote | null): void {
+  const files = (body.files ?? []).map(({ data: _, ...file }) => file);
+  const sent: Pending = { id, text: body.text ?? "", files, at: new Date().toISOString(), quote };
+  change(queryClient, (live) => ({ ...live, pending: [...live.pending, sent] }));
 }
 
-/** The server refused it: it goes. */
-export function unsent(id: string): void {
-  set({ ...current, pending: current.pending.filter((p) => p.id !== id) });
+/** The server refused the message `id`, or the journal logged it: this page no longer shows it as its own. */
+export function settled(queryClient: QueryClient, id: string): void {
+  change(queryClient, (live) =>
+    live.pending.some((p) => p.id === id) ? { ...live, pending: live.pending.filter((p) => p.id !== id) } : live,
+  );
 }
 
-/** The journal logged the message `id`: the thread shows it from now on. */
-export function logged(id: string): void {
-  if (current.pending.some((p) => p.id === id))
-    set({ ...current, pending: current.pending.filter((p) => p.id !== id) });
-}
-
-export function typing(event: LiveTyping): void {
-  set({
-    ...current,
-    typing: event.typing,
+export function typing(queryClient: QueryClient, event: LiveTyping): void {
+  change(queryClient, (live) => ({
+    ...live,
+    typing: event.typing ? (live.typing ?? new Date().toISOString()) : null,
     doing: event.typing && event.tool ? { tool: event.tool, site: event.site } : null,
-  });
+  }));
 }
 
 /** A reaction was heard live: the agent's is said to a screen reader. */
-export function reacted(event: LiveReaction): void {
-  if (event.by === "assistant" && event.emoji) set({ ...current, reacted: event.emoji });
+export function reacted(queryClient: QueryClient, event: LiveReaction): void {
+  if (event.by === "assistant" && event.emoji) change(queryClient, (live) => ({ ...live, reacted: event.emoji }));
 }
 
 /**
  * The stream (re)connected: it says again how the thread stands, so what it said before is forgotten, but for the
  * messages this page sent that it has not named yet.
  */
-export function restart(): void {
-  set({ ...IDLE, pending: current.pending.filter((p) => p.local) });
-}
-
-/** For tests: as at the start. */
-export function forget(): void {
-  set(IDLE);
+export function restart(queryClient: QueryClient): void {
+  change(queryClient, (live) => ({ ...IDLE, pending: live.pending }));
 }

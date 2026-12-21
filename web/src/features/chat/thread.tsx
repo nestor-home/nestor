@@ -7,7 +7,7 @@
  */
 
 import type { NestorController } from "@nestor-home/character";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronLeft, Reply, Upload } from "lucide-react";
 import {
@@ -33,6 +33,7 @@ import {
   type ChatMessage,
   type ChatQuote,
   chatQuery,
+  chatUnreadQuery,
   type Mention,
   mentionsQuery,
   messageOf,
@@ -57,7 +58,7 @@ import { Composer, type ComposerHandle } from "./composer";
 import { useMessageKeys, useThreadGestures } from "./gestures";
 import { MentionText } from "./mentions";
 import { Answer, ARRIVES, Aside, Bubble, FailedText, Files, type Side, Stamp, Typing, UnreadDivider } from "./message";
-import { type ChatLive, messageId, sending, unsent, useChatLive } from "./state";
+import { type ChatLive, messageId, sending, settled, useChatLive } from "./state";
 import { type Entry, layout, type Row } from "./timeline";
 
 const WEB_CHANNEL = "channels:\n  - kind: web"; // what turns the thread on, in the configuration
@@ -65,8 +66,10 @@ const WEB_CHANNEL = "channels:\n  - kind: web"; // what turns the thread on, in 
 export function ChatThread() {
   const t = useT();
   const me = useMe();
+  const queryClient = useQueryClient();
   const thread = useInfiniteQuery(chatQuery);
   const live = useChatLive();
+  const seen = useQuery(chatUnreadQuery).data?.seen;
   const composer = useRef<ComposerHandle>(null);
   const composerBox = useRef<HTMLDivElement>(null);
   const [sent, setSent] = useState(0); // messages sent from this page
@@ -91,18 +94,19 @@ export function ChatThread() {
   }
 
   const inFront = useInFront();
-  useSeen(messages.at(-1)?.position ?? 0, newest?.seen ?? 0, inFront && scroller.isAtBottom);
+  useSeen(messages.at(-1)?.position ?? 0, seen ?? newest?.seen ?? 0, inFront && scroller.isAtBottom);
   useViewing(inFront && scroller.isAtBottom);
   const older = useOlder(scroller.scrollRef, thread, scroller.isAtBottom);
   const arrived = useMemo(() => messages.filter((m) => m.role === "assistant").length, [messages]);
 
-  const byId = useRef(new Map<string, ChatMessage>());
-  byId.current = new Map(messages.map((m) => [m.id, m]));
+  const index = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
+  const byId = useRef(index);
+  byId.current = index;
 
   const onSend = async (body: ChatDraft): Promise<boolean> => {
     const id = messageId();
     const answering = replying;
-    sending(id, body, answering ? quoteOf(answering) : null);
+    sending(queryClient, id, body, answering ? quoteOf(answering) : null);
     setReplying(null);
     setSent((count) => count + 1);
     void scroller.scrollToBottom();
@@ -110,7 +114,7 @@ export function ChatThread() {
       await api.sendChat({ ...body, id, reply_to: answering?.position ?? null });
       return true;
     } catch (error) {
-      unsent(id);
+      settled(queryClient, id);
       setReplying(answering);
       toast.error(messageOf(error));
       return false;
@@ -141,12 +145,16 @@ export function ChatThread() {
   );
   const list = useMessageKeys(open);
 
-  // a quoted message: shown in the middle of the thread, a little pulse to find it, the pages before read if need be
-  const { hasNextPage, fetchNextPage } = thread;
+  // a quoted message: shown in the middle of the thread, a little pulse to find it, the pages before read if need be;
+  // the same function all along (what it reads is kept current aside), so that no row is drawn again for it
+  const paging = useRef({ thread, reduced });
+  paging.current = { thread, reduced };
+  const { scrollRef } = scroller;
   const goTo = useCallback(
     async (id: string) => {
-      const scroll = scroller.scrollRef.current;
+      const scroll = scrollRef.current;
       for (let tries = 0; tries < 10; tries++) {
+        const { thread, reduced } = paging.current;
         const element = scroll?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
         if (element) {
           element.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
@@ -155,13 +163,13 @@ export function ChatThread() {
             element.animate([{ scale: 1 }, { scale: 1.04 }, { scale: 1 }], { duration: 480, easing: "ease-out" });
           return;
         }
-        if (!hasNextPage) break;
-        await fetchNextPage();
+        if (!thread.hasNextPage) break;
+        await thread.fetchNextPage();
         await new Promise(requestAnimationFrame);
       }
       toast(t("chat-quote-gone"));
     },
-    [scroller.scrollRef, hasNextPage, fetchNextPage, reduced, t],
+    [scrollRef, t],
   );
 
   const actions = useMemo(() => ({ assistant: me.assistant, onReply: reply, onGo: goTo }), [me.assistant, reply, goTo]);
@@ -226,7 +234,7 @@ export function ChatThread() {
         >
           <div
             ref={scroller.contentRef}
-            className="mx-auto flex w-full max-w-3xl flex-col px-2.5 pt-[calc(8.5rem+env(safe-area-inset-top))] pb-3 sm:px-4 md:pt-40"
+            className="group/thread mx-auto flex w-full max-w-3xl flex-col px-2.5 pt-[calc(8.5rem+env(safe-area-inset-top))] pb-3 sm:px-4 md:pt-40"
           >
             {thread.hasNextPage ? older : null}
             {opened.current?.first ? (
@@ -273,7 +281,7 @@ export function ChatThread() {
             assistant={me.assistant}
             replying={replying ? quoteOf(replying) : null}
             onCancelReply={() => setReplying(null)}
-            answering={live.typing}
+            answering={live.typing !== null}
             onSend={onSend}
             onStop={onStop}
             onComposing={setComposing}
@@ -436,8 +444,11 @@ function useOlder(
   );
 }
 
-/** What the journal holds, then what it has not logged yet: the messages taken, the agent typing. */
-function Thread({
+/**
+ * What the journal holds, then what it has not logged yet: the messages taken, the agent typing. Laid out again only
+ * when one of them changes, not as the composer is written in.
+ */
+const Thread = memo(function Thread({
   list,
   messages,
   live,
@@ -452,7 +463,7 @@ function Thread({
 }) {
   const t = useT();
   const { data: mentions = NO_MENTIONS } = useQuery(mentionsQuery); // what the message sent names, before it is logged
-  const rows = layout(entriesOf(messages, live, new Date().toISOString()), seen);
+  const rows = useMemo(() => layout(entriesOf(messages, live), seen), [messages, live, seen]);
   return (
     <>
       <p id="chat-keys" className="sr-only">
@@ -470,7 +481,7 @@ function Thread({
       </ol>
     </>
   );
-}
+});
 
 const NO_MENTIONS: Mention[] = [];
 
@@ -478,12 +489,12 @@ const NO_MENTIONS: Mention[] = [];
  * The thread's entries: its messages, then the person's messages taken but not logged yet, then the agent typing. A
  * message keeps its row once logged: it is keyed by its id, the one its page gave it.
  */
-function entriesOf(messages: ChatMessage[], live: ChatLive, now: string): Entry[] {
+function entriesOf(messages: ChatMessage[], live: ChatLive): Entry[] {
   const entries: Entry[] = messages.map((message) => ({ kind: "message", key: message.id, at: message.at, message }));
   const logged = new Set(messages.map((m) => m.id));
   for (const pending of live.pending)
     if (!logged.has(pending.id)) entries.push({ kind: "sent", key: pending.id, at: pending.at, sent: pending });
-  if (live.typing) entries.push({ kind: "typing", key: "typing", at: now, doing: live.doing });
+  if (live.typing) entries.push({ kind: "typing", key: "typing", at: live.typing, doing: live.doing });
   return entries;
 }
 
@@ -536,7 +547,7 @@ const RowView = memo(
           <time
             dateTime={message.at}
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 right-0 translate-x-[calc(100%+0.75rem)] -translate-y-1/2 text-micro text-ink-faint tabular opacity-(--revealed)"
+            className="pointer-events-none absolute top-1/2 right-0 translate-x-[calc(100%+0.75rem)] -translate-y-1/2 text-micro text-ink-faint tabular opacity-0 transition-opacity duration-200 group-data-revealed/thread:opacity-100 motion-reduce:transition-none"
           >
             {hourMinute(message.at)}
           </time>
@@ -569,7 +580,7 @@ function EntryView({
             <Aside side="me">{t("chat-sending-files", { count: entry.sent.files.length })}</Aside>
           ) : null}
           {entry.sent.text ? (
-            <Bubble {...shape} className={cn("whitespace-pre-wrap", entry.sent.local && "opacity-80")}>
+            <Bubble {...shape} className="whitespace-pre-wrap opacity-80">
               <MentionText text={entry.sent.text} mentions={mentions} onAccent />
             </Bubble>
           ) : null}

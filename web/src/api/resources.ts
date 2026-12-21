@@ -85,7 +85,6 @@ export const api = {
   addPushDevice: (device: NewPushDevice) => unwrap(client.POST("/api/v1/push/devices", { body: device })),
   removePushDevice: (id: string) =>
     done(client.DELETE("/api/v1/push/devices/{device_id}", { params: { path: { device_id: id } } })),
-  /** The thread is in front of the person: nothing rings on their devices for a while. */
   /** Whether the thread is in front of the person on the page of this live stream (`hello.stream`). */
   viewing: (stream: string, viewing: boolean) =>
     done(client.PUT("/api/v1/live/{stream}/viewing", { params: { path: { stream } }, body: { viewing } })),

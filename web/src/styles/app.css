@@ -417,14 +417,8 @@
   }
 }
 
-/* the thread's gestures (`features/chat/gestures.ts`): how far the thread is pulled to show the times, and a message
-   pulled to answer it, as numbers that spring back with what moves */
-@property --revealed {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-
+/* the thread's gestures (`features/chat/gestures.ts`): how near a message pulled is to answering it, as a number that
+   springs back with what moves */
 @property --pulled {
   syntax: "<number>";
   inherits: true;

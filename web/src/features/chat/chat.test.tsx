@@ -7,12 +7,11 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ChatMessage, LiveEvent } from "@/api";
+import { type ChatMessage, keys, type LiveEvent } from "@/api";
 import { addMessage } from "@/mocks/chats";
 import { db } from "@/mocks/db";
 import { server } from "@/mocks/server";
 import { renderApp } from "@/test/render";
-import { forget } from "./state";
 
 const WIDTH = window.innerWidth;
 
@@ -63,7 +62,6 @@ const logged = (message: ChatMessage): LiveEvent => ({ type: "message", message 
 describe("the thread", () => {
   afterEach(() => {
     window.innerWidth = WIDTH;
-    act(() => forget());
     localStorage.clear();
   });
 
@@ -196,6 +194,17 @@ describe("the thread", () => {
     expect(screen.queryByText("Replying to Richie")).not.toBeInTheDocument();
     const sent = (await within(thread).findByText("Empty it then")).closest("li") as HTMLElement;
     expect(within(sent).getByText("The dishwasher has finished.")).toBeInTheDocument();
+  });
+
+  it("reads the thread again when the stream comes back without picking up where it was, only then", async () => {
+    const { stream, queryClient } = renderApp("/chat");
+    await screen.findByRole("table");
+    const reading = () => queryClient.isFetching({ queryKey: keys.chat });
+    stream.live({ type: "hello", stream: "page-test", resumed: true }); // back where it was: nothing missed
+    expect(reading()).toBe(0);
+    stream.live({ type: "hello", stream: "page-test", resumed: false });
+    expect(reading()).toBe(1);
+    await waitFor(() => expect(reading()).toBe(0));
   });
 
   it("goes back in time, page by page, as far as the first message", async () => {

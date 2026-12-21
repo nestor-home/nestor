@@ -10,8 +10,9 @@
  * scrolls and the gesture is dropped (the container lets the browser pan vertically only, `touch-action: pan-y`, so it
  * cancels the pointer then); sideways, it is the gesture's and nothing scrolls. Holding waits for a still finger.
  * What moves is set on the elements' style while the finger moves, never through React, and goes back with a spring
- * (at once under reduced motion). A message is found by `data-message-id`; the thread moves as `content`, which says
- * how far the times show as `--revealed` (0 to 1); a message pulled says how near it is to answering as `--pulled`.
+ * (at once under reduced motion). A message is found by `data-message-id`; the thread moves as `content`, marked
+ * `data-revealed` while pulled, which fades the times in by themselves (CSS) rather than restyling the thread at each
+ * move; a message pulled says how near it is to answering as `--pulled`.
  * Right-clicking (or a long press the browser reports as a context menu) opens the actions too, unless on a link or
  * over text being selected, which keeps the browser's own menu.
  */
@@ -22,7 +23,7 @@ const HOLD_MS = 450; // how long a still finger holds a message
 const REPLY_PX = 64; // how far a message is pulled to answer it
 const PULL_MAX = 96;
 const REVEAL_PX = 64; // how far the thread goes to show the times
-const SPRING = "transform 320ms cubic-bezier(0.2, 0.9, 0.3, 1.15), --revealed 320ms ease-out, --pulled 320ms ease-out";
+const SPRING = "transform 320ms cubic-bezier(0.2, 0.9, 0.3, 1.15), --pulled 320ms ease-out";
 
 interface Handlers {
   onHold: (id: string, element: HTMLElement) => void;
@@ -85,7 +86,7 @@ export function useThreadGestures(
         });
         settle(content.current, () => {
           content.current?.style.removeProperty("transform");
-          content.current?.style.setProperty("--revealed", "0");
+          content.current?.removeAttribute("data-revealed");
         });
         if (released && armed && row?.dataset.messageId) latest.current.onReply(row.dataset.messageId);
       }
@@ -142,8 +143,10 @@ export function useThreadGestures(
       } else if (dx <= 0) {
         gesture.row?.style.removeProperty("transform");
         const reveal = -Math.min(rubber(-dx, REVEAL_PX), REVEAL_PX * 1.4);
-        if (content.current) content.current.style.transform = `translateX(${reveal}px)`;
-        content.current?.style.setProperty("--revealed", String(Math.min(1, -reveal / REVEAL_PX)));
+        if (content.current) {
+          content.current.style.transform = `translateX(${reveal}px)`;
+          if (!("revealed" in content.current.dataset)) content.current.dataset.revealed = ""; // once a pull
+        }
         gesture.armed = false;
       }
     };
@@ -201,19 +204,22 @@ export function useMessageKeys(onOpen: (id: string, element: HTMLElement) => voi
   return useCallback((root: HTMLElement | null) => {
     if (!root) return;
     const messages = () => [...root.querySelectorAll<HTMLElement>("[data-message-id]")];
+    let current: HTMLElement | null = null; // the one that takes Tab
     const take = (element: HTMLElement) => {
-      for (const other of messages()) other.tabIndex = other === element ? 0 : -1;
+      if (current && current !== element) current.tabIndex = -1;
+      element.tabIndex = 0;
+      current = element;
     };
-    // one message takes Tab: the one that had it, else the newest, as messages come and go
+    // one message takes Tab: the one that had it while it is there, else the newest, as messages come and go (each
+    // one a row of the list)
     const keep = () => {
-      const all = messages();
-      if (!all.length || all.some((m) => m.tabIndex === 0)) return;
-      const last = all.at(-1);
+      if (current?.isConnected) return;
+      const last = messages().at(-1);
       if (last) take(last);
     };
     keep();
     const observer = new MutationObserver(keep);
-    observer.observe(root, { childList: true, subtree: true });
+    observer.observe(root, { childList: true });
 
     const key = (event: KeyboardEvent) => {
       const current = (event.target as Element).closest<HTMLElement>("[data-message-id]");

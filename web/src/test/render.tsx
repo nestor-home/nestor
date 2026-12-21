@@ -38,7 +38,7 @@ export function fakeStream() {
       deliver = onEvent;
       report = onStatus;
       onStatus("open");
-      onEvent({ type: "hello", stream: "page-test", resumed: true });
+      onEvent({ type: "hello", stream: "page-test", resumed: false }); // a page that just opened
       onEvent(readOf());
       const leave = onLive((event) => act(() => onEvent(event)));
       return () => {

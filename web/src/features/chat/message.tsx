@@ -1,7 +1,7 @@
 /**
  * The pieces of the thread, as a messaging app draws them: bubbles (the person's on the right in ember, the agent's on
- * the left on paper, shaped by their neighbours), the agent's words as Markdown rendered while they stream, its dots
- * while it works (with what it is at), the time between two moments, and the files of a message.
+ * the left on paper, shaped by their neighbours), the agent's words as Markdown, whole, its dots while it works (with
+ * what it is at), the time between two moments, and the files of a message.
  */
 import { AlertCircle, FileText } from "lucide-react";
 import { memo, type ReactNode, useMemo } from "react";
@@ -66,7 +66,7 @@ export const Answer = memo(function Answer({ text }: { text: string }) {
   return (
     <Streamdown
       className="chat-markdown min-w-0"
-      animated={false}
+      mode="static"
       controls={{ code: true, table: true, mermaid: false }}
       translations={translations}
     >

@@ -1,8 +1,8 @@
 /**
  * The page's one live stream (`GET /live`), for the whole admin: the shell shows its status, the journal and the day
  * listen to its items, the agent's activity and the thread are kept current from it. The thread's messages join the
- * server's pages in the cache as they are logged; whether the agent writes and the messages not logged yet are kept in
- * `features/chat/state`; how far the thread was read, in its unread count. The page tells the server whether the thread
+ * server's pages in the cache as they are logged; whether the agent writes and the messages not logged yet, in
+ * `features/chat/state`'s; how far the thread was read, in its unread count, which nothing else writes. The page tells the server whether the thread
  * is in front of the person on it (`useViewing`), again on every connection.
  */
 import { type InfiniteData, type QueryClient, useQueryClient } from "@tanstack/react-query";
@@ -11,16 +11,16 @@ import {
   api,
   type ChatMessage,
   type ChatThread,
-  type ChatUnread,
   type JournalItem,
   type Kind,
   keys,
   type LiveEvent,
   type LiveStatus,
   type LiveStream,
+  updateMessage,
 } from "@/api";
 import { withReaction } from "@/features/chat/reactions";
-import { logged, reacted, restart, typing } from "@/features/chat/state";
+import { reacted, restart, settled, typing } from "@/features/chat/state";
 import { closeNotifications } from "@/lib/push";
 
 type Listener = (item: JournalItem) => void;
@@ -51,7 +51,11 @@ export function LiveProvider({ stream, children }: { stream: LiveStream; childre
   const [status, setStatus] = useState<LiveStatus>("connecting");
   const listeners = useRef(new Set<Listener>());
   const queryClient = useQueryClient();
-  const page = useRef<{ stream: string | null; viewing: boolean }>({ stream: null, viewing: false });
+  const page = useRef<{ stream: string | null; viewing: boolean; connected: boolean }>({
+    stream: null,
+    viewing: false,
+    connected: false,
+  });
 
   const tell = useCallback(() => {
     const { stream: id, viewing } = page.current;
@@ -65,9 +69,13 @@ export function LiveProvider({ stream, children }: { stream: LiveStream; childre
           for (const listener of listeners.current) listener(event.item);
           for (const queryKey of STALE[event.item.kind] ?? []) void queryClient.invalidateQueries({ queryKey });
         } else if (event.type === "hello") {
+          // connected again without picking up where it was: something may be missed (the first time, the thread
+          // is read as it is anyway)
+          const again = page.current.connected;
+          page.current.connected = true;
           page.current.stream = event.stream;
-          restart();
-          if (!event.resumed) void queryClient.invalidateQueries({ queryKey: keys.chat }); // something may be missed
+          restart(queryClient);
+          if (again && !event.resumed) void queryClient.invalidateQueries({ queryKey: keys.chat });
           tell();
         } else apply(queryClient, event);
       }, setStatus),
@@ -101,52 +109,31 @@ function apply(queryClient: QueryClient, event: LiveEvent): void {
       queryClient.setQueryData(keys.activity, event.activity);
       return;
     case "typing":
-      typing(event);
+      typing(queryClient, event);
       return;
     case "message":
       queryClient.setQueryData<InfiniteData<ChatThread>>(keys.chat, (data) => data && joined(data, event.message));
-      logged(event.message.id);
+      settled(queryClient, event.message.id);
       return;
     case "reaction":
       queryClient.setQueryData<InfiniteData<ChatThread>>(keys.chat, (data) =>
         withReaction(data, event.message, event.by, event.emoji),
       );
-      reacted(event);
+      reacted(queryClient, event);
       return;
     case "read":
-      read(queryClient, { seen: event.seen, unread: event.unread });
+      // how far the thread was read moved (here, on another device, or the agent wrote): every count follows
+      queryClient.setQueryData(keys.chatUnread, { seen: event.seen, unread: event.unread });
+      if (!event.unread) void closeNotifications(); // read here or elsewhere: what rang for it is done
   }
 }
 
-/** How far the thread was read moved (here, on another device, or the agent wrote): every count follows. */
-function read(queryClient: QueryClient, unread: ChatUnread): void {
-  queryClient.setQueryData(keys.chatUnread, unread);
-  queryClient.setQueryData<InfiniteData<ChatThread>>(keys.chat, (data) => {
-    const [first, ...rest] = data?.pages ?? [];
-    return data && first ? { ...data, pages: [{ ...first, seen: unread.seen }, ...rest] } : data;
-  });
-  if (!unread.unread) void closeNotifications(); // read here or elsewhere: what rang for it is done
-}
-
-/**
- * The thread's pages with a message logged or changed: it takes the place of the one of its id (keeping its
- * reactions, which come by themselves), or joins the newest.
- */
+/** The thread's pages with a message logged: in place of the one of its id if it is there, else the newest. */
 function joined(data: InfiniteData<ChatThread>, message: ChatMessage): InfiniteData<ChatThread> {
-  const pages = data.pages.map((page) =>
-    page.messages.some((m) => m.id === message.id)
-      ? {
-          ...page,
-          messages: page.messages.map((m) => (m.id === message.id ? { ...message, reactions: m.reactions } : m)),
-        }
-      : page,
-  );
-  const [first, ...rest] = pages;
-  if (!first || pages.some((page, i) => page !== data.pages[i])) return { ...data, pages };
-  const start = first.before !== null ? (first.messages[0]?.position ?? 0) : 0;
-  if (message.position < start) return data; // of a page not read yet: it comes with it
-  const messages = [...first.messages, message].sort((a, b) => a.position - b.position);
-  return { ...data, pages: [{ ...first, messages }, ...rest] };
+  if (data.pages.some((page) => page.messages.some((m) => m.id === message.id)))
+    return updateMessage(data, message.id, () => message);
+  const [first, ...rest] = data.pages;
+  return first ? { ...data, pages: [{ ...first, messages: [...first.messages, message] }, ...rest] } : data;
 }
 
 export function useLive(): Live {

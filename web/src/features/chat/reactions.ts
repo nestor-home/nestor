@@ -6,7 +6,7 @@
 import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { toast } from "sonner";
-import { api, type ChatMessage, type ChatThread, keys, messageOf } from "@/api";
+import { api, type ChatMessage, type ChatThread, keys, messageOf, updateMessage } from "@/api";
 
 /** The quick ones, as iMessage offers them; any other comes from the picker. */
 export const QUICK = ["❤️", "👍", "👎", "😂", "‼️", "❓"] as const;
@@ -20,19 +20,13 @@ export function withReaction(
   by: By,
   emoji: string | null,
 ): InfiniteData<ChatThread> | undefined {
-  if (!data) return data;
-  const react = (m: ChatMessage): ChatMessage => {
-    const others = m.reactions.filter((r) => r.by !== by);
-    return { ...m, reactions: emoji === null ? others : [...others, { by, emoji }] };
-  };
-  return {
-    ...data,
-    pages: data.pages.map((page) =>
-      page.messages.some((m) => m.id === id)
-        ? { ...page, messages: page.messages.map((m) => (m.id === id ? react(m) : m)) }
-        : page,
-    ),
-  };
+  return (
+    data &&
+    updateMessage(data, id, (m) => {
+      const others = m.reactions.filter((r) => r.by !== by);
+      return { ...m, reactions: emoji === null ? others : [...others, { by, emoji }] };
+    })
+  );
 }
 
 /** The person's own reaction to `message`, if any. */

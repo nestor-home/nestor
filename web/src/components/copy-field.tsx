@@ -33,7 +33,7 @@ export function CopyField({ value, label }: { value: string; label: string }) {
         aria-label={tr("action-copy-label", { what: label })}
       >
         {copied ? <Check className="text-sage" /> : <Copy />}
-        <span className="font-mono text-micro">{copied ? tr("action-copied") : tr("action-copy")}</span>
+        <span className="font-mono text-micro lowercase">{copied ? tr("action-copied") : tr("action-copy")}</span>
       </Button>
     </div>
   );

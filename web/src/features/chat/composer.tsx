@@ -9,11 +9,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, AtSign, FileText, Mic, Paperclip, Reply, Square, Trash2, X } from "lucide-react";
-import { type ReactElement, type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type ChatDraft, type ChatQuote, mentionsQuery } from "@/api";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Hint } from "@/components/ui/tooltip";
 import { useT } from "@/i18n";
 import { fileSize } from "@/lib/time";
 import { plain } from "./actions";
@@ -174,17 +174,20 @@ export function Composer({
               </span>
               <span className="block truncate text-ink-muted">{plain(replying.text)}</span>
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                onCancelReply();
-                input.current?.focus();
-              }}
-              aria-label={t("chat-reply-cancel")}
-              className="grid size-8 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-ink/5 hover:text-ink focus-visible:outline-2 focus-visible:outline-ember"
-            >
-              <X className="size-4" aria-hidden="true" />
-            </button>
+            <Hint label={t("chat-reply-cancel")}>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => {
+                  onCancelReply();
+                  input.current?.focus();
+                }}
+                aria-label={t("chat-reply-cancel")}
+                className="rounded-full"
+              >
+                <X />
+              </Button>
+            </Hint>
           </div>
         ) : null}
         {files.length ? (
@@ -346,14 +349,5 @@ function Level({ level }: { level: number }) {
         />
       ))}
     </span>
-  );
-}
-
-function Hint({ label, children }: { label: string; children: ReactElement }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={children} />
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
   );
 }

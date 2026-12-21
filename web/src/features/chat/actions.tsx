@@ -5,10 +5,12 @@
  * the same actions in one place over the message: the quick reactions with the whole picker behind `+`, Reply, Copy.
  */
 import { Check, Copy, Plus, Reply, SmilePlus } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import type { ChatMessage, ChatQuote } from "@/api";
 import { useCopy } from "@/components/copy-field";
+import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Hint } from "@/components/ui/tooltip";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { EmojiPicker } from "./emoji-picker";
@@ -29,28 +31,30 @@ export function ReactionBar({ message, onDone }: { message: ChatMessage; onDone:
   return (
     <fieldset aria-label={t("chat-react")} className="m-0 flex min-w-0 items-center gap-0.5 border-0 p-1">
       {QUICK.map((emoji) => (
-        <button
+        <Button
           key={emoji}
-          type="button"
+          variant="ghost"
+          size="icon-lg"
           onClick={() => pick(emoji)}
           aria-pressed={own === emoji}
           aria-label={t(own === emoji ? "chat-react-undo" : "chat-react-with", { emoji })}
           className={cn(
-            "grid size-10 place-items-center rounded-full text-[1.375rem] leading-none transition-transform duration-150 hover:scale-115 focus-visible:outline-2 focus-visible:outline-ember active:scale-95 motion-reduce:transition-none motion-reduce:hover:scale-100",
-            own === emoji && "bg-ember/15",
+            "size-10 rounded-full text-[1.375rem] leading-none transition-transform duration-150 hover:scale-115 hover:bg-transparent active:not-disabled:scale-95 motion-reduce:transition-none motion-reduce:hover:scale-100",
+            own === emoji && "bg-ember/15 hover:bg-ember/15",
           )}
         >
           {emoji}
-        </button>
+        </Button>
       ))}
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-lg"
         onClick={() => setPicking(true)}
         aria-label={t("chat-react-more")}
-        className="grid size-10 place-items-center rounded-full text-ink-muted hover:bg-ink/5 hover:text-ink focus-visible:outline-2 focus-visible:outline-ember"
+        className="size-10 rounded-full"
       >
         <Plus className="size-5" aria-hidden="true" />
-      </button>
+      </Button>
     </fieldset>
   );
 }
@@ -129,14 +133,15 @@ export function MessageMenu({
 
 function MenuAction({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="lg"
       onClick={onClick}
-      className="flex h-10 items-center gap-3 rounded-xl px-3 text-body text-ink hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-ember [&_svg]:size-4.5 [&_svg]:text-ink-muted"
+      className="justify-start gap-3 rounded-xl px-3 font-normal text-body text-ink [&_svg]:size-4.5 [&_svg]:text-ink-muted"
     >
       {icon}
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -146,7 +151,7 @@ function CopyAction({ text, onDone }: { text: string; onDone: () => void }) {
   return (
     <MenuAction
       icon={<Copy />}
-      label={t("chat-copy")}
+      label={t("action-copy")}
       onClick={() => {
         void copy();
         onDone();
@@ -179,46 +184,49 @@ export function HoverActions({
       )}
     >
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger tabIndex={-1} aria-label={t("chat-react")} title={t("chat-react")} className={ICON_BUTTON}>
-          <SmilePlus aria-hidden="true" />
-        </PopoverTrigger>
+        <Hint label={t("chat-react")}>
+          <PopoverTrigger render={<IconButton label={t("chat-react")} />}>
+            <SmilePlus />
+          </PopoverTrigger>
+        </Hint>
         <PopoverContent side="top" sideOffset={6} collisionPadding={12} aria-label={t("chat-react")} className={CARD}>
           <ReactionBar message={message} onDone={() => setOpen(false)} />
         </PopoverContent>
       </Popover>
-      <button
-        type="button"
-        tabIndex={-1}
-        onClick={() => onReply(message)}
-        aria-label={t("chat-reply")}
-        title={t("chat-reply")}
-        className={ICON_BUTTON}
-      >
-        <Reply aria-hidden="true" />
-      </button>
+      <Hint label={t("chat-reply")}>
+        <IconButton label={t("chat-reply")} onClick={() => onReply(message)}>
+          <Reply />
+        </IconButton>
+      </Hint>
       {message.role === "assistant" && message.text ? <CopyButton text={message.text} /> : null}
     </div>
   );
 }
 
-const ICON_BUTTON =
-  "grid size-8 place-items-center rounded-full text-ink-faint transition-colors hover:bg-ink/5 hover:text-ink focus-visible:outline-2 focus-visible:outline-ember [&_svg]:size-4";
+/** A faint round button beside a bubble, out of the Tab order: the message itself takes Tab (`useMessageKeys`). */
+function IconButton({ label, ...props }: ComponentProps<typeof Button> & { label: string }) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      tabIndex={-1}
+      aria-label={label}
+      className="rounded-full text-ink-faint"
+      {...props}
+    />
+  );
+}
 
 function CopyButton({ text }: { text: string }) {
   const t = useT();
   const { copied, copy } = useCopy(text);
-  const label = t(copied ? "chat-copied" : "chat-copy");
+  const label = t(copied ? "action-copied" : "action-copy");
   return (
-    <button
-      type="button"
-      tabIndex={-1}
-      onClick={() => void copy()}
-      aria-label={label}
-      title={label}
-      className={ICON_BUTTON}
-    >
-      {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-    </button>
+    <Hint label={label}>
+      <IconButton label={label} onClick={() => void copy()}>
+        {copied ? <Check /> : <Copy />}
+      </IconButton>
+    </Hint>
   );
 }
 
