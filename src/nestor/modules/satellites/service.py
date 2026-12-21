@@ -559,7 +559,10 @@ class Pairing(Component):
     @contextlib.contextmanager
     def online(self, device_id: str, online: Online, manifest: Manifest) -> Generator[None]:
         """While a host holds a paired device's link: how to reach it. The software it declared in
-        `manifest` becomes the one known for it (its `SatelliteConnected` keeps it across restarts)."""
+        `manifest` becomes the one known for it (its `SatelliteConnected` keeps it across restarts). A link that comes
+        up once its pairing was revoked (its token checked just before) is ended at once."""
+        if device_id not in self._satellites:
+            online.revoke()
         self._online[device_id] = online
         self._tools[device_id] = manifest.tools
         self._declared(device_id, manifest.software, manifest.protocol)
