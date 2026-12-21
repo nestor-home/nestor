@@ -108,6 +108,7 @@ class SatelliteLink(Online):
         self._calls: dict[str, asyncio.Future[str]] = {}  # tool calls waiting for their result, by call id
         self._closed = asyncio.Event()
         self.ended = asyncio.Event()  # its end is journaled: asleep, disconnected
+        self._revoking: asyncio.Task[None] | None = None  # its close, once its pairing was revoked
         self.wake = Wakefulness(satellite, journal, self.send, hears=voice and AUDIO_CAPTURE in self.allowed,
                                 awaits_answers=awaits_answers)  # fmt: skip
 
@@ -124,8 +125,8 @@ class SatelliteLink(Online):
         """Show a signal of the turn without a word (it declared and was allowed `device.acknowledge`)."""
         self.send(wire.AcknowledgeIntent(meaning=Meaning(signal.value)))
 
-    async def revoked(self) -> None:
-        await self._connection.close(Close.TOKEN_REFUSED)
+    def revoke(self) -> None:
+        self._revoking = asyncio.create_task(self._connection.close(Close.TOKEN_REFUSED), name="satellite revoked")
 
     def update(self, version: str) -> None:
         """Ask the device to install `version` of its software (it was allowed `device.update`)."""
@@ -183,9 +184,9 @@ class SatelliteLink(Online):
             rest = rest[len(piece) :].strip()
             self.send(wire.TextIntent(text=piece, final=final and not rest))
 
-    async def run(self, typed: Typed) -> None:
+    async def run(self, typed: Typed) -> LinkEnd:
         """Welcome the device, then read it until it leaves or `close` is called; `typed` answers each
-        text it sends, in order."""
+        text it sends, in order. Why the link ended."""
         satellite = self.satellite
         allowed = tuple(sorted(self.allowed))
         wake = wire.WakeSettings.of(self._wake_words.current) if AUDIO_CAPTURE in self.allowed else None
@@ -221,6 +222,7 @@ class SatelliteLink(Online):
                 SatelliteDisconnected(source=SOURCE, device_id=satellite.id, room=satellite.room, reason=ended)
             )
             self.ended.set()
+        return ended
 
     async def _read(self) -> LinkEnd:
         """Read the device until the link ends; why it ended."""

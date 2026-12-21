@@ -83,7 +83,7 @@ _REFUSALS = {AdditionStatus.COMPLETED: "used", AdditionStatus.EXPIRED: "expired"
 
 
 class Online(ABC):
-    """A paired device whose link is up, as the host holding the link reaches it: the intents it carries."""
+    """A paired device whose link is up, as the host holding the link reaches it: the intents it carries, its end."""
 
     @abstractmethod
     def identify(self) -> None:
@@ -94,8 +94,9 @@ class Online(ABC):
         """Ask it to install `version` of its software and start again on it."""
 
     @abstractmethod
-    async def revoked(self) -> None:
-        """Its pairing was revoked: end its link now, telling it to forget its token."""
+    def revoke(self) -> None:
+        """Its pairing was revoked: end its link now, telling it to forget its token. Returns before the device
+        answered the close."""
 
 
 class PairingRefused(ContractError):
@@ -586,7 +587,7 @@ class Pairing(Component):
         del self._satellites[device_id]
         self._wakes.pop(device_id, None)
         if (online := self._online.get(device_id)) is not None:  # its tools, its voice, its calls end with its link
-            await online.revoked()
+            online.revoke()
 
     # Inside.
 

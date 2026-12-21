@@ -273,7 +273,7 @@ class _Link(SatelliteSession, Online):
     def update(self, version: str) -> None:
         pass
 
-    async def revoked(self) -> None:
+    def revoke(self) -> None:
         pass
 
 
