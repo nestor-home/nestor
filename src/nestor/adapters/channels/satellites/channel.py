@@ -51,7 +51,9 @@ from nestor.modules.satellites import (
     TEXT_INPUT,
     VIDEO_CAPTURE,
     IceServers,
+    LinkEnd,
     Manifest,
+    MediaEnd,
     Pairing,
     Satellite,
     SatelliteHost,
@@ -275,14 +277,16 @@ class SatellitesChannel(Channel, SatelliteHost):
             awaits_answers=lambda: (pairing.satellite(satellite.id) or satellite).awaits_answers,
         )
         self._links[satellite.id] = link
+        end = LinkEnd.LOST
         try:
             with pairing.online(satellite.id, link, manifest):
-                await link.run(self._typed)
+                end = await link.run(self._typed)
         finally:
             if self._links.get(satellite.id) is link:
                 del self._links[satellite.id]
                 if self._media is not None:
-                    await self._media.left(satellite.id)
+                    why = MediaEnd.ACCESS_CHANGED if end is LinkEnd.REVOKED else MediaEnd.DEVICE_LEFT
+                    await self._media.left(satellite.id, why)
             if self._voice is not None:  # replaced too: its session follows this link's wake, asleep for good
                 await self._voice.hang_up(link)
 

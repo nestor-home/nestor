@@ -83,7 +83,7 @@ _REFUSALS = {AdditionStatus.COMPLETED: "used", AdditionStatus.EXPIRED: "expired"
 
 
 class Online(ABC):
-    """A paired device whose link is up, as the host holding the link reaches it: the intents it carries."""
+    """A paired device whose link is up, as the host holding the link reaches it: the intents it carries, its end."""
 
     @abstractmethod
     def identify(self) -> None:
@@ -92,6 +92,11 @@ class Online(ABC):
     @abstractmethod
     def update(self, version: str) -> None:
         """Ask it to install `version` of its software and start again on it."""
+
+    @abstractmethod
+    def revoke(self) -> None:
+        """Its pairing was revoked: end its link now, telling it to forget its token. Returns before the device
+        answered the close."""
 
 
 class PairingRefused(ContractError):
@@ -554,7 +559,10 @@ class Pairing(Component):
     @contextlib.contextmanager
     def online(self, device_id: str, online: Online, manifest: Manifest) -> Generator[None]:
         """While a host holds a paired device's link: how to reach it. The software it declared in
-        `manifest` becomes the one known for it (its `SatelliteConnected` keeps it across restarts)."""
+        `manifest` becomes the one known for it (its `SatelliteConnected` keeps it across restarts). A link that comes
+        up once its pairing was revoked (its token checked just before) is ended at once."""
+        if device_id not in self._satellites:
+            online.revoke()
         self._online[device_id] = online
         self._tools[device_id] = manifest.tools
         self._declared(device_id, manifest.software, manifest.protocol)
@@ -581,6 +589,8 @@ class Pairing(Component):
         await self.journal.publish(SatelliteRevoked(source=self.name, device_id=device_id, revoked_by=by))
         del self._satellites[device_id]
         self._wakes.pop(device_id, None)
+        if (online := self._online.get(device_id)) is not None:  # its tools, its voice, its calls end with its link
+            online.revoke()
 
     # Inside.
 

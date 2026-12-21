@@ -53,12 +53,16 @@ class RecordingDevice(Online):
     def __init__(self) -> None:
         self.identified = 0
         self.updates: list[str] = []  # the versions it was asked to install
+        self.revoked = False  # its link was ended for a revoked pairing
 
     def identify(self) -> None:
         self.identified += 1
 
     def update(self, version: str) -> None:
         self.updates.append(version)
+
+    def revoke(self) -> None:
+        self.revoked = True
 
 
 UNREPORTED = "0.0.0"  # the version `intent.update` asks for: never reported, older than any (U2)

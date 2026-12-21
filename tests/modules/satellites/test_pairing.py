@@ -451,6 +451,16 @@ async def test_a_paired_device_is_asked_to_identify_through_its_link_while_conne
         await pairing.identify("reachy-salon")
 
 
+async def test_revoking_ends_a_device_s_link_even_one_coming_up_as_it_is_revoked(pairing: Pairing) -> None:
+    await _paired(pairing)
+    linked, reconnecting = RecordingDevice(), RecordingDevice()
+    with pairing.online("reachy-salon", linked, REACHY):
+        await pairing.revoke("reachy-salon")
+        assert linked.revoked
+    with pairing.online("reachy-salon", reconnecting, REACHY):  # its token was checked before the revoke
+        assert reconnecting.revoked
+
+
 async def test_identify_is_refused_to_a_satellite_not_allowed_it_or_unknown(pairing: Pairing) -> None:
     ticket = await pairing.request(REACHY)
     await pairing.approve(code_of(ticket), capabilities=[Capability("audio.capture")])

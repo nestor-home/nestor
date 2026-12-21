@@ -267,6 +267,7 @@ journal-satellite-connected = Satellite { $device } connected ({ $room })
 journal-satellite-disconnected = Satellite { $device } disconnected ({ $room }): { $reason ->
     [left] it closed its link
     [replaced] a newer link took over
+    [revoked] its pairing was revoked
     [stopped] the core stopped
    *[lost] the connection was lost
 }

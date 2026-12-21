@@ -573,6 +573,7 @@ class LinkEnd(StrEnum):
     LEFT = "left"  # the device closed it
     LOST = "lost"  # it stopped answering, or the connection broke
     REPLACED = "replaced"  # a newer link of the same device took over
+    REVOKED = "revoked"  # its pairing was revoked
     STOPPED = "stopped"  # the core stopped
 
 

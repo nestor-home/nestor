@@ -22,6 +22,7 @@ from nestor.modules.satellites import (
     TOOLS,
     DeclaredCapability,
     DeviceTool,
+    LinkEnd,
     Manifest,
     Satellite,
     ToolRisk,
@@ -55,7 +56,7 @@ class Home:
         self.journal = journal
         self.links: dict[str, SatelliteLink] = {}
         self.toolbox = Toolbox(journal, providers=[DeviceTools(CHANNEL, self.links)])
-        self._running: list[asyncio.Task[None]] = []
+        self._running: list[asyncio.Task[LinkEnd]] = []
         self.sockets: dict[str, Socket] = {}
 
     async def link(
