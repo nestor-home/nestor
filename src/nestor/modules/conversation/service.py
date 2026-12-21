@@ -1180,6 +1180,12 @@ class AgentReply(Reply):
         """The message being written is complete: log it with its files (nothing if it is empty), then hand it over
         whole. `last`: the turn ends with it (no tool call follows)."""
         text, self._message = "".join(self._message).strip(), []
+        if not self._streams and self._turn is not None:  # a written message is whole: read for the silence marker
+            if text[: len(SILENT)].upper() == SILENT:  # nothing to send (a reaction said it all): why is kept
+                await self._turn.withheld(text[len(SILENT) :].strip())
+                return
+            if text[-len(SILENT) :].upper() == SILENT:  # words, then the marker: the words go
+                text = text[: -len(SILENT)].strip()
         if not text:
             return
         # a draft (no turn) takes its files and its recording along once delivered (`Agent.compose`)
