@@ -90,6 +90,7 @@ from nestor.modules.conversation.types import (
     Recognised,
     ReplyPhase,
     Situation,
+    silenced,
 )
 from nestor.modules.household import Household, Person
 from nestor.modules.identity import Heard, Speaker
@@ -312,11 +313,9 @@ class Agent(Assistant):
         Raises `ProviderError` when the model cannot write it, or wrote nothing: only a choice is silence."""
         reply = AgentReply(self, address, medium, notification, person=person)
         await reply.collect()
-        final = reply._final.strip()
-        if final[: len(SILENT)].upper() == SILENT:
-            return Silence(final[len(SILENT) :].strip())
-        if final[-len(SILENT) :].upper() == SILENT:  # words, then the marker: the words go
-            final = final[: -len(SILENT)].strip()
+        final, reason = silenced(reply._final.strip())
+        if reason is not None:
+            return Silence(reason)
         if not final:
             raise ProviderError("model", "wrote nothing for a notification", transient=True)
         return Draft(final, (*notification.files, *reply._made), voiced=reply._voiced)
@@ -1181,11 +1180,10 @@ class AgentReply(Reply):
         whole. `last`: the turn ends with it (no tool call follows)."""
         text, self._message = "".join(self._message).strip(), []
         if not self._streams and self._turn is not None:  # a written message is whole: read for the silence marker
-            if text[: len(SILENT)].upper() == SILENT:  # nothing to send (a reaction said it all): why is kept
-                await self._turn.withheld(text[len(SILENT) :].strip())
+            text, reason = silenced(text)
+            if reason is not None:  # nothing to send (a reaction said it all): why is kept
+                await self._turn.withheld(reason)
                 return
-            if text[-len(SILENT) :].upper() == SILENT:  # words, then the marker: the words go
-                text = text[: -len(SILENT)].strip()
         if not text:
             return
         # a draft (no turn) takes its files and its recording along once delivered (`Agent.compose`)
