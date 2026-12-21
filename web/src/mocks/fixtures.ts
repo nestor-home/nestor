@@ -677,7 +677,7 @@ const IDENTIFY = cap(
 const UPDATE = cap("device.update", fr("update itself", "se mettre à jour"));
 
 /** The tools the living room's Reachy offers the model, as the robot words them (in English, for the model). */
-const REACHY_TOOLS: NonNullable<Satellite["tools"]> = [
+const REACHY_TOOLS: Satellite["tools"] = [
   {
     name: "emote",
     description: "Show an emotion with the robot's head and antennas: joy, surprise, curiosity.",

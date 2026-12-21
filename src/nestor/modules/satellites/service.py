@@ -54,7 +54,6 @@ from nestor.modules.satellites.events import (
 from nestor.modules.satellites.types import (
     IDENTIFY,
     MAX_NAME,
-    TOOLS,
     UPDATE,
     Addition,
     AdditionStatus,
@@ -664,7 +663,7 @@ class Pairing(Component):
             source=self.name,
             pairing_id=request.ticket.id,
             device=device,
-            capabilities=tuple(sorted(set(allowed) - {TOOLS})),  # its tools come with each hello, not its pairing
+            capabilities=tuple(sorted(allowed)),
             token_hash=hash_token(token),
             proof=proof,
             method=method,

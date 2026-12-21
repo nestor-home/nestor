@@ -60,7 +60,6 @@ from nestor.modules.satellites import (
     SatelliteAudioDisconnected,
     SatelliteConnected,
     SatelliteDisconnected,
-    SatellitePaired,
     SatelliteWakeWord,
     ToolRisk,
     WakeEngine,
@@ -171,6 +170,11 @@ MALFORMED_TOOL = replace(
                    parameters={"type": "object", "properties": {"times": {"type": "count"}}}),
     ),
 )  # fmt: skip
+
+
+NOD = DeviceTool(name="nod", description="Nod once.", parameters={"type": "object"}, risk=ToolRisk.WRITE)
+# SPEAKER updated to a version that offers a tool
+ROBOT = replace(SPEAKER, capabilities=(*SPEAKER.capabilities, DeclaredCapability(TOOLS)), tools=(NOD,))
 
 
 def hello(manifest: Manifest, token: str) -> str:
@@ -346,16 +350,14 @@ async def test_an_unprompted_message_in_writing_goes_to_the_screens_of_the_room(
 async def test_the_agent_sees_the_room_s_linked_devices_by_name_what_they_may_do_their_tools_and_if_they_listen() -> (
     None
 ):
-    nod = DeviceTool(name="nod", description="Nod once.", parameters={"type": "object"}, risk=ToolRisk.WRITE)
-    robot = replace(SPEAKER, capabilities=(*SPEAKER.capabilities, DeclaredCapability(TOOLS)), tools=(nod,))
     async with home() as (channel, pairing, _, url):
         alone = channel.surface(KITCHEN, Medium.SPOKEN)
-        tokens = {robot.device.id: await paired(pairing, robot), SCREEN.device.id: await paired(pairing, SCREEN)}
+        tokens = {ROBOT.device.id: await paired(pairing, ROBOT), SCREEN.device.id: await paired(pairing, SCREEN)}
         async with (
-            websockets.connect(link_url(url, robot.device.id)) as moving,
+            websockets.connect(link_url(url, ROBOT.device.id)) as moving,
             websockets.connect(link_url(url, SCREEN.device.id)) as showing,
         ):
-            for link, manifest in ((moving, robot), (showing, SCREEN)):
+            for link, manifest in ((moving, ROBOT), (showing, SCREEN)):
                 await link.send(hello(manifest, tokens[manifest.device.id]))
                 await received(link)
             surface = channel.surface(KITCHEN, Medium.SPOKEN)
@@ -375,19 +377,15 @@ async def test_the_agent_sees_the_room_s_linked_devices_by_name_what_they_may_do
 
 
 async def test_a_device_paired_before_it_had_tools_is_allowed_those_it_declares_on_linking() -> None:
-    nod = DeviceTool(name="nod", description="Nod once.", parameters={"type": "object"}, risk=ToolRisk.WRITE)
-    updated = replace(SPEAKER, capabilities=(*SPEAKER.capabilities, DeclaredCapability(TOOLS)), tools=(nod,))
-    async with home() as (channel, pairing, journal, url):
+    async with home() as (channel, pairing, _, url):
         token = await paired(pairing, SPEAKER)
         async with websockets.connect(link_url(url, SPEAKER.device.id)) as link:
-            await link.send(hello(updated, token))
+            await link.send(hello(ROBOT, token))
             welcome = await received(link)
             offered = [t.spec.name for p in channel.tool_providers() for t in p.tools_for(ToolContext(address=KITCHEN))]
-        [pairing_event] = await journal.history(SatellitePaired)
 
     assert isinstance(welcome, wire.Welcome) and TOOLS in welcome.capabilities
     assert "device_nod" in offered
-    assert TOOLS not in pairing_event.capabilities, "tools come with each hello, never with the pairing"
 
 
 async def test_without_a_voice_the_core_does_not_talk_and_audio_only_serves_calls() -> None:

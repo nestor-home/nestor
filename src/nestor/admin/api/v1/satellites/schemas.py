@@ -15,6 +15,7 @@ from nestor.modules.satellites import (
     AUDIO,
     IDENTIFY,
     RECOMMENDED,
+    TOOLS,
     UPDATE,
     VIDEO_CAPTURE,
     Addition,
@@ -136,7 +137,7 @@ class PendingOut(BaseModel):
         return cls(
             pairing_id=pending.id,
             device=DeviceOut(id=device.id, model=device.model, room=device.room, brand=device.brand),
-            capabilities=CapabilityOut.all(pending.capabilities, words),
+            capabilities=CapabilityOut.all(pending.capabilities - {TOOLS}, words),  # its tools come with each hello
             methods=[MethodOut.of(m, words) for m in ordered],
             recommended_method=best,
             can_identify=pending.can_identify,

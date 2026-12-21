@@ -35,8 +35,8 @@ IDENTIFY = Capability("device.identify")  # it can make itself noticed (blink, w
 UPDATE = Capability("device.update")  # it can install a newer version of its own software, on a person's request
 VIDEO_CAPTURE = Capability("video.capture")  # it films, only in a session a person opened (`intent.media.open`)
 MEDIA_INDICATOR = Capability("media.indicator")  # it shows that a session is open (a light, a screen)
-# it offers the model tools of its own (`Manifest.tools`): a gesture, a sensor. Never granted at pairing: a device has
-# it with the tools it declares in each `hello`, so an update or a new link brings its new tools
+# it offers the model tools of its own (`Manifest.tools`): a gesture, a sensor. A link has it whenever its `hello`
+# declares tools, whatever the pairing granted: an update or a new link brings the device's new tools
 TOOLS = Capability("device.tools")
 WEBRTC = AUDIO | {VIDEO_CAPTURE}  # what a device opens WebRTC connections for: it gathers with the core's servers (R1)
 

@@ -174,7 +174,7 @@ export function SatelliteOverview({ satellite: s }: { satellite: Satellite }) {
 }
 
 /** What the device was granted, one card each: what it is called and what it lets the assistant do; then the tools
- * it offers, when it may. */
+ * it offers while connected. */
 export function SatelliteCapabilities({ satellite: s }: { satellite: Satellite }) {
   const t = useT();
   if (s.capabilities.length === 0) return <Empty>{t("sat-capabilities-empty")}</Empty>;
@@ -199,27 +199,23 @@ export function SatelliteCapabilities({ satellite: s }: { satellite: Satellite }
 }
 
 /** The tools a connected device offers the assistant in its room, each with its risk. */
-function DeviceTools({ tools }: { tools: NonNullable<Satellite["tools"]> }) {
+function DeviceTools({ tools }: { tools: Satellite["tools"] }) {
   const t = useT();
   return (
     <Section level={3} title={t("sat-tools")} count={tools.length}>
-      {tools.length ? (
-        <RowList>
-          {tools.map((tool) => (
-            <li key={tool.name} className="grid gap-2 px-4 py-3">
-              <span className="min-w-0">
-                <span className="block font-mono text-meta text-ink">{tool.name}</span>
-                <span className="block text-body text-ink-muted">{tool.description}</span>
-              </span>
-              <span className="flex flex-wrap gap-1.5">
-                <RiskTag risk={tool.risk} />
-              </span>
-            </li>
-          ))}
-        </RowList>
-      ) : (
-        <Empty hint={t("sat-tools-empty-hint")}>{t("sat-tools-empty")}</Empty>
-      )}
+      <RowList>
+        {tools.map((tool) => (
+          <li key={tool.name} className="grid gap-2 px-4 py-3">
+            <span className="min-w-0">
+              <span className="block font-mono text-meta text-ink">{tool.name}</span>
+              <span className="block text-body text-ink-muted">{tool.description}</span>
+            </span>
+            <span className="flex flex-wrap gap-1.5">
+              <RiskTag risk={tool.risk} />
+            </span>
+          </li>
+        ))}
+      </RowList>
     </Section>
   );
 }
