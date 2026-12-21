@@ -132,7 +132,7 @@ class SatellitesChannel(Channel, SatelliteHost):
     def allowed(self, satellite: Satellite) -> frozenset[Capability]:
         """What a paired device is granted on its link: its pairing's capabilities the core can serve. Audio serves
         the voice and calls (without a voice, `welcome` says the core does not talk: no voice offers); filming and
-        its indicator only media."""
+        its indicator only media. Its link adds `device.tools` when its `hello` declares tools."""
         served = {VIDEO_CAPTURE: bool(self._media), MEDIA_INDICATOR: bool(self._media)}
         served |= dict.fromkeys(AUDIO, bool(self._voice or self._media))
         return frozenset(c for c in satellite.capabilities if served.get(c, True))

@@ -13,7 +13,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from nestor.adapters.channels.satellites.link import SatelliteLink
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
-from nestor.modules.satellites import TOOLS, DeviceTool
+from nestor.modules.satellites import DeviceTool
 from nestor.modules.satellites.wire import TOOL_WAIT_S
 
 logger = logging.getLogger(__name__)
@@ -54,7 +54,7 @@ class DeviceTools(ToolProvider):
         """Each tool offered in `room`, as the model names it, with the device that runs it and what it declared."""
         seen: set[str] = set()
         for device, link in sorted(self._links.items()):
-            if link.satellite.room != room or TOOLS not in link.allowed:
+            if link.satellite.room != room:
                 continue
             for declared in link.manifest.tools:
                 if (name := PREFIX + declared.name) not in seen:

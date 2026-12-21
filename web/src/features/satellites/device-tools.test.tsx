@@ -1,5 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { db } from "@/mocks/db";
 import { renderApp } from "@/test/render";
 
 describe("the tools a satellite offers the assistant", () => {
@@ -11,9 +12,18 @@ describe("the tools a satellite offers the assistant", () => {
     expect(within(row).getByText("write")).toBeVisible();
   });
 
-  it("are not shown for a satellite not allowed to offer any", async () => {
+  it("are not shown for a satellite that offers none", async () => {
     renderApp("/satellites/pi-bedroom/capabilities");
     expect(await screen.findByText("microphone")).toBeVisible();
     expect(screen.queryByRole("region", { name: /Its tools/ })).toBeNull();
+  });
+
+  it("are shown for a satellite granted nothing else, since they come with its connection", async () => {
+    const robot = db.satellites.find((s) => s.id === "reachy-living-room");
+    if (!robot) throw new Error("the mock Reachy is missing");
+    robot.capabilities = [];
+    renderApp("/satellites/reachy-living-room/capabilities");
+    const tools = await screen.findByRole("region", { name: /Its tools/ });
+    expect(within(tools).getByText("look_toward")).toBeVisible();
   });
 });

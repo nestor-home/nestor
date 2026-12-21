@@ -79,7 +79,6 @@ from nestor.modules.satellites import (
     SPEECH_ACTIVITY,
     TEXT_DISPLAY,
     TEXT_INPUT,
-    TOOLS,
     UPDATE,
     VIDEO_CAPTURE,
     WEBRTC,
@@ -764,7 +763,7 @@ class FakeCore:
 
     async def _check_tools(self, link: _Link, findings: Findings) -> None:
         """D1, D2: one result for each call, in time: for its first tool, and an error for a tool it never declared."""
-        if TOOLS not in link.allowed or not link.manifest.tools:
+        if not link.manifest.tools:
             return
         first = link.manifest.tools[0].name
         for check, name in (("conformance-answers-tool", first), ("conformance-refuses-unknown-tool", UNDECLARED_TOOL)):

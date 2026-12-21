@@ -137,7 +137,7 @@ class PendingOut(BaseModel):
         return cls(
             pairing_id=pending.id,
             device=DeviceOut(id=device.id, model=device.model, room=device.room, brand=device.brand),
-            capabilities=CapabilityOut.all(pending.capabilities, words),
+            capabilities=CapabilityOut.all(pending.capabilities - {TOOLS}, words),  # its tools come with each hello
             methods=[MethodOut.of(m, words) for m in ordered],
             recommended_method=best,
             can_identify=pending.can_identify,
@@ -158,7 +158,7 @@ class SatelliteOut(BaseModel):
     can_identify: bool  # allowed device.identify: `POST /satellites/{device_id}/identify` while connected
     can_update: bool  # allowed device.update: `POST /satellites/{device_id}/update` once it reports a version
     update: UpdateOut | None  # what it reported about its software; None while offline or before it reports
-    tools: list[DeviceToolOut] | None  # the tools it offers the model while connected; None unless allowed device.tools
+    tools: list[DeviceToolOut]  # the tools it offers the model, as it declared them on connecting; none while offline
     paired_at: datetime
     last_seen_at: datetime | None  # when it last connected or disconnected; None: never since pairing
     approved_by: PersonRef | None
@@ -194,9 +194,7 @@ class SatelliteOut(BaseModel):
             can_identify=IDENTIFY in satellite.capabilities,
             can_update=UPDATE in satellite.capabilities,
             update=UpdateOut(state=status.state, version=status.version, notes=status.notes) if status else None,
-            tools=[DeviceToolOut.of(t) for t in pairing.tools(satellite.id)]
-            if TOOLS in satellite.capabilities
-            else None,
+            tools=[DeviceToolOut.of(t) for t in pairing.tools(satellite.id)],
             paired_at=satellite.paired_at,
             last_seen_at=pairing.last_seen(satellite.id),
             approved_by=approved_by,
