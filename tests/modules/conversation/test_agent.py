@@ -899,10 +899,10 @@ async def test_an_answer_that_only_starts_like_the_silence_marker_is_said_whole(
 async def test_a_written_answer_that_is_only_the_silence_marker_sends_nothing(
     make_agent: MakeAgent, journal: Journal, answer: str
 ) -> None:
-    """A reaction may say it all: what the model writes after it to say nothing more is never sent."""
+    """A reaction may say it all: what the model writes after it to say nothing more is never sent, and the message
+    stays one said to it (never kept silent on as talk aside)."""
     assert await make_agent(answer).respond(message("Top")).collect() == ()
-    [withheld] = await journal.history(AnswerWithheld)
-    assert withheld.reason == answer[len("[SILENT]") :].strip()
+    assert await journal.history(AnswerWithheld) == []
     assert await journal.history(AssistantTurn) == []
 
 
