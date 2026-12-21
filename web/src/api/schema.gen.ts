@@ -433,30 +433,10 @@ export interface paths {
         };
         /**
          * Get Chat
-         * @description The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first;
-         *     how far it was read and what Nestor wrote since.
+         * @description The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first, with
+         *     the reactions they have now; and how far it was read (the live stream counts what Nestor wrote since).
          */
         get: operations["getChat"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/chat/unread": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Chat Unread
-         * @description The thread's session, how far the caller read it and what Nestor wrote there since: what the sidebar counts.
-         */
-        get: operations["getChatUnread"];
         put?: never;
         post?: never;
         delete?: never;
@@ -476,7 +456,8 @@ export interface paths {
         put?: never;
         /**
          * Mark Chat Seen
-         * @description The page showed the thread up to `position`; never moves back. The account's other pages hear it (`read`).
+         * @description The page showed the thread up to `position`; never moves back. Every page of the account hears how far it was
+         *     read and what Nestor wrote since (`read`).
          */
         post: operations["markChatSeen"];
         delete?: never;
@@ -517,10 +498,11 @@ export interface paths {
         put?: never;
         /**
          * Post Chat Message
-         * @description Write in the thread, under the id the page gave the message: taken at once, answered in the background, what
-         *     happens told on the live stream. Sent again under the same id, it is taken once. A message that comes while an
-         *     answer is being written is taken all the same. `reply_to`: the message of the thread it answers, which Nestor
-         *     reads with it; 404 when the thread has none there.
+         * @description Write in the thread, under the id the page gave the message: handed over at once, logged under that id and
+         *     answered in the background; every page of the thread hears it (`message`), then the answer. Sent again under the
+         *     same id, it is logged and answered once. A message that comes while an answer is being written takes over: the
+         *     answer's messages already sent stand, what was still being written is abandoned, and the new answer reads both.
+         *     `reply_to`: the message of the thread it answers, which Nestor reads with it; 404 when the thread has none there.
          */
         post: operations["postChatMessage"];
         delete?: never;
@@ -540,7 +522,8 @@ export interface paths {
         put?: never;
         /**
          * Stop Chat Answer
-         * @description Stop the answer being written: what was written so far stays, marked as stopped.
+         * @description Stop the answer being written: its messages already sent stand, what was still being written is abandoned, a
+         *     tool already running goes to its end.
          */
         post: operations["stopChatAnswer"];
         delete?: never;
@@ -2500,8 +2483,6 @@ export interface components {
             files: components["schemas"]["ChatFileOut"][];
             /** Mentions */
             mentions: components["schemas"]["MentionOut"][];
-            /** Interrupted */
-            interrupted: boolean;
             reply_to: components["schemas"]["ChatQuoteOut"] | null;
             /** Reactions */
             reactions: components["schemas"]["ChatReactionOut"][];
@@ -2541,27 +2522,14 @@ export interface components {
             /** Position */
             position: number;
         };
-        /** ChatSentOut */
-        ChatSentOut: {
-            /** Id */
-            id: string;
-        };
         /** ChatThreadOut */
         ChatThreadOut: {
             /** Messages */
             messages: components["schemas"]["ChatMessageOut"][];
             /** Before */
             before: number | null;
-            unread: components["schemas"]["ChatUnreadOut"];
-        };
-        /** ChatUnreadOut */
-        ChatUnreadOut: {
-            /** Session */
-            session: string;
             /** Seen */
             seen: number;
-            /** Unread */
-            unread: number;
         };
         /** ClientIn */
         ClientIn: {
@@ -3335,15 +3303,7 @@ export interface components {
          * LiveEventOut
          * @description One event of the live stream, the `data` of a Server-Sent Event.
          */
-        LiveEventOut: components["schemas"]["LiveHelloOut"] | components["schemas"]["LiveActivityOut"] | components["schemas"]["LiveItemOut"] | components["schemas"]["LiveMessageOut"] | components["schemas"]["LiveReactionOut"] | components["schemas"]["LiveReceivedOut"] | components["schemas"]["LiveTypingOut"] | components["schemas"]["LiveReadOut"];
-        /** LiveFileOut */
-        LiveFileOut: {
-            kind: components["schemas"]["AttachmentKind"];
-            /** Media Type */
-            media_type: string;
-            /** Name */
-            name: string | null;
-        };
+        LiveEventOut: components["schemas"]["LiveHelloOut"] | components["schemas"]["LiveActivityOut"] | components["schemas"]["LiveItemOut"] | components["schemas"]["LiveMessageOut"] | components["schemas"]["LiveReactionOut"] | components["schemas"]["LiveTypingOut"] | components["schemas"]["LiveReadOut"];
         /**
          * LiveHelloOut
          * @description First, on every connection: what stands now follows (the agent, whether Nestor writes, the thread's unread),
@@ -3376,8 +3336,8 @@ export interface components {
         };
         /**
          * LiveMessageOut
-         * @description A message of the caller's thread, logged or changed (files attached to an answer): the thread's message of the
-         *     same id takes its place.
+         * @description A message of the caller's thread, as it is logged, whole: one they sent on any of their devices (the page that
+         *     sent it knows it by its id), or one of Nestor's, with its files.
          */
         LiveMessageOut: {
             /**
@@ -3406,8 +3366,9 @@ export interface components {
         };
         /**
          * LiveReadOut
-         * @description How far the caller read their thread, and what Nestor wrote there since: at the start, when it moves (read on
-         *     another device too) and when Nestor writes.
+         * @description How far the caller read their thread (`seen`, a position), and Nestor's messages there since (`unread`, counted
+         *     up to 100): at the start, when it moves (read on another device too) and when Nestor writes. The only source of
+         *     the unread count.
          */
         LiveReadOut: {
             /**
@@ -3415,30 +3376,10 @@ export interface components {
              * @enum {string}
              */
             type: "read";
-            unread: components["schemas"]["ChatUnreadOut"];
-        };
-        /**
-         * LiveReceivedOut
-         * @description A message the person sent on one of their devices was taken, under the id that device gave it: logged once its
-         *     turn opens.
-         */
-        LiveReceivedOut: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "received";
-            /** Id */
-            id: string;
-            /** Text */
-            text: string;
-            /**
-             * At
-             * Format: date-time
-             */
-            at: string;
-            /** Files */
-            files: components["schemas"]["LiveFileOut"][];
+            /** Seen */
+            seen: number;
+            /** Unread */
+            unread: number;
         };
         /**
          * LiveTypingOut
@@ -7177,98 +7118,6 @@ export interface operations {
             };
         };
     };
-    getChatUnread: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatUnreadOut"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
     markChatSeen: {
         parameters: {
             query?: never;
@@ -7283,13 +7132,11 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["ChatUnreadOut"];
-                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {
@@ -7475,9 +7322,7 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["ChatSentOut"];
-                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {
@@ -16643,7 +16488,6 @@ export const liveItemOutTypeValues: ReadonlyArray<FlattenedDeepRequired<componen
 export const liveMessageOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveMessageOut"]["type"]> = ["message"];
 export const liveReactionOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveReactionOut"]["type"]> = ["reaction"];
 export const liveReadOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveReadOut"]["type"]> = ["read"];
-export const liveReceivedOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveReceivedOut"]["type"]> = ["received"];
 export const liveTypingOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveTypingOut"]["type"]> = ["typing"];
 export const locationValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Location"]> = ["home", "place"];
 export const mediumValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Medium"]> = ["spoken", "written"];

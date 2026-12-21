@@ -5,11 +5,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { chatUnreadQuery } from "@/api";
-import { useCan } from "@/lib/session";
 
 export function useChatUnread(): number {
-  const allowed = useCan("chat:write");
-  return useQuery({ ...chatUnreadQuery, enabled: allowed }).data?.unread ?? 0;
+  return useQuery(chatUnreadQuery).data?.unread ?? 0;
 }
 
 const TITLE = typeof document === "undefined" ? "" : document.title;

@@ -54,17 +54,15 @@ function pause(before: string, after: string): boolean {
 export function layout(entries: Entry[], seen: number | null): Row[] {
   const rows: Row[] = [];
   const unreadAt = seen === null ? -1 : entries.findIndex((e) => unread(e, seen));
-  let asideAbove = false; // the entry above says something under it, which keeps it apart
   entries.forEach((entry, i) => {
     const previous = entries[i - 1];
     const next = entries[i + 1];
     const stamped = !previous || pause(previous.at, entry.at);
     if (stamped) rows.push({ kind: "stamp", key: `stamp-${entry.key}`, at: entry.at });
     if (i === unreadAt) rows.push({ kind: "unread", key: "unread" });
-    const apart = stamped || i === unreadAt || asideAbove;
+    const apart = stamped || i === unreadAt;
     const side = sideOf(entry);
-    const aside = entry.kind === "message" && entry.message.interrupted; // "Stopped" under it
-    const nextApart = !next || pause(entry.at, next.at) || i + 1 === unreadAt || aside;
+    const nextApart = !next || pause(entry.at, next.at) || i + 1 === unreadAt;
     rows.push({
       kind: "entry",
       key: entry.key,
@@ -74,7 +72,6 @@ export function layout(entries: Entry[], seen: number | null): Row[] {
       joinsAbove: !apart && previous !== undefined && sideOf(previous) === side && bubbled(previous) && bubbled(entry),
       joinsBelow: !nextApart && next !== undefined && sideOf(next) === side && bubbled(next) && bubbled(entry),
     });
-    asideAbove = aside;
   });
   return rows;
 }

@@ -1,8 +1,8 @@
 /** TanStack Query keys and options: screens ask for data through these, never through `api` directly. */
-import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData, queryOptions, skipToken } from "@tanstack/react-query";
 import { setCsrfToken } from "./client";
 import { api } from "./resources";
-import type { Id, JournalFilters, MemoryQuery, UsageDimension, UsageQuery } from "./types";
+import type { ChatUnread, Id, JournalFilters, MemoryQuery, UsageDimension, UsageQuery } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -172,7 +172,8 @@ export const chatQuery = infiniteQueryOptions({
 });
 /** How far the thread was read and what the agent wrote since, with its session in the journal: what tells the live
  * items of the thread from the others. */
-export const chatUnreadQuery = queryOptions({ queryKey: keys.chatUnread, queryFn: api.chatUnread, retry: false });
+/** Never fetched: the live stream's `read` events fill it (`ChatUnread`). */
+export const chatUnreadQuery = queryOptions<ChatUnread>({ queryKey: keys.chatUnread, queryFn: skipToken });
 export const mentionsQuery = queryOptions({ queryKey: keys.mentions, queryFn: api.mentions, staleTime: 300_000 });
 
 export const messagesQuery = queryOptions({ queryKey: keys.messages, queryFn: api.messages, refetchInterval: 60_000 });

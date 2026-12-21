@@ -25,7 +25,6 @@ function message(role: ChatMessage["role"], text: string, at: string, extra: Par
     at,
     role,
     text,
-    interrupted: false,
     ...extra,
     reply_to: extra.reply_to ?? null,
     reactions: extra.reactions ?? [],

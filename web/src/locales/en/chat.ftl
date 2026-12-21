@@ -24,7 +24,6 @@ chat-sending-files = { $count ->
 }
 chat-send = Send
 chat-stop = Stop
-chat-stopped = Stopped
 chat-scroll-down = Go to the latest message
 chat-earlier = Earlier messages
 chat-earlier-loading = Loading earlier messages

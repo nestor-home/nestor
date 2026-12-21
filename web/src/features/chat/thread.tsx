@@ -7,7 +7,7 @@
  */
 
 import type { NestorController } from "@nestor-home/character";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronLeft, Reply, Upload } from "lucide-react";
 import {
@@ -33,7 +33,6 @@ import {
   type ChatMessage,
   type ChatQuote,
   chatQuery,
-  keys,
   type Mention,
   mentionsQuery,
   messageOf,
@@ -66,7 +65,6 @@ const WEB_CHANNEL = "channels:\n  - kind: web"; // what turns the thread on, in 
 export function ChatThread() {
   const t = useT();
   const me = useMe();
-  const queryClient = useQueryClient();
   const thread = useInfiniteQuery(chatQuery);
   const live = useChatLive();
   const composer = useRef<ComposerHandle>(null);
@@ -87,19 +85,13 @@ export function ChatThread() {
   // is being read), and whether it was a first meeting
   const opened = useRef<{ seen: number | null; first: boolean } | null>(null);
   if (newest && !opened.current) {
-    const { seen } = newest.unread;
+    const { seen } = newest;
     const unread = messages.some((m) => m.role !== "person" && m.position > seen);
     opened.current = { seen: unread ? seen : null, first: !messages.length && !newest.before };
   }
 
-  // the count on the rail follows what the thread read
-  const unread = newest?.unread;
-  useEffect(() => {
-    if (unread) queryClient.setQueryData(keys.chatUnread, unread);
-  }, [unread, queryClient]);
-
   const inFront = useInFront();
-  useSeen(messages.at(-1)?.position ?? 0, unread?.seen ?? 0, inFront && scroller.isAtBottom);
+  useSeen(messages.at(-1)?.position ?? 0, newest?.seen ?? 0, inFront && scroller.isAtBottom);
   useViewing(inFront && scroller.isAtBottom);
   const older = useOlder(scroller.scrollRef, thread, scroller.isAtBottom);
   const arrived = useMemo(() => messages.filter((m) => m.role === "assistant").length, [messages]);
@@ -382,21 +374,17 @@ const LIFE = { autoBlink: true, saccades: true }; // blinks and small glances of
 
 /**
  * The person told the server what they have seen, as they see it: the newest message, once the page is in front of
- * them and scrolled to the end (`looking`). The sidebar's count follows.
+ * them and scrolled to the end (`looking`). The sidebar's count follows, from the live stream.
  */
 function useSeen(newest: number, seen: number, looking: boolean) {
-  const queryClient = useQueryClient();
   const told = useRef(seen);
   useEffect(() => {
     if (!looking || newest <= Math.max(told.current, seen)) return;
     told.current = newest;
-    void api
-      .markChatSeen(newest)
-      .then((unread) => queryClient.setQueryData(keys.chatUnread, unread))
-      .catch(() => {
-        told.current = seen; // told again at the next chance
-      });
-  }, [newest, seen, looking, queryClient]);
+    void api.markChatSeen(newest).catch(() => {
+      told.current = seen; // told again at the next chance
+    });
+  }, [newest, seen, looking]);
 }
 
 /**
@@ -515,7 +503,6 @@ function shallow(a: object, b: object): boolean {
 /** A row, drawn again only when it changes: what comes in does not draw the thread again. */
 const RowView = memo(
   function RowView({ row, assistant, mentions }: { row: Row; assistant: string; mentions: Mention[] }) {
-    const t = useT();
     if (row.kind === "stamp")
       return (
         <li>
@@ -544,7 +531,6 @@ const RowView = memo(
         )}
       >
         <EntryView row={row} assistant={assistant} mentions={mentions} />
-        {message?.interrupted ? <Aside side={side}>{t("chat-stopped")}</Aside> : null}
         {message ? (
           // shown as the thread is pulled to the left, as on iMessage
           <time

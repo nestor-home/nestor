@@ -1,18 +1,18 @@
 /**
- * What the live stream says of the thread that the journal has not logged yet: whether the agent is writing (and the
- * tool it uses), and the person's messages taken but not logged yet (sent from this page, or from another of their
- * devices). Everything else comes from the server's pages (`chatQuery`), joined by the stream's `message` events.
- * The only thing this page makes up is the message it just sent, until the server names it.
+ * What the live stream says of the thread that the journal does not log: whether the agent is writing (and the tool
+ * it uses). Everything else comes from the server's pages (`chatQuery`), joined by the stream's `message` events, a
+ * message sent on any of the person's devices included. The only thing this page makes up is the message it just
+ * sent, until the stream brings it logged.
  */
 import { useSyncExternalStore } from "react";
-import type { ChatDraft, ChatQuote, LiveReaction, LiveReceived, LiveTyping } from "@/api";
+import type { ChatDraft, ChatQuote, LiveReaction, LiveTyping } from "@/api";
 
 export interface Pending {
   id: string;
   text: string;
   files: { kind: string; media_type: string; name: string | null }[];
   at: string;
-  /** sent from this page and not taken yet: shown fainter */
+  /** sent from this page and not logged yet: shown fainter */
   local: boolean;
   /** what it answers, when this page sent it so */
   quote: ChatQuote | null;
@@ -64,23 +64,6 @@ export function sending(id: string, body: ChatDraft, quote: ChatQuote | null = n
 /** The server refused it: it goes. */
 export function unsent(id: string): void {
   set({ ...current, pending: current.pending.filter((p) => p.id !== id) });
-}
-
-/** A message was taken on one of the person's devices. */
-export function received(event: LiveReceived): void {
-  const known = current.pending.find((p) => p.id === event.id);
-  const taken: Pending = {
-    id: event.id,
-    text: event.text,
-    files: event.files,
-    at: event.at,
-    local: false,
-    quote: known?.quote ?? null,
-  };
-  set({
-    ...current,
-    pending: known ? current.pending.map((p) => (p.id === event.id ? taken : p)) : [...current.pending, taken],
-  });
 }
 
 /** The journal logged the message `id`: the thread shows it from now on. */

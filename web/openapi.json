@@ -2609,7 +2609,7 @@
           "chat"
         ],
         "summary": "Get Chat",
-        "description": "The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first;\nhow far it was read and what Nestor wrote since.",
+        "description": "The caller's thread, a page at a time from the newest: its messages before position `before`, oldest first, with\nthe reactions they have now; and how far it was read (the live stream counts what Nestor wrote since).",
         "operationId": "getChat",
         "parameters": [
           {
@@ -2736,115 +2736,13 @@
         }
       }
     },
-    "/api/v1/chat/unread": {
-      "get": {
-        "tags": [
-          "chat"
-        ],
-        "summary": "Get Chat Unread",
-        "description": "The thread's session, how far the caller read it and what Nestor wrote there since: what the sidebar counts.",
-        "operationId": "getChatUnread",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatUnreadOut"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Content",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Bad Gateway",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/chat/seen": {
       "post": {
         "tags": [
           "chat"
         ],
         "summary": "Mark Chat Seen",
-        "description": "The page showed the thread up to `position`; never moves back. The account's other pages hear it (`read`).",
+        "description": "The page showed the thread up to `position`; never moves back. Every page of the account hears how far it was\nread and what Nestor wrote since (`read`).",
         "operationId": "markChatSeen",
         "requestBody": {
           "content": {
@@ -2857,15 +2755,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatUnreadOut"
-                }
-              }
-            }
+          "204": {
+            "description": "Successful Response"
           },
           "400": {
             "description": "Bad Request",
@@ -3062,7 +2953,7 @@
           "chat"
         ],
         "summary": "Post Chat Message",
-        "description": "Write in the thread, under the id the page gave the message: taken at once, answered in the background, what\nhappens told on the live stream. Sent again under the same id, it is taken once. A message that comes while an\nanswer is being written is taken all the same. `reply_to`: the message of the thread it answers, which Nestor\nreads with it; 404 when the thread has none there.",
+        "description": "Write in the thread, under the id the page gave the message: handed over at once, logged under that id and\nanswered in the background; every page of the thread hears it (`message`), then the answer. Sent again under the\nsame id, it is logged and answered once. A message that comes while an answer is being written takes over: the\nanswer's messages already sent stand, what was still being written is abandoned, and the new answer reads both.\n`reply_to`: the message of the thread it answers, which Nestor reads with it; 404 when the thread has none there.",
         "operationId": "postChatMessage",
         "requestBody": {
           "content": {
@@ -3076,14 +2967,7 @@
         },
         "responses": {
           "202": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatSentOut"
-                }
-              }
-            }
+            "description": "Successful Response"
           },
           "400": {
             "description": "Bad Request",
@@ -3174,7 +3058,7 @@
           "chat"
         ],
         "summary": "Stop Chat Answer",
-        "description": "Stop the answer being written: what was written so far stays, marked as stopped.",
+        "description": "Stop the answer being written: its messages already sent stand, what was still being written is abandoned, a\ntool already running goes to its end.",
         "operationId": "stopChatAnswer",
         "responses": {
           "204": {
@@ -16593,10 +16477,6 @@
             "type": "array",
             "title": "Mentions"
           },
-          "interrupted": {
-            "type": "boolean",
-            "title": "Interrupted"
-          },
           "reply_to": {
             "anyOf": [
               {
@@ -16624,7 +16504,6 @@
           "text",
           "files",
           "mentions",
-          "interrupted",
           "reply_to",
           "reactions"
         ],
@@ -16707,19 +16586,6 @@
         ],
         "title": "ChatSeenIn"
       },
-      "ChatSentOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id"
-        ],
-        "title": "ChatSentOut"
-      },
       "ChatThreadOut": {
         "properties": {
           "messages": {
@@ -16740,40 +16606,18 @@
             ],
             "title": "Before"
           },
-          "unread": {
-            "$ref": "#/components/schemas/ChatUnreadOut"
+          "seen": {
+            "type": "integer",
+            "title": "Seen"
           }
         },
         "type": "object",
         "required": [
           "messages",
           "before",
-          "unread"
+          "seen"
         ],
         "title": "ChatThreadOut"
-      },
-      "ChatUnreadOut": {
-        "properties": {
-          "session": {
-            "type": "string",
-            "title": "Session"
-          },
-          "seen": {
-            "type": "integer",
-            "title": "Seen"
-          },
-          "unread": {
-            "type": "integer",
-            "title": "Unread"
-          }
-        },
-        "type": "object",
-        "required": [
-          "session",
-          "seen",
-          "unread"
-        ],
-        "title": "ChatUnreadOut"
       },
       "ClientIn": {
         "properties": {
@@ -19219,9 +19063,6 @@
             "$ref": "#/components/schemas/LiveReactionOut"
           },
           {
-            "$ref": "#/components/schemas/LiveReceivedOut"
-          },
-          {
             "$ref": "#/components/schemas/LiveTypingOut"
           },
           {
@@ -19239,39 +19080,9 @@
             "message": "#/components/schemas/LiveMessageOut",
             "reaction": "#/components/schemas/LiveReactionOut",
             "read": "#/components/schemas/LiveReadOut",
-            "received": "#/components/schemas/LiveReceivedOut",
             "typing": "#/components/schemas/LiveTypingOut"
           }
         }
-      },
-      "LiveFileOut": {
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/AttachmentKind"
-          },
-          "media_type": {
-            "type": "string",
-            "title": "Media Type"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          }
-        },
-        "type": "object",
-        "required": [
-          "kind",
-          "media_type",
-          "name"
-        ],
-        "title": "LiveFileOut"
       },
       "LiveHelloOut": {
         "properties": {
@@ -19341,7 +19152,7 @@
           "message"
         ],
         "title": "LiveMessageOut",
-        "description": "A message of the caller's thread, logged or changed (files attached to an answer): the thread's message of the\nsame id takes its place."
+        "description": "A message of the caller's thread, as it is logged, whole: one they sent on any of their devices (the page that\nsent it knows it by its id), or one of Nestor's, with its files."
       },
       "LiveReactionOut": {
         "properties": {
@@ -19387,55 +19198,22 @@
             "title": "Type",
             "default": "read"
           },
+          "seen": {
+            "type": "integer",
+            "title": "Seen"
+          },
           "unread": {
-            "$ref": "#/components/schemas/ChatUnreadOut"
+            "type": "integer",
+            "title": "Unread"
           }
         },
         "type": "object",
         "required": [
+          "seen",
           "unread"
         ],
         "title": "LiveReadOut",
-        "description": "How far the caller read their thread, and what Nestor wrote there since: at the start, when it moves (read on\nanother device too) and when Nestor writes."
-      },
-      "LiveReceivedOut": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "received",
-            "title": "Type",
-            "default": "received"
-          },
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "text": {
-            "type": "string",
-            "title": "Text"
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "At"
-          },
-          "files": {
-            "items": {
-              "$ref": "#/components/schemas/LiveFileOut"
-            },
-            "type": "array",
-            "title": "Files"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "text",
-          "at",
-          "files"
-        ],
-        "title": "LiveReceivedOut",
-        "description": "A message the person sent on one of their devices was taken, under the id that device gave it: logged once its\nturn opens."
+        "description": "How far the caller read their thread (`seen`, a position), and Nestor's messages there since (`unread`, counted\nup to 100): at the start, when it moves (read on another device too) and when Nestor writes. The only source of\nthe unread count."
       },
       "LiveTypingOut": {
         "properties": {

@@ -86,12 +86,10 @@ describe("the thread", () => {
     expect(within(thread).getByText("Any news today?")).toHaveClass("opacity-80"); // not taken yet
 
     await waitFor(() => expect(answer.said()).not.toBe(""));
-    const at = new Date().toISOString();
-    stream.live({ type: "received", id: answer.said(), text: "Any news today?", at, files: [] });
-    await waitFor(() => expect(within(thread).getByText("Any news today?")).not.toHaveClass("opacity-80"));
     stream.live(typing());
     expect(await screen.findByRole("status", { name: "Richie is writing" })).toBeInTheDocument();
     stream.live(logged(addMessage(db.thread, "person", "Any news today?", { id: answer.said() })));
+    await waitFor(() => expect(within(thread).getByText("Any news today?")).not.toHaveClass("opacity-80"));
     stream.live(typing("web_search"));
     expect(await screen.findByRole("status", { name: "Richie is at work" })).toHaveTextContent("🔎");
     stream.live(typing("read_page", "bbc.co.uk"));
@@ -111,8 +109,7 @@ describe("the thread", () => {
   it("shows on every device what is sent from another, and the agent typing there too", async () => {
     const { stream } = renderApp("/chat");
     const thread = await screen.findByRole("list", { name: "Messages with Richie" });
-    const at = new Date().toISOString();
-    stream.live({ type: "received", id: "a".repeat(32), text: "From my phone", at, files: [] });
+    stream.live(logged(addMessage(db.thread, "person", "From my phone", { id: "a".repeat(32) })));
     stream.live(typing());
     expect(await within(thread).findByText("From my phone")).not.toHaveClass("opacity-80");
     expect(await screen.findByRole("status", { name: "Richie is writing" })).toBeInTheDocument();
@@ -220,7 +217,7 @@ describe("the thread", () => {
 
     // the agent comes back by itself: the stream says how far the thread is read now, the count follows
     stream.live(logged(addMessage(db.thread, "assistant", "Bread!")));
-    stream.live({ type: "read", unread: { session: "web:mathis", seen: db.thread.seen, unread: 3 } });
+    stream.live({ type: "read", seen: db.thread.seen, unread: 3 });
     await waitFor(() => expect(railLink()).toHaveAccessibleName("Richie, 3 unread messages"));
 
     await user.click(railLink());

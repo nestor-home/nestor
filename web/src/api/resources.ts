@@ -326,10 +326,9 @@ export const api = {
   // the thread with the agent; what happens in it comes on the live stream
   chat: (before: number | null, limit?: number) =>
     unwrap(client.GET("/api/v1/chat", { params: { query: { before, limit } } })),
-  chatUnread: () => unwrap(client.GET("/api/v1/chat/unread")),
-  markChatSeen: (position: number) => unwrap(client.POST("/api/v1/chat/seen", { body: { position } })),
+  markChatSeen: (position: number) => done(client.POST("/api/v1/chat/seen", { body: { position } })),
   mentions: () => unwrap(client.GET("/api/v1/chat/mentions")),
-  sendChat: (body: ChatMessageIn) => unwrap(client.POST("/api/v1/chat/messages", { body })),
+  sendChat: (body: ChatMessageIn) => done(client.POST("/api/v1/chat/messages", { body })),
   stopChat: () => done(client.POST("/api/v1/chat/stop")),
   reactInChat: (position: number, emoji: string | null) =>
     emoji === null

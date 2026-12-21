@@ -20,7 +20,7 @@ import {
   type LiveStream,
 } from "@/api";
 import { withReaction } from "@/features/chat/reactions";
-import { logged, reacted, received, restart, typing } from "@/features/chat/state";
+import { logged, reacted, restart, typing } from "@/features/chat/state";
 import { closeNotifications } from "@/lib/push";
 
 type Listener = (item: JournalItem) => void;
@@ -100,9 +100,6 @@ function apply(queryClient: QueryClient, event: LiveEvent): void {
     case "activity":
       queryClient.setQueryData(keys.activity, event.activity);
       return;
-    case "received":
-      received(event);
-      return;
     case "typing":
       typing(event);
       return;
@@ -117,7 +114,7 @@ function apply(queryClient: QueryClient, event: LiveEvent): void {
       reacted(event);
       return;
     case "read":
-      read(queryClient, event.unread);
+      read(queryClient, { seen: event.seen, unread: event.unread });
   }
 }
 
@@ -126,7 +123,7 @@ function read(queryClient: QueryClient, unread: ChatUnread): void {
   queryClient.setQueryData(keys.chatUnread, unread);
   queryClient.setQueryData<InfiniteData<ChatThread>>(keys.chat, (data) => {
     const [first, ...rest] = data?.pages ?? [];
-    return data && first ? { ...data, pages: [{ ...first, unread }, ...rest] } : data;
+    return data && first ? { ...data, pages: [{ ...first, seen: unread.seen }, ...rest] } : data;
   });
   if (!unread.unread) void closeNotifications(); // read here or elsewhere: what rang for it is done
 }

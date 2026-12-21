@@ -40,14 +40,4 @@ test.describe("the thread", () => {
     await expect(page.getByRole("status", { name: /Richie/ })).toHaveCount(0);
     await expect(page.getByText("Here is what I can do")).toHaveCount(0);
   });
-    await editor.click();
-    await page.keyboard.type("what can you do?");
-    await page.keyboard.press("Enter");
-    const stop = page.getByRole("button", { name: "Stop" });
-    await expect(stop).toBeVisible();
-    await expect(page.getByText("Here is what I can do")).toBeVisible();
-    await stop.click();
-    await expect(page.getByText("Stopped")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Record a voice message" })).toBeVisible();
-  });
 });

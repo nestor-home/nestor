@@ -17,13 +17,13 @@ import { I18nProvider } from "@/i18n";
 import { DEFAULT_LOCALE } from "@/i18n/catalog";
 import { fetchCatalogue } from "@/i18n/provider";
 import { ThemeProvider } from "@/lib/theme";
-import { CSRF, onLive } from "@/mocks/handlers";
+import { CSRF, onLive, readOf } from "@/mocks/handlers";
 import { toItem } from "@/mocks/messages";
 import { createAppRouter } from "@/router";
 
 /**
- * A live stream the test drives by hand: it says hello, then hears the mock's thread (`onLive`) and what the test
- * emits (journal items, the agent's activity, a status).
+ * A live stream the test drives by hand: it says hello and how far the thread was read, then hears the mock's thread
+ * (`onLive`) and what the test emits (journal items, the agent's activity, a status).
  */
 export function fakeStream() {
   let deliver: ((event: LiveEvent) => void) | undefined;
@@ -39,6 +39,7 @@ export function fakeStream() {
       report = onStatus;
       onStatus("open");
       onEvent({ type: "hello", stream: "page-test", resumed: true });
+      onEvent(readOf());
       const leave = onLive((event) => act(() => onEvent(event)));
       return () => {
         leave();

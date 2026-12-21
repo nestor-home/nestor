@@ -585,13 +585,11 @@ const voiceHandlers = [
 
 // -- the thread with the agent ------------------------------------------------------------------
 
-const SESSION = "web:mathis";
-
-/** How far the thread was read, and Nestor's messages in it since, up to 100. */
-const unreadOf = (): In<"ChatUnreadOut"> => {
+/** How far the thread was read, and Nestor's messages in it since, up to 100: the stream's `read`. */
+export const readOf = (): In<"LiveReadOut"> => {
   const { seen, messages } = db.thread;
   const unread = messages.filter((m) => m.role === "assistant" && m.position > seen).length;
-  return { session: SESSION, seen, unread: Math.min(unread, 100) };
+  return { type: "read", seen, unread: Math.min(unread, 100) };
 };
 
 type LiveEvent = In<"LiveEventOut">;
@@ -661,7 +659,7 @@ async function write(current: MockAnswer, asked: string, text: string, files: nu
     tell({ type: "message", message: added });
   }
   tell(typingOf());
-  if (!current.stopped) tell({ type: "read", unread: unreadOf() });
+  if (!current.stopped) tell(readOf());
 }
 
 const chatHandlers = [
@@ -681,14 +679,8 @@ const chatHandlers = [
     return json({
       messages,
       before: start > 0 ? (messages[0]?.position ?? null) : null,
-      unread: unreadOf(),
+      seen: db.thread.seen,
     } satisfies In<"ChatThreadOut">);
-  }),
-
-  http.get(`${API}/chat/unread`, ({ request }) => {
-    const refused = guard(request) ?? needsPerson();
-    if (refused) return refused;
-    return json(unreadOf());
   }),
 
   http.post(`${API}/chat/seen`, async ({ request }) => {
@@ -697,8 +689,8 @@ const chatHandlers = [
     const { position } = (await request.json()) as In<"ChatSeenIn">;
     db.thread.seen = Math.max(db.thread.seen, position); // never moves back
     save();
-    tell({ type: "read", unread: unreadOf() });
-    return json(unreadOf());
+    tell(readOf());
+    return noContent();
   }),
 
   http.get(`${API}/chat/mentions`, ({ request }) => {
@@ -711,7 +703,7 @@ const chatHandlers = [
     const refused = guard(request) ?? needsPerson();
     if (refused) return refused;
     const body = (await request.json()) as In<"ChatMessageIn">;
-    if (db.thread.messages.some((m) => m.id === body.id)) return json({ id: body.id }, { status: 202 }); // sent again
+    if (db.thread.messages.some((m) => m.id === body.id)) return new HttpResponse(null, { status: 202 }); // sent again
     const files = (body.files ?? []).map((f, index) => ({
       position: 0,
       index,
@@ -728,19 +720,12 @@ const chatHandlers = [
     const reply_to = quoted ? { id: quoted.id, role: quoted.role, text: quoted.text } : null;
     const sent = addMessage(db.thread, "person", body.text ?? "", { files, mentions, id: body.id, reply_to });
     save();
-    tell({
-      type: "received",
-      id: sent.id,
-      text: sent.text,
-      at: sent.at,
-      files: files.map((f) => ({ kind: f.kind, media_type: f.media_type, name: f.name })),
-    });
     tell({ type: "message", message: sent });
     if (answer) answer.stopped = true; // a new message: what was being written is abandoned
     const current: MockAnswer = { doing: null, stopped: false };
     answer = current;
     void write(current, sent.id, said, files.length);
-    return json({ id: sent.id } satisfies In<"ChatSentOut">, { status: 202 });
+    return new HttpResponse(null, { status: 202 });
   }),
 
   http.put(`${API}/chat/messages/:position/reaction`, async ({ request, params }) => {
@@ -2140,7 +2125,7 @@ export function liveStream() {
     send({ type: "hello", stream: `page-${Math.random().toString(16).slice(2)}`, resumed: false });
     send({ type: "activity", activity: activityOut() });
     send(typingOf());
-    send({ type: "read", unread: unreadOf() });
+    send(readOf());
     const leave = onLive(send);
     let turn = 0;
     const timer = setInterval(() => {
