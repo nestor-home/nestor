@@ -587,15 +587,6 @@ const voiceHandlers = [
 
 const SESSION = "web:mathis";
 
-/** The answer being written, as the server keeps it: its lines so far, and the pages that follow it. */
-interface MockAnswer {
-  lines: string[];
-  followers: Set<(line: string | null) => void>;
-  stopped: boolean;
-}
-
-let answer: MockAnswer | null = null;
-
 /** How far the thread was read, and Nestor's messages in it since, up to 100. */
 const unreadOf = (): In<"ChatUnreadOut"> => {
   const { seen, messages } = db.thread;
@@ -603,57 +594,55 @@ const unreadOf = (): In<"ChatUnreadOut"> => {
   return { session: SESSION, seen, unread: Math.min(unread, 100) };
 };
 
-/** The answer as one more page reads it: what was written so far, then each line as it comes, `done` last. */
-function following(current: MockAnswer): ReadableStream<Uint8Array> {
-  const encoder = new TextEncoder();
-  let leave = () => undefined as unknown;
-  return new ReadableStream({
-    start(controller) {
-      for (const line of current.lines) controller.enqueue(encoder.encode(line));
-      const follower = (line: string | null) => {
-        try {
-          if (line === null) controller.close();
-          else controller.enqueue(encoder.encode(line));
-        } catch {
-          // the page left
-        }
-      };
-      current.followers.add(follower);
-      leave = () => current.followers.delete(follower);
-    },
-    cancel() {
-      leave();
-    },
-  });
+type LiveEvent = In<"LiveEventOut">;
+const pages = new Set<(event: LiveEvent) => void>();
+
+/** What every open page hears of the thread and the agent, as the server's live stream tells it. */
+export function onLive(page: (event: LiveEvent) => void): () => void {
+  pages.add(page);
+  return () => pages.delete(page);
 }
 
-/** Write the answer to `text` in the background, as the server does: it goes on if the page is left. */
+const tell = (event: LiveEvent) => {
+  for (const page of pages) page(event);
+};
+
+/** The answer being written, as the server keeps it: whether Nestor writes, and whether it was stopped. */
+interface MockAnswer {
+  doing: { tool: string; site: string | null } | null;
+  stopped: boolean;
+}
+
+let answer: MockAnswer | null = null;
+
+const typingOf = (): LiveEvent => ({
+  type: "typing",
+  typing: answer !== null,
+  tool: answer?.doing?.tool ?? null,
+  site: answer?.doing?.site ?? null,
+});
+
+/** Write the answer to `text` in the background, as the server does: it goes on if the page is left, and comes whole. */
 async function write(current: MockAnswer, text: string, files: number): Promise<void> {
-  const emit = (part: In<"ChatStreamOut">) => {
-    const line = `${JSON.stringify(part)}\n`;
-    current.lines.push(line);
-    for (const follower of current.followers) follower(line);
-  };
   const reply = answerTo(text, files);
   const said = lang === "fr" ? inFrench(reply.answer) : reply.answer;
+  tell(typingOf());
   await delay(700);
   for (const working of reply.working) {
-    emit(working);
+    if (current.stopped) break;
+    current.doing = working;
+    tell(typingOf());
     await delay(900);
   }
-  let written = "";
-  for (const word of said.split(/(?<= )/)) {
-    if (current.stopped) break;
-    written += word;
-    emit({ type: "text", text: word });
-    await delay(35);
-  }
-  const added = addMessage(db.thread, "assistant", written.trim(), { interrupted: current.stopped });
-  emit({ type: "end", last: true, id: added.id });
+  if (!current.stopped) await delay(Math.min(2_000, said.length * 8)); // the time it takes to write it
   answer = null;
-  save();
-  emit({ type: "done" });
-  for (const follower of current.followers) follower(null);
+  if (!current.stopped) {
+    const added = addMessage(db.thread, "assistant", said.trim());
+    save();
+    tell({ type: "message", message: added });
+  }
+  tell(typingOf());
+  if (!current.stopped) tell({ type: "read", unread: unreadOf() });
 }
 
 const chatHandlers = [
@@ -673,7 +662,6 @@ const chatHandlers = [
     return json({
       messages,
       before: start > 0 ? (messages[0]?.position ?? null) : null,
-      answering: answer !== null,
       unread: unreadOf(),
     } satisfies In<"ChatThreadOut">);
   }),
@@ -690,6 +678,7 @@ const chatHandlers = [
     const { position } = (await request.json()) as In<"ChatSeenIn">;
     db.thread.seen = Math.max(db.thread.seen, position); // never moves back
     save();
+    tell({ type: "read", unread: unreadOf() });
     return json(unreadOf());
   }),
 
@@ -702,8 +691,8 @@ const chatHandlers = [
   http.post(`${API}/chat/messages`, async ({ request }) => {
     const refused = guard(request) ?? needsPerson();
     if (refused) return refused;
-    if (answer) return fail(409, "chat_busy");
     const body = (await request.json()) as In<"ChatMessageIn">;
+    if (db.thread.messages.some((m) => m.id === body.id)) return json({ id: body.id }, { status: 202 }); // sent again
     const files = (body.files ?? []).map((f, index) => ({
       position: 0,
       index,
@@ -715,26 +704,29 @@ const chatHandlers = [
     }));
     const said = [body.text ?? "", ...files.map((f) => f.transcript ?? "")].join(" ");
     const mentions = mentionedIn(body.text ?? "");
-    const sent = addMessage(db.thread, "person", body.text ?? "", { files, mentions });
+    const sent = addMessage(db.thread, "person", body.text ?? "", { files, mentions, id: body.id });
     save();
-    const current: MockAnswer = { lines: [], followers: new Set(), stopped: false };
+    tell({
+      type: "received",
+      id: sent.id,
+      text: sent.text,
+      at: sent.at,
+      files: files.map((f) => ({ kind: f.kind, media_type: f.media_type, name: f.name })),
+    });
+    tell({ type: "message", message: sent });
+    if (answer) answer.stopped = true; // a new message: what was being written is abandoned
+    const current: MockAnswer = { doing: null, stopped: false };
     answer = current;
-    current.lines.push(`${JSON.stringify({ type: "said", id: sent.id })}\n`);
     void write(current, said, files.length);
-    return new HttpResponse(following(current), { headers: { "Content-Type": "application/x-ndjson" } });
-  }),
-
-  http.get(`${API}/chat/answer`, ({ request }) => {
-    const refused = guard(request) ?? needsPerson();
-    if (refused) return refused;
-    if (!answer) return noContent();
-    return new HttpResponse(following(answer), { headers: { "Content-Type": "application/x-ndjson" } });
+    return json({ id: sent.id } satisfies In<"ChatSentOut">, { status: 202 });
   }),
 
   http.post(`${API}/chat/stop`, ({ request }) => {
     const refused = guard(request) ?? needsPerson();
     if (refused) return refused;
-    if (answer) answer.stopped = true;
+    if (answer) answer.stopped = true; // abandoned: nothing of it shows
+    answer = null;
+    tell(typingOf());
     return noContent();
   }),
 ];
@@ -938,7 +930,8 @@ export const handlers = [
     return json(facets(journal(), filters));
   }),
 
-  http.get(`${API}/journal/stream`, () => new HttpResponse(null, { status: 204 })),
+  http.get(`${API}/live`, () => new HttpResponse(null, { status: 204 })), // in Node: tests drive a fake stream
+  http.put(`${API}/live/:stream/viewing`, ({ request }) => guard(request) ?? noContent()),
 
   http.get(`${API}/journal/:position/attachments/:index`, ({ request, params }) => {
     const refused = guard(request);
@@ -1019,8 +1012,6 @@ export const handlers = [
     const { account_id: _, ...out } = device;
     return json(out satisfies In<"PushDeviceOut">, { status: 201 });
   }),
-
-  http.post(`${API}/chat/viewing`, ({ request }) => guard(request) ?? noContent()),
 
   http.delete(`${API}/push/devices/:id`, ({ request, params }) => {
     const refused = guard(request);
@@ -2098,18 +2089,27 @@ function plug(
 }
 
 /**
- * The live journal: one line from `LIVE` every nine seconds. Built on demand because msw refuses
- * to create an SSE handler where there is no EventSource (Node); tests drive a fake stream instead.
+ * The live stream: how things stand, what the thread says as it happens, and one line from `LIVE` every nine seconds.
+ * Built on demand because msw refuses to create an SSE handler where there is no EventSource (Node); tests drive a
+ * fake stream instead, which hears the thread through `onLive`.
  */
-export function liveJournal() {
-  return sse<{ item: string; activity: string }>(`${API}/journal/stream`, ({ client, request }) => {
-    client.send({ event: "activity", data: JSON.stringify(activityOut()) });
+export function liveStream() {
+  return sse(`${API}/live`, ({ client, request }) => {
+    const send = (event: LiveEvent) => client.send({ data: JSON.stringify(event) });
+    send({ type: "hello", stream: `page-${Math.random().toString(16).slice(2)}`, resumed: false });
+    send({ type: "activity", activity: activityOut() });
+    send(typingOf());
+    send({ type: "read", unread: unreadOf() });
+    const leave = onLive(send);
     let turn = 0;
     const timer = setInterval(() => {
       const next = LIVE[turn++ % LIVE.length];
-      if (next) client.send({ event: "item", data: JSON.stringify(itemOut(journalize(next))) });
+      if (next) send({ type: "item", item: itemOut(journalize(next)) });
     }, 9_000);
-    request.signal.addEventListener("abort", () => clearInterval(timer));
+    request.signal.addEventListener("abort", () => {
+      clearInterval(timer);
+      leave();
+    });
   });
 }
 

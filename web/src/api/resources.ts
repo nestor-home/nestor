@@ -3,6 +3,7 @@ import { attachmentName, client, unwrap } from "./client";
 import type {
   AcceptInvitation,
   Approval,
+  ChatMessageIn,
   ConfigDocument,
   Connection,
   Connector,
@@ -85,7 +86,9 @@ export const api = {
   removePushDevice: (id: string) =>
     done(client.DELETE("/api/v1/push/devices/{device_id}", { params: { path: { device_id: id } } })),
   /** The thread is in front of the person: nothing rings on their devices for a while. */
-  viewingThread: () => done(client.POST("/api/v1/chat/viewing")),
+  /** Whether the thread is in front of the person on the page of this live stream (`hello.stream`). */
+  viewing: (stream: string, viewing: boolean) =>
+    done(client.PUT("/api/v1/live/{stream}/viewing", { params: { path: { stream } }, body: { viewing } })),
 
   // system
   system: () => unwrap(client.GET("/api/v1/system")),
@@ -320,12 +323,13 @@ export const api = {
     done(client.POST("/api/v1/alerts/{alert_id}/cancel", { params: { path: { alert_id: id } } })),
   messages: () => unwrap(client.GET("/api/v1/messages")),
 
-  // the thread with the agent (the answer's stream is read in `features/chat/live.ts`)
+  // the thread with the agent; what happens in it comes on the live stream
   chat: (before: number | null, limit?: number) =>
     unwrap(client.GET("/api/v1/chat", { params: { query: { before, limit } } })),
   chatUnread: () => unwrap(client.GET("/api/v1/chat/unread")),
   markChatSeen: (position: number) => unwrap(client.POST("/api/v1/chat/seen", { body: { position } })),
   mentions: () => unwrap(client.GET("/api/v1/chat/mentions")),
+  sendChat: (body: ChatMessageIn) => unwrap(client.POST("/api/v1/chat/messages", { body })),
   stopChat: () => done(client.POST("/api/v1/chat/stop")),
   confirmations: () => unwrap(client.GET("/api/v1/confirmations")),
   answerConfirmation: (id: Id, approved: boolean) =>

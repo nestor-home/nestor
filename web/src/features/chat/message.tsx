@@ -14,7 +14,7 @@ import { useT } from "@/i18n";
 import { stamp } from "@/lib/dates";
 import { fileSize } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import type { Doing } from "./live";
+import type { Doing } from "./state";
 
 /** How what has just been written comes in: rising a little, fading in; still under reduced motion. */
 export const ARRIVES = "animate-in fade-in-0 slide-in-from-bottom-2 duration-300 ease-out motion-reduce:animate-none";
@@ -61,15 +61,13 @@ export function Bubble({
   );
 }
 
-/** The agent's words: Markdown, rendered as it streams (an unclosed list or code block shows as it will be). */
-export const Answer = memo(function Answer({ text, streaming }: { text: string; streaming?: boolean }) {
+/** The agent's words, whole: Markdown. */
+export const Answer = memo(function Answer({ text }: { text: string }) {
   const translations = useTranslations();
   return (
     <Streamdown
       className="chat-markdown min-w-0"
-      isAnimating={streaming}
-      animated={streaming ? { animation: "fadeIn", duration: 220 } : false}
-      caret={streaming ? "block" : undefined}
+      animated={false}
       controls={{ code: true, table: true, mermaid: false }}
       translations={translations}
     >

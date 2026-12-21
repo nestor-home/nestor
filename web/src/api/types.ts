@@ -161,7 +161,13 @@ export type ChatMessage = S["ChatMessageOut"];
 export type ChatFile = S["ChatFileOut"];
 export type ChatFileIn = S["ChatFileIn"];
 export type ChatMessageIn = S["ChatMessageIn"];
-export type ChatStreamPart = S["ChatStreamOut"];
+/** A message as the composer writes it: its id is given as it is sent. */
+export type ChatDraft = Omit<ChatMessageIn, "id">;
+export type ChatSent = S["ChatSentOut"];
+/** One event of the live stream (`GET /live`), named by its `type`. */
+export type LiveEvent = S["LiveEventOut"];
+export type LiveTyping = S["LiveTypingOut"];
+export type LiveReceived = S["LiveReceivedOut"];
 export type Mention = S["MentionOut"];
 
 // -- what Nestor costs -----------------------------------------------------------------------------

@@ -1,8 +1,9 @@
 /**
  * The thread with the agent, one for good, as on a messaging app: the agent at the top (its face follows what it
- * does: it listens while the person writes, thinks, then speaks as its answer comes in), the messages read from the
- * journal page by page as one scrolls back, what was not read marked once as it opens, the answer being written over
- * them, and the composer. A first meeting opens with the agent introducing itself.
+ * does: it listens while the person writes, thinks or works while it answers), the messages read from the journal
+ * page by page as one scrolls back and joined by the live stream as they are logged, what was not read marked once as
+ * it opens, and the composer. Its answers come whole, as on a messaging app: while one is written, the agent is seen
+ * typing. A first meeting opens with the agent introducing itself.
  */
 
 import type { NestorController } from "@nestor-home/character";
@@ -22,36 +23,25 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { useStickToBottom } from "use-stick-to-bottom";
-import {
-  api,
-  type ChatMessage,
-  type ChatMessageIn,
-  chatQuery,
-  keys,
-  type Mention,
-  mentionsQuery,
-  messageOf,
-  type ChatThread as Page,
-} from "@/api";
+import { api, type ChatDraft, type ChatMessage, chatQuery, keys, type Mention, mentionsQuery, messageOf } from "@/api";
 import { ApiError } from "@/api/client";
 import { AgentFigure, type FigureState } from "@/components/agent-figure";
 import { Failure, Loading, Notice } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { useLiveItems } from "@/features/shell/live";
+import { useViewing } from "@/features/shell/live";
 import { visibleSpaces } from "@/features/shell/nav";
 import { useInFront } from "@/hooks/use-in-front";
 import { useLoadMore } from "@/hooks/use-load-more";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
-import { useViewingThread } from "@/lib/push";
 import { useMe } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { AgentSheet } from "./agent-sheet";
 import { useAlive } from "./alive";
 import { Composer, type ComposerHandle } from "./composer";
-import { dismiss, keptRow, type LiveAnswer, rejoin, rowOf, send, useLiveAnswer } from "./live";
 import { MentionText } from "./mentions";
 import { Answer, ARRIVES, Aside, Bubble, CopyAnswer, FailedText, Files, Stamp, Typing, UnreadDivider } from "./message";
+import { type ChatLive, messageId, sending, unsent, useChatLive } from "./state";
 import { type Entry, layout, type Row } from "./timeline";
 
 const WEB_CHANNEL = "channels:\n  - kind: web"; // what turns the thread on, in the configuration
@@ -61,7 +51,7 @@ export function ChatThread() {
   const me = useMe();
   const queryClient = useQueryClient();
   const thread = useInfiniteQuery(chatQuery);
-  const live = useLiveAnswer();
+  const live = useChatLive();
   const composer = useRef<ComposerHandle>(null);
   const composerBox = useRef<HTMLDivElement>(null);
   const [sent, setSent] = useState(0); // messages sent from this page
@@ -82,51 +72,28 @@ export function ChatThread() {
     opened.current = { seen: unread ? seen : null, first: !messages.length && !newest.before };
   }
 
-  // what is new in the journal joins the thread where it is: the pages already read stay as they are, and so does the
-  // view; however much comes in at once, the newest page is read once at a time
-  const settled = useMemo(
-    () =>
-      coalesced(async () => {
-        const fresh = await api.chat(null);
-        queryClient.setQueryData(chatQuery.queryKey, (data) =>
-          data ? { ...data, pages: merged(data.pages, fresh) } : data,
-        );
-      }),
-    [queryClient],
-  );
-
   // the count on the rail follows what the thread read
   const unread = newest?.unread;
   useEffect(() => {
     if (unread) queryClient.setQueryData(keys.chatUnread, unread);
   }, [unread, queryClient]);
 
-  // opened while an answer is being written (another tab, a reload): follow it from its start
-  const answering = newest?.answering;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once per answer
-  useEffect(() => {
-    if (answering) void rejoin(settled).catch(() => undefined);
-  }, [answering]);
-
-  // what comes in by itself (an alert, a task's result, a tool called on the way) is read again from the journal
-  useLiveItems((item) => {
-    if (unread && item.links.session === unread.session) void settled();
-  });
-
   const inFront = useInFront();
   useSeen(messages.at(-1)?.position ?? 0, unread?.seen ?? 0, inFront && scroller.isAtBottom);
-  useViewingThread(inFront);
+  useViewing(inFront && scroller.isAtBottom);
   const older = useOlder(scroller.scrollRef, thread, scroller.isAtBottom);
   const arrived = useMemo(() => messages.filter((m) => m.role === "assistant").length, [messages]);
 
-  const onSend = async (body: ChatMessageIn): Promise<boolean> => {
-    if (live?.state === "failed") dismiss();
+  const onSend = async (body: ChatDraft): Promise<boolean> => {
+    const id = messageId();
+    sending(id, body);
+    setSent((count) => count + 1);
+    void scroller.scrollToBottom();
     try {
-      setSent((count) => count + 1);
-      await send(body, settled);
-      void scroller.scrollToBottom();
+      await api.sendChat({ ...body, id });
       return true;
     } catch (error) {
+      unsent(id);
       toast.error(messageOf(error));
       return false;
     }
@@ -140,7 +107,7 @@ export function ChatThread() {
     if (event.dataTransfer.files.length) composer.current?.add(event.dataTransfer.files);
   };
 
-  const figure = figureOf(live, composing);
+  const figure = figureOf(live, messages.at(-1), composing);
   const onReady = useAlive({
     figure,
     composer: composerBox,
@@ -159,8 +126,6 @@ export function ChatThread() {
       </div>
     );
   }
-
-  const busy = live !== null && (live.state === "waiting" || live.state === "writing");
 
   return (
     <section
@@ -205,7 +170,7 @@ export function ChatThread() {
                     ? void onSend({ text: suggestion.text, files: [] })
                     : composer.current?.write(suggestion.text)
                 }
-                offered={!messages.length && !live}
+                offered={!messages.length && !live.pending.length}
               />
             ) : null}
             <Thread messages={messages} live={live} seen={opened.current?.seen ?? null} assistant={me.assistant} />
@@ -231,7 +196,7 @@ export function ChatThread() {
           <Composer
             ref={composer}
             assistant={me.assistant}
-            answering={busy}
+            answering={live.typing}
             onSend={onSend}
             onStop={onStop}
             onComposing={setComposing}
@@ -250,15 +215,12 @@ export function ChatThread() {
   );
 }
 
-/** The agent's face from what happens: thinking until its first words, speaking while they come, at work while it
- * uses a tool between two messages, concerned when its answer broke off, listening while the person writes. */
-function figureOf(live: LiveAnswer | null, composing: boolean): FigureState {
-  if (live?.state === "failed") return "concerned";
-  if (live?.state === "waiting" || live?.state === "writing") {
-    if (live.writing) return "speaking";
-    return live.working ? "working" : "thinking";
-  }
-  return composing ? "listening" : "idle";
+/** The agent's face from what happens: thinking while it writes, at work while it uses a tool, concerned when its
+ * last answer broke off, listening while the person writes. */
+function figureOf(live: ChatLive, last: ChatMessage | undefined, composing: boolean): FigureState {
+  if (live.typing) return live.doing ? "working" : "thinking";
+  if (composing) return "listening";
+  return last?.role === "failed" ? "concerned" : "idle";
 }
 
 /**
@@ -318,31 +280,6 @@ function Head({
 }
 
 const LIFE = { autoBlink: true, saccades: true }; // blinks and small glances of its own
-
-/**
- * `read` once at a time: called while it runs, it runs once more after, and every call in between waits for that one
- * (what they wait for is read after they asked).
- */
-function coalesced(read: () => Promise<void>): () => Promise<void> {
-  let running: Promise<void> | null = null;
-  let next: Promise<void> | null = null;
-  const run = (): Promise<void> => {
-    if (!running) {
-      running = read().finally(() => {
-        running = null;
-      });
-      return running;
-    }
-    next ??= running
-      .catch(() => undefined)
-      .then(() => {
-        next = null;
-        return run();
-      });
-    return next;
-  };
-  return run;
-}
 
 /**
  * The person told the server what they have seen, as they see it: the newest message, once the page is in front of
@@ -412,25 +349,7 @@ function useOlder(
   );
 }
 
-/**
- * The newest page read again, joined to the pages in the cache: what it has beyond the first page joins it, what both
- * have is taken from it (a message stopped since), and the first page keeps where the older pages start.
- */
-function merged(pages: Page[], fresh: Page): Page[] {
-  const [first, ...rest] = pages;
-  if (!first) return [fresh];
-  const last = first.messages.at(-1)?.position ?? 0;
-  // more came in than a page holds: what is between was never read, so the cached pages give way to the fresh one
-  if (fresh.before !== null && fresh.before > last) return [fresh];
-  const now = new Map(fresh.messages.map((message) => [message.id, message]));
-  const messages = [
-    ...first.messages.map((message) => now.get(message.id) ?? message),
-    ...fresh.messages.filter((message) => message.position > last),
-  ];
-  return [{ ...fresh, before: first.before, messages }, ...rest];
-}
-
-/** What the journal holds, then what it has not logged yet: the message sent, the answer as it is written. */
+/** What the journal holds, then what it has not logged yet: the messages taken, the agent typing. */
 function Thread({
   messages,
   live,
@@ -438,7 +357,7 @@ function Thread({
   assistant,
 }: {
   messages: ChatMessage[];
-  live: LiveAnswer | null;
+  live: ChatLive;
   seen: number | null;
   assistant: string;
 }) {
@@ -457,28 +376,15 @@ function Thread({
 const NO_MENTIONS: Mention[] = [];
 
 /**
- * The thread's entries: its messages, then what the answer being written has that the journal has not logged yet
- * (the message sent, the answer's messages), known by the ids the stream gave them. A message sent or written from
- * this page keeps the row it had before it was logged (`keptRow`): nothing is drawn again.
+ * The thread's entries: its messages, then the person's messages taken but not logged yet, then the agent typing. A
+ * message keeps its row once logged: it is keyed by its id, the one its page gave it.
  */
-function entriesOf(messages: ChatMessage[], live: LiveAnswer | null, now: string): Entry[] {
-  const logged = new Set<string>();
-  const entries: Entry[] = messages.map((message) => {
-    const key = keptRow(message.id);
-    if (key) logged.add(key);
-    return { kind: "message", key: key ?? message.id, at: message.at, message };
-  });
-  if (!live) return entries;
-  const sent = rowOf(live, "sent");
-  if (live.sent && !logged.has(sent)) entries.push({ kind: "sent", key: sent, at: now, sent: live.sent });
-  live.messages.forEach((text, i) => {
-    const key = rowOf(live, i);
-    const streaming = live.writing && i === live.messages.length - 1;
-    if (!logged.has(key)) entries.push({ kind: "writing", key, at: now, text, streaming });
-  });
-  if (live.state === "waiting" || (live.state === "writing" && !live.writing))
-    entries.push({ kind: "typing", key: "typing", at: now, doing: live.working });
-  if (live.state === "failed") entries.push({ kind: "failed", key: "failed", at: now, text: live.error ?? "" });
+function entriesOf(messages: ChatMessage[], live: ChatLive, now: string): Entry[] {
+  const entries: Entry[] = messages.map((message) => ({ kind: "message", key: message.id, at: message.at, message }));
+  const logged = new Set(messages.map((m) => m.id));
+  for (const pending of live.pending)
+    if (!logged.has(pending.id)) entries.push({ kind: "sent", key: pending.id, at: pending.at, sent: pending });
+  if (live.typing) entries.push({ kind: "typing", key: "typing", at: now, doing: live.doing });
   return entries;
 }
 
@@ -495,7 +401,7 @@ function shallow(a: object, b: object): boolean {
   return one.length === Object.keys(b).length && one.every(([key, value]) => Object.is(value, other[key]));
 }
 
-/** A row, drawn again only when it changes: the answer being written does not draw the thread again. */
+/** A row, drawn again only when it changes: what comes in does not draw the thread again. */
 const RowView = memo(
   function RowView({ row, assistant, mentions }: { row: Row; assistant: string; mentions: Mention[] }) {
     const t = useT();
@@ -547,21 +453,15 @@ function EntryView({
     case "sent":
       return (
         <>
-          {entry.sent.files?.length ? (
+          {entry.sent.files.length ? (
             <Aside side="me">{t("chat-sending-files", { count: entry.sent.files.length })}</Aside>
           ) : null}
           {entry.sent.text ? (
-            <Bubble {...shape} className="whitespace-pre-wrap opacity-80">
+            <Bubble {...shape} className={cn("whitespace-pre-wrap", entry.sent.local && "opacity-80")}>
               <MentionText text={entry.sent.text} mentions={mentions} onAccent />
             </Bubble>
           ) : null}
         </>
-      );
-    case "writing":
-      return (
-        <Bubble {...shape}>
-          <Answer text={entry.text} streaming={entry.streaming} />
-        </Bubble>
       );
     case "typing": {
       const { doing } = entry;
@@ -570,12 +470,6 @@ function EntryView({
         : t(doing ? "chat-agent-at-work" : "chat-agent-thinking-label", { assistant });
       return <Typing label={label} doing={doing} />;
     }
-    case "failed":
-      return (
-        <Bubble {...shape} tone="failed">
-          <FailedText text={entry.text || t("chat-failed")} />
-        </Bubble>
-      );
     case "message":
       return <MessageView message={entry.message} shape={shape} />;
   }

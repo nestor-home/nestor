@@ -25,7 +25,6 @@ chat-sending-files = { $count ->
 chat-send = Envoyer
 chat-stop = Arrêter
 chat-stopped = Arrêté
-chat-failed = La réponse s'est interrompue. Écrivez de nouveau pour continuer.
 chat-scroll-down = Aller au dernier message
 chat-earlier = Messages précédents
 chat-earlier-loading = Chargement des messages précédents

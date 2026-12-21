@@ -1,22 +1,21 @@
 /**
  * How the thread is laid out, from what it holds: the time when it picks up after a while, the line above what was
  * not read when it opened, and for each message its side and whether it touches a bubble of the same side above
- * and below (the bubbles of one turn read as one). What is still being written comes last, as it will be logged.
+ * and below (the bubbles of one turn read as one). What is not logged yet comes last: the messages taken, the agent
+ * typing.
  */
-import type { ChatMessage, ChatMessageIn } from "@/api";
+import type { ChatMessage } from "@/api";
 import { daysBefore } from "@/lib/dates";
-import type { Doing } from "./live";
 import type { Side } from "./message";
+import type { Doing, Pending } from "./state";
 
 /** A pause longer than this, or another day, and the thread shows the time again. */
 const PAUSE_MS = 60 * 60 * 1000;
 
 export type Entry =
   | { kind: "message"; key: string; at: string; message: ChatMessage }
-  | { kind: "sent"; key: string; at: string; sent: ChatMessageIn } // sent, not logged yet
-  | { kind: "writing"; key: string; at: string; text: string; streaming: boolean } // an answer being written
-  | { kind: "typing"; key: string; at: string; doing: Doing | null } // the agent at work, nothing written yet
-  | { kind: "failed"; key: string; at: string; text: string }; // the answer broke off
+  | { kind: "sent"; key: string; at: string; sent: Pending } // taken, not logged yet
+  | { kind: "typing"; key: string; at: string; doing: Doing | null }; // the agent writing
 
 export type Row =
   | { kind: "stamp"; key: string; at: string }

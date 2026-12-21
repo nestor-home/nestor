@@ -1,9 +1,9 @@
 /**
  * The signed-in person's thread with the household's assistant: two weeks of it, oldest first (alerts that rang, a
  * task's result with its file, a voice exchange, a morning summary), the last two messages not read yet; and how the
- * mock answers a new message: word by word, after the tools it uses, Markdown when it lists or compares.
+ * mock answers a new message: whole, after the tools it uses, Markdown when it lists or compares.
  */
-import type { ChatFile, ChatMessage, ChatStreamPart, Mention } from "@/api";
+import type { ChatFile, ChatMessage, Mention } from "@/api";
 import { find, NAMED, nameKey } from "@/features/chat/mentions";
 import { connections, minutes, ROOMS, ref, SHOWN, services, tasks } from "./fixtures";
 import { fr } from "./french";
@@ -333,9 +333,15 @@ export function mentionedIn(text: string): Mention[] {
 }
 
 /** The mock's answer to `text`: the tools it uses first, as the stream says them, then words. */
-export function answerTo(text: string, files: number): { working: ChatStreamPart[]; answer: string } {
+/** A tool the agent uses on the way, and the public site it reads. */
+export interface Using {
+  tool: string;
+  site: string | null;
+}
+
+export function answerTo(text: string, files: number): { working: Using[]; answer: string } {
   const words = text.toLocaleLowerCase();
-  const using = (tool: string, site: string | null = null): ChatStreamPart => ({ type: "working", tool, site });
+  const using = (tool: string, site: string | null = null): Using => ({ tool, site });
   if (mentionedIn(text).some((m) => m.kind === "executor")) {
     return {
       working: [using("delegate_task")],

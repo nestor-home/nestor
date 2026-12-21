@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, AtSign, FileText, Mic, Paperclip, Square, Trash2, X } from "lucide-react";
 import { type ReactElement, type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { toast } from "sonner";
-import { type ChatMessageIn, mentionsQuery } from "@/api";
+import { type ChatDraft, mentionsQuery } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useT } from "@/i18n";
@@ -51,7 +51,7 @@ export function Composer({
 }: {
   assistant: string;
   answering: boolean;
-  onSend: (message: ChatMessageIn) => Promise<boolean>; // false: refused, keep what was written
+  onSend: (message: ChatDraft) => Promise<boolean>; // false: refused, keep what was written
   onStop: () => void;
   /** whether the person is writing: the composer has the focus and holds words */
   onComposing?: (composing: boolean) => void;
