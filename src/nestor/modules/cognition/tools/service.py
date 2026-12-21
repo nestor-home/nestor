@@ -147,6 +147,11 @@ class Toolbox(Component):
         tool = self._tools(context)[0].get(call.name)
         return tool.site_of(call.arguments) if tool is not None else None
 
+    def ends_turn(self, calls: Sequence[ToolCall], context: ToolContext) -> bool:
+        """Whether `calls` close the turn: one of them is to a tool that ends it (`Tool.ends_turn`)."""
+        tools = self._tools(context)[0]
+        return any((tool := tools.get(c.name)) is not None and tool.ends_turn for c in calls)
+
     async def call(
         self, call: ToolCall, context: ToolContext, *, confirmed: bool = False, wait_s: float | None = None
     ) -> Called:
