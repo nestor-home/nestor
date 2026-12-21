@@ -34,6 +34,7 @@ from nestor.modules.channels import LONGEST_SILENCE_S, Address, AttachmentKind, 
 from nestor.modules.cognition.model import Message, reads_whole
 from nestor.modules.cognition.tools import ToolCompleted
 from nestor.modules.conversation.events import (
+    AnswerAbandoned,
     AnswerAttached,
     AnswerCut,
     AnswerFailed,
@@ -189,6 +190,12 @@ class Turn:
             AnswerCut(
                 source=SOURCE, session=self.address.session, answer=answer.id, heard=heard, exchange=self.exchange
             )
+        )
+
+    async def abandoned(self) -> AnswerAbandoned:
+        """The written answer stopped before it was over: what was being written is dropped, never sent."""
+        return await self._publish(
+            AnswerAbandoned(source=SOURCE, session=self.address.session, address=self.address, exchange=self.exchange)
         )
 
     async def attached(self, answer: AssistantTurn, files: tuple[Attached, ...]) -> AnswerAttached:

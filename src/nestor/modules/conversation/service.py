@@ -419,9 +419,10 @@ class AgentReply(Reply):
     The answer to a notification is a draft, logged with its notification by whoever delivers it (`Agent.delivered`):
     it signals nothing, and fails its delivery when the model fails.
 
-    A written message takes over from the answer to the one before it in its session (steering): that answer stops at
-    once (`steer`), what it wrote stays, interrupted, a tool call running goes to its end, and the model answers the
-    new message with all of it, told its answer was interrupted."""
+    A written answer goes out a whole message at a time, never as it is written. A written message takes over from the
+    answer to the one before it in its session (steering): that answer stops at once (`steer`), its messages already
+    sent stay, the one being written is abandoned, never sent (`AnswerAbandoned`), a tool call running goes to its end,
+    and the model answers the new message with all of it, told its answer was interrupted."""
 
     def __init__(
         self,
@@ -480,7 +481,7 @@ class AgentReply(Reply):
         self._silence: str | None = None
         self._streaming: asyncio.Task[None] | None = None  # what reads the model's words, while it writes
         self._steered = False  # a newer written message took over: no round of the model starts any more
-        self.stopped_short = False  # steered while there was more to write: the next answer is told
+        self.stopped_short = False  # steered before its answer was over: the next answer is told
         self._steers: AgentReply | None = None  # the answer this one took over from, if any
 
     async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal | Working]:
@@ -530,7 +531,10 @@ class AgentReply(Reply):
                 if answer is not None and _letters(part) < _letters(text):
                     await self._turn.cut(answer, part)
             if "".join(self._message).strip() or not self._ended:
-                await self._turn.answered(rest, interrupted=True)
+                if self._medium is Medium.WRITTEN:  # given whole, the message being written was never seen
+                    await self._turn.abandoned()
+                else:
+                    await self._turn.answered(rest, interrupted=True)
         self._message.clear()
         self._end_turn()
         self._chunks.put_nowait(None)
@@ -601,9 +605,9 @@ class AgentReply(Reply):
             self._steers.steer()
 
     def steer(self) -> None:
-        """A newer written message in the session takes over: the model stops at once, what it wrote of its message
-        stays, interrupted; a tool call running goes to its end, its result kept for the next answer; no round of the
-        model starts any more. A voice cut stops it all (`interrupt`): here, what was asked is done."""
+        """A newer written message in the session takes over: the model stops at once, the message it was writing is
+        abandoned; a tool call running goes to its end, its result kept for the next answer; no round of the model
+        starts any more. A voice cut stops it all (`interrupt`): here, what was asked is done."""
         self._steered = True
         if self._streaming is not None:
             self._streaming.cancel()
@@ -874,12 +878,17 @@ class AgentReply(Reply):
                 await self._failed(error)
                 return
             await self._until_released()
+            if cut:  # a newer message took over: what was being written is dropped, never sent
+                self._message.clear()
+                if self._turn is not None:
+                    await self._turn.abandoned()
+                return
             if self._silence is not None and not calls:  # not said to it: nothing is said
                 if self._turn is not None:
                     await self._turn.withheld(self._silence)
                 return
             self._let_through()
-            await self._end_message(last=not calls, interrupted=cut)
+            await self._end_message(last=not calls)
             if not calls:
                 self._final = text.strip()
                 return
@@ -1019,7 +1028,8 @@ class AgentReply(Reply):
             self._out(text)
 
     def _out(self, text: str) -> None:
-        self._chunks.put_nowait(text)
+        if self._medium is not Medium.WRITTEN:  # what is written goes whole, once its message ends (`_end_message`)
+            self._chunks.put_nowait(text)
         if not isinstance(self._opening, Notification):  # a draft is only words to send later: still thinking
             self._agent.replies.set(self, ReplyPhase.SPEAKING)
 
@@ -1053,26 +1063,26 @@ class AgentReply(Reply):
         if isinstance(self._opening, InboundMessage):
             await self._written()
 
-    async def _end_message(self, *, last: bool = True, interrupted: bool = False) -> None:
-        """The message being written is complete: hand it over and log it (nothing if it is empty).
-        `last`: the turn ends with it (no tool call follows); `interrupted`: it was cut there (`steer`)."""
+    async def _end_message(self, *, last: bool = True) -> None:
+        """The message being written is complete: hand it over (whole, when written: no written channel shows it as
+        it is written) and log it (nothing if it is empty). `last`: the turn ends with it (no tool call follows)."""
         text, self._message = "".join(self._message).strip(), []
         if not text:
             return
+        if self._medium is Medium.WRITTEN:
+            self._chunks.put_nowait(text)
         # a draft (no turn) takes its files and its recording along once delivered (`Agent.compose`)
         attaching = self._turn is not None and (self._voiced or (last and bool(self._made)))
         logged = new_id() if self._turn is not None else None  # its id, told the surface before it is logged
         if not attaching:
-            self._chunks.put_nowait(MessageEnd(last=last, answer=logged, interrupted=interrupted))
-        answer = await self._turn.answered(text, answer_id=logged, interrupted=interrupted) if self._turn else None
+            self._chunks.put_nowait(MessageEnd(last=last, answer=logged))
+        answer = await self._turn.answered(text, answer_id=logged) if self._turn else None
         self._ended.append((text, answer))
         if attaching:  # with its files once logged: a voice message is sent whole, a picture with its message
             files = await self._files(text, last=last)
             if files.kept and self._turn is not None and answer is not None:
                 await self._turn.attached(answer, files.kept)
-            self._chunks.put_nowait(
-                MessageEnd(last=last, attachments=files.sent, answer=logged, interrupted=interrupted)
-            )
+            self._chunks.put_nowait(MessageEnd(last=last, attachments=files.sent, answer=logged))
 
     async def _files(self, text: str, *, last: bool) -> Outgoing:
         """What goes with a message: its recording, when the answer goes back in voice, and on the last one the files

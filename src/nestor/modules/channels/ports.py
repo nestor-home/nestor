@@ -37,13 +37,11 @@ class MessageEnd:
     and the next words start a new message. `last`: no other message follows in this turn, so a
     screen can stop showing that the assistant is still at work. `attachments` go with the message: its recording,
     when the answer goes back as a voice message. `answer`: the id it is logged under (`AssistantTurn`), when it is,
-    for a surface that shows the journal to know it as the message it has already shown. `interrupted`: the message
-    was cut short there, a newer message of the person's taking over (`Assistant.respond`)."""
+    for a surface that shows the journal to know it as the message it has already shown."""
 
     last: bool = True
     attachments: tuple[Attachment, ...] = ()
     answer: str | None = None
-    interrupted: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,10 +186,10 @@ class Assistant(ABC):
         until `Reply.confirm` (no word, no signal, no tool call, nothing in the conversation); `Reply.drop` abandons
         it. An interruption before `confirm` drops it.
 
-        A written message takes over from the answer to the previous one in its session while that one is written: it
-        stops there (its last message ends `interrupted`), and this reply answers both. So a written channel hands each
-        message over as soon as it comes, reading its reply at once, and delivers the answers in the order the
-        messages came."""
+        A written reply gives each message whole, once complete. A written message takes over from the answer to the
+        previous one in its session while that one is written: its messages already given stay, the one it was writing
+        is abandoned, and this reply answers both. So a written channel hands each message over as soon as it comes,
+        reading its reply at once, and delivers the answers in the order the messages came."""
 
     def anticipate(self, message: InboundMessage) -> None:
         """`message` is about to be answered, once something else is known (who said it, from their voice): start

@@ -107,6 +107,14 @@ class AnswerFailed(Event, event_type="conversation.turn.failed"):
     exchange: Exchange
 
 
+class AnswerAbandoned(Event, event_type="conversation.turn.abandoned"):
+    """A written answer stopped before it was over: the person wrote again (the next turn answers both: steering) or
+    stopped it. What was still being written was dropped, never sent; the answer's messages sent before stand."""
+
+    address: Address
+    exchange: Exchange
+
+
 class ConversationCompacted(Event, event_type="conversation.compacted"):
     """The start of a long conversation, summed up for the model in place of its turns (`Compaction`): `summary`
     covers every turn up to `through` (a turn id) and the earlier summary of it, if any. Only that conversation's

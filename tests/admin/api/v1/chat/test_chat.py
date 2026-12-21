@@ -123,7 +123,8 @@ async def test_without_a_web_channel_the_chat_is_off(tmp_path: Path) -> None:
     assert (response.status_code, response.json()["error"]["code"]) == (404, "chat_off")
 
 
-async def test_stopping_keeps_what_was_written_and_frees_the_chat(tmp_path: Path) -> None:
+async def test_stopping_abandons_the_message_being_written_and_frees_the_chat(tmp_path: Path) -> None:
+    """An answer is given whole: what was being written when stopped was never seen, and is dropped."""
     long = " ".join(f"mot{i}" for i in range(200))
     async with Harness(tmp_path, chat=True, replies=(long, "Libre."), word_delay_s=0.01) as admin:
         api = await admin.api()
@@ -139,8 +140,8 @@ async def test_stopping_keeps_what_was_written_and_frees_the_chat(tmp_path: Path
 
     assert (busy.status_code, busy.json()["error"]["code"]) == (409, "chat_busy")
     assert stream[-1] == {"type": "done"}
-    assert 0 < len(written(stream).split()) < 200
-    assert (stopped["role"], stopped["interrupted"], stopped["text"]) == ("assistant", True, written(stream))
+    assert written(stream) == "", "nothing of it was sent"
+    assert (stopped["role"], stopped["text"]) == ("person", "Raconte"), "nor kept as said"
     assert written(again) == "Libre."
 
 

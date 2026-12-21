@@ -29,6 +29,7 @@ from nestor.modules.conversation import (
     SILENT,
     About,
     AgentSettings,
+    AnswerAbandoned,
     AnswerCut,
     AnswerFailed,
     AnswerWithheld,
@@ -1175,28 +1176,29 @@ async def test_two_spoken_messages_said_together_are_answered_one_after_the_othe
     ]
 
 
-async def test_a_written_message_interrupts_the_answer_being_written_which_stays_as_far_as_it_went(
+async def test_a_written_message_abandons_the_message_being_written_which_is_never_sent(
     make_agent: MakeAgent, journal: Journal
 ) -> None:
-    """Steering: the model stops at once, what it wrote stays, interrupted, and the next answer reads it all, told
-    its answer was cut."""
-    story = "Il était une fois un très long conte sans fin ni morale"
-    model = ScriptedModel(story, "Bon, en bref.", word_delay_s=0.02)
+    """Steering: the model stops at once, nothing of what it was writing goes out nor reaches the conversation, and
+    the next answer reads both messages, told its answer was interrupted. Written answers go whole, never streamed."""
+    model = ScriptedModel("Il était une fois un très long conte sans fin ni morale", "Bon, en bref.", word_delay_s=0.02)
     agent = make_agent(model=model)
-    telling, parts = reading(agent.respond(message("Raconte")))
-    while len([p for p in parts if isinstance(p, str)]) < 3:
-        await asyncio.sleep(0.01)
+    telling, abandoned = reading(agent.respond(message("Raconte")))
+    await started(model)  # a few words written
 
-    assert await asyncio.wait_for(agent.respond(message("Fais court")).collect(), 1) == ("Bon, en bref.",)
-    await telling
-    cut, short = await journal.history(AssistantTurn)
-    assert (cut.interrupted, short.interrupted) == (True, False)
-    assert story.startswith(cut.text) and len(cut.text) < len(story), "as far as it went"
-    assert parts[-1] == MessageEnd(last=True, answer=cut.id, interrupted=True), "its last message ends interrupted"
+    short = agent.respond(message("Fais court"))
+    answering, answered = reading(short)
+    await asyncio.wait_for(asyncio.gather(telling, answering), 1)
+
+    assert abandoned == [Signal.HEARD], "nothing of it was sent"
+    [answer] = await journal.history(AssistantTurn)
+    assert answered == [Signal.HEARD, "Bon, en bref.", MessageEnd(last=True, answer=answer.id)], "whole, never streamed"
     assert model.interrupted == 1, "the model's stream is closed"
-    assert [u.text for u in await journal.history(UserTurn)] == ["Raconte", "Fais court"]
+    raconte, fais_court = await journal.history(UserTurn)
+    [dropped] = await journal.history(AnswerAbandoned)
+    assert dropped.exchange == raconte.exchange != fais_court.exchange
     request = model.requests[1]
-    assert [m.content for m in request.messages[1:]] == ["Raconte", cut.text, "Fais court"]
+    assert [m.content for m in request.messages[1:]] == ["Raconte", "Fais court"]
     assert STEERED in request.messages[0].content
     assert STEERED not in model.requests[0].messages[0].content
 
