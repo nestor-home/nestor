@@ -102,7 +102,12 @@ export function SatelliteFrame({ id, children }: { id: string; children: ReactNo
         label={t("sat-tabs")}
         tabs={[
           { to: base, label: t("sat-tab-overview"), icon: Gauge },
-          { to: `${base}/capabilities`, label: t("sat-tab-capabilities"), icon: Cpu, count: s.capabilities.length },
+          {
+            to: `${base}/capabilities`,
+            label: t("sat-tab-capabilities"),
+            icon: Cpu,
+            count: s.capabilities.length + s.tools.length,
+          },
           { to: `${base}/activity`, label: t("sat-tab-activity"), icon: Activity },
         ]}
       />
@@ -177,22 +182,25 @@ export function SatelliteOverview({ satellite: s }: { satellite: Satellite }) {
  * it offers while connected. */
 export function SatelliteCapabilities({ satellite: s }: { satellite: Satellite }) {
   const t = useT();
-  if (s.capabilities.length === 0) return <Empty>{t("sat-capabilities-empty")}</Empty>;
   return (
     <div className="grid gap-8">
-      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {s.capabilities.map((c) => (
-          <li key={c.name} className="surface p-4">
-            <CardHead
-              mark={<IconTile icon={CAPABILITY_ICON[c.name] ?? RadioTower} />}
-              title={c.label}
-              line={means(c.name)}
-            >
-              <code className="font-mono text-micro text-ink-faint">{c.name}</code>
-            </CardHead>
-          </li>
-        ))}
-      </ul>
+      {s.capabilities.length === 0 ? (
+        <Empty>{t("sat-capabilities-empty")}</Empty>
+      ) : (
+        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {s.capabilities.map((c) => (
+            <li key={c.name} className="surface p-4">
+              <CardHead
+                mark={<IconTile icon={CAPABILITY_ICON[c.name] ?? RadioTower} />}
+                title={c.label}
+                line={means(c.name)}
+              >
+                <code className="font-mono text-micro text-ink-faint">{c.name}</code>
+              </CardHead>
+            </li>
+          ))}
+        </ul>
+      )}
       {s.tools.length > 0 ? <DeviceTools tools={s.tools} /> : null}
     </div>
   );
