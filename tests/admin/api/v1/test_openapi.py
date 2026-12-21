@@ -28,9 +28,9 @@ def test_every_operation_has_a_unique_camel_case_id_and_documents_its_errors() -
     ids = [op["operationId"] for op in operations]
     assert len(ids) == len(set(ids))
     assert all(i[0].islower() and "_" not in i for i in ids)
-    assert {"createSession", "getMe", "listJournal", "streamJournal", "approveSatellite"} <= set(ids)
+    assert {"createSession", "getMe", "listJournal", "streamLive", "approveSatellite"} <= set(ids)
     assert all("403" in op["responses"] for op in operations)
-    stream = document["paths"]["/api/v1/journal/stream"]["get"]["responses"]["200"]["content"]
+    stream = document["paths"]["/api/v1/live"]["get"]["responses"]["200"]["content"]
     assert "text/event-stream" in stream
     assert all(path.startswith("/api/v1/") for path in document["paths"])
 

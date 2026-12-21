@@ -1,9 +1,26 @@
-"""A chat's answer, followed by pages: stopped, it counts each message the page received whole."""
+"""The web's thread, as its pages hear it: stopped, an answer keeps only the messages it sent, the one being written is
+abandoned; a page that cannot keep up is closed rather than holding everything."""
 
 import asyncio
 from collections.abc import AsyncIterator
 
-from nestor.modules.channels import Failed, LiveAnswer, MessageEnd, Reply, Signal
+import pytest
+
+import nestor.modules.channels.chat
+from nestor.core import PersonId
+from nestor.modules.channels import (
+    Address,
+    Assistant,
+    ChatChannel,
+    InboundMessage,
+    MessageEnd,
+    Reply,
+    Sender,
+    ThreadSeen,
+    Typing,
+)
+
+MATHIS = PersonId("mathis")
 
 
 class Writing(Reply):
@@ -22,30 +39,58 @@ class Writing(Reply):
         self.heard = heard
 
 
-async def test_stopping_counts_each_message_shown_whole_and_ends_the_answer() -> None:
+class Answers(Assistant):
+    def __init__(self, reply: Reply) -> None:
+        self.reply = reply
+
+    def identify(self, address: Address, sender: Sender) -> PersonId | None:
+        return MATHIS
+
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> Reply:
+        return self.reply
+
+
+async def served(reply: Reply) -> tuple[ChatChannel, asyncio.Task[None]]:
+    web = ChatChannel("web")
+    serving = asyncio.create_task(web.serve(Answers(reply)))
+    await asyncio.sleep(0)
+    return web, serving
+
+
+def message(web: ChatChannel) -> InboundMessage:
+    return InboundMessage(address=web.thread(MATHIS), sender=Sender("a1", "Mathis", MATHIS), text="Cherche")
+
+
+async def test_stopping_keeps_the_messages_sent_and_abandons_the_one_being_written() -> None:
     reply = Writing()
-    over: list[LiveAnswer] = []
-    live = LiveAnswer(reply, over.append, said="m1")
-    parts = live.parts()
-    seen = [await anext(parts) for _ in range(3)]
+    web, serving = await served(reply)
+    page = web.open(MATHIS, "a1")
+    web.say(message(web))
+    heard: list[object] = []
+    while Typing(True) not in heard:
+        await asyncio.wait_for(page.changed(), 1)
+        heard += page.news()
+    await asyncio.sleep(0.01)
 
-    await live.stop()
+    await web.stop(MATHIS)
+    heard += page.news()
+    await web.close()
+    await serving
 
-    assert len(seen) == 3
-    assert reply.heard == "Je regarde. Voici", "the first message whole, then what came of the second"
-    assert live.over and over == [live]
-
-
-class NoModel(Reply):
-    """A message heard, which no model could answer."""
-
-    async def __aiter__(self) -> AsyncIterator[str | MessageEnd | Signal]:
-        yield Signal.HEARD
-        yield Signal.FAILED
-
-    async def interrupt(self, heard: str) -> None: ...
+    assert reply.heard == "Je regarde.", "the message sent, nothing of the one being written"
+    assert heard[-1] == Typing(False)
 
 
-async def test_an_answer_no_model_could_write_ends_as_failed_for_the_page() -> None:
-    live = LiveAnswer(NoModel(), lambda _: None, said="m1")
-    assert [part async for part in live.parts()] == [Failed()]
+async def test_a_page_that_cannot_keep_up_is_closed_and_forgotten(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(nestor.modules.channels.chat, "PAGE_NEWS", 3)
+    web, serving = await served(Writing())
+    slow, other = web.open(MATHIS, "a1"), web.open(MATHIS, "a1")
+    assert slow.news() == other.news() == [Typing(False)], "how the thread stands, first"
+    for _ in range(3):
+        web.seen(MATHIS, "a1", 1)
+    other.news()  # read
+    web.seen(MATHIS, "a1", 2)
+    assert (slow.overflowed, slow.closed, web.page(slow.id)) == (True, True, None)
+    assert (other.closed, other.news()) == (False, [ThreadSeen("a1", 2)])
+    await web.close()
+    await serving

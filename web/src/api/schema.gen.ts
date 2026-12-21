@@ -476,30 +476,9 @@ export interface paths {
         put?: never;
         /**
          * Mark Chat Seen
-         * @description The page showed the thread up to `position`; never moves back.
+         * @description The page showed the thread up to `position`; never moves back. The account's other pages hear it (`read`).
          */
         post: operations["markChatSeen"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/chat/viewing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Mark Chat Viewing
-         * @description The thread is in front of the person (the page is visible and focused): nothing rings on their devices for the
-         *     next 45 seconds. The page says it on opening, every 20 seconds while it stays, and when it is in front again.
-         */
-        post: operations["markChatViewing"];
         delete?: never;
         options?: never;
         head?: never;
@@ -538,30 +517,11 @@ export interface paths {
         put?: never;
         /**
          * Post Chat Message
-         * @description Write in the thread and stream the answer. The answer goes on if the page is left: `GET /chat/answer` follows
-         *     it again. 409 while the previous answer is still being written.
+         * @description Write in the thread, under the id the page gave the message: taken at once, answered in the background, what
+         *     happens told on the live stream. Sent again under the same id, it is taken once. A message that comes while an
+         *     answer is being written is taken all the same.
          */
         post: operations["postChatMessage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/chat/answer": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Follow Chat Answer
-         * @description The answer being written in the thread, from its start; 204 when none is.
-         */
-        get: operations["followChatAnswer"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1082,23 +1042,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/journal/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Stream Journal */
-        get: operations["streamJournal"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/journal/{position}": {
         parameters: {
             query?: never;
@@ -1132,6 +1075,44 @@ export interface paths {
          */
         get: operations["getJournalAttachment"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream Live */
+        get: operations["streamLive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/live/{stream}/viewing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Live Viewing
+         * @description Whether the thread is in front of the person on the page of this stream (`hello.stream`): shown, and the page
+         *     visible. While it is on one of their pages, nothing rings on their devices; a page that closes stops it.
+         */
+        put: operations["setLiveViewing"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2369,7 +2350,7 @@ export interface components {
             price: string | null;
             /** Duration Ms */
             duration_ms: number;
-            outcome: components["schemas"]["Outcome"];
+            outcome: components["schemas"]["nestor__modules__usage__types__Outcome"];
             purpose: components["schemas"]["CallPurpose"];
             person: components["schemas"]["PersonRef"] | null;
             /** Channel */
@@ -2459,6 +2440,8 @@ export interface components {
         };
         /** ChatMessageIn */
         ChatMessageIn: {
+            /** Id */
+            id: string;
             /**
              * Text
              * @default
@@ -2501,29 +2484,10 @@ export interface components {
             /** Position */
             position: number;
         };
-        /**
-         * ChatStreamOut
-         * @description One line of an answer's stream: first `said`, the message it answers (`id`, the thread's message it becomes);
-         *     then `text` words of the message being written, `end` that message complete (`last`: no other follows; `id`, the
-         *     thread's message it becomes), `working` a tool Nestor began to use (`tool`, and `site`: the public site it reads),
-         *     `failed` the answer broke off, `done` the stream is over.
-         */
-        ChatStreamOut: {
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "said" | "text" | "end" | "working" | "failed" | "done";
+        /** ChatSentOut */
+        ChatSentOut: {
             /** Id */
-            id?: string | null;
-            /** Text */
-            text?: string | null;
-            /** Last */
-            last?: boolean | null;
-            /** Tool */
-            tool?: string | null;
-            /** Site */
-            site?: string | null;
+            id: string;
         };
         /** ChatThreadOut */
         ChatThreadOut: {
@@ -2531,8 +2495,6 @@ export interface components {
             messages: components["schemas"]["ChatMessageOut"][];
             /** Before */
             before: number | null;
-            /** Answering */
-            answering: boolean;
             unread: components["schemas"]["ChatUnreadOut"];
         };
         /** ChatUnreadOut */
@@ -2830,7 +2792,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "addition_over" | "addition_unknown" | "attachment_unknown" | "audio_format" | "bad_token" | "chat_busy" | "chat_needs_person" | "chat_off" | "client_incomplete" | "client_missing" | "client_required" | "config_history_unknown" | "config_invalid" | "config_unavailable" | "conflict" | "connection_unknown" | "connector_unknown" | "cross_origin" | "csrf_failed" | "do_not_disturb_unknown" | "empty_memory" | "executor_unavailable" | "executor_unknown" | "executors_unreachable" | "fields_missing" | "forbidden" | "http_error" | "identify_unsupported" | "invalid" | "invalid_code" | "invalid_credentials" | "invalid_login" | "invalid_request" | "invitation_expired" | "invitation_revoked" | "invitation_unknown" | "invitation_used" | "journal_entry_unknown" | "media_camera_off" | "privacy_needs_presence" | "media_forbidden" | "media_off" | "media_offline" | "media_unable" | "media_unreachable" | "last_owner" | "memory_shared" | "memory_unknown" | "unknown_place" | "method_not_allowed" | "no_connectors" | "no_secret_key" | "not_a_device_code_method" | "not_found" | "not_oauth" | "oauth" | "own_connections_only" | "pairing_refused" | "pending_unknown" | "person_required" | "person_unknown" | "provider_error" | "provider_refused" | "push_device_unknown" | "push_subscription_invalid" | "push_unavailable" | "restart_unconfirmed" | "satellite_offline" | "satellite_unknown" | "secret_in_use" | "secret_unknown" | "task_not_stopped" | "task_unknown" | "throttled" | "too_many_additions" | "unauthenticated" | "unknown_locale" | "unknown_person" | "unknown_tool" | "unsupported_media_type" | "update_not_installable" | "update_unavailable" | "update_unconfirmed" | "update_unsupported" | "use_me_password" | "voice_not_yours" | "voices_off" | "wake_model_too_large" | "wake_model_unknown" | "alert_unknown" | "service_refused" | "confirmation_unknown" | "weak_password" | "wrong_password";
+            code: "addition_over" | "addition_unknown" | "attachment_unknown" | "audio_format" | "bad_token" | "chat_needs_person" | "chat_off" | "client_incomplete" | "client_missing" | "client_required" | "config_history_unknown" | "config_invalid" | "config_unavailable" | "conflict" | "connection_unknown" | "connector_unknown" | "cross_origin" | "csrf_failed" | "do_not_disturb_unknown" | "empty_memory" | "executor_unavailable" | "executor_unknown" | "executors_unreachable" | "fields_missing" | "forbidden" | "http_error" | "identify_unsupported" | "invalid" | "invalid_code" | "invalid_credentials" | "invalid_login" | "invalid_request" | "invitation_expired" | "invitation_revoked" | "invitation_unknown" | "invitation_used" | "journal_entry_unknown" | "live_stream_unknown" | "media_camera_off" | "privacy_needs_presence" | "media_forbidden" | "media_off" | "media_offline" | "media_unable" | "media_unreachable" | "last_owner" | "memory_shared" | "memory_unknown" | "unknown_place" | "method_not_allowed" | "no_connectors" | "no_secret_key" | "not_a_device_code_method" | "not_found" | "not_oauth" | "oauth" | "own_connections_only" | "pairing_refused" | "pending_unknown" | "person_required" | "person_unknown" | "provider_error" | "provider_refused" | "push_device_unknown" | "push_subscription_invalid" | "push_unavailable" | "restart_unconfirmed" | "satellite_offline" | "satellite_unknown" | "secret_in_use" | "secret_unknown" | "task_not_stopped" | "task_unknown" | "throttled" | "too_many_additions" | "unauthenticated" | "unknown_locale" | "unknown_person" | "unknown_tool" | "unsupported_media_type" | "update_not_installable" | "update_unavailable" | "update_unconfirmed" | "update_unsupported" | "use_me_password" | "voice_not_yours" | "voices_off" | "wake_model_too_large" | "wake_model_unknown" | "alert_unknown" | "service_refused" | "confirmation_unknown" | "weak_password" | "wrong_password";
             /** Message Id */
             message_id: string;
             /** Args */
@@ -3300,6 +3262,191 @@ export interface components {
             /** Memory */
             memory: string | null;
         };
+        /**
+         * LiveActivityOut
+         * @description What the agent is doing, once at the start then on every change (with `agent.read`).
+         */
+        LiveActivityOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "activity";
+            activity: components["schemas"]["AgentActivityOut"];
+        };
+        /**
+         * LiveAnswerEndedOut
+         * @description The answer to `said` is over: done, stopped, failed (the thread says it), or cut short by a newer message.
+         */
+        LiveAnswerEndedOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "answer.ended";
+            /** Said */
+            said: string;
+            outcome: components["schemas"]["nestor__modules__channels__chat__Outcome"];
+        };
+        /**
+         * LiveAnswerMessageOut
+         * @description A message of the answer is complete; `id`: the thread's message it becomes; `last`: no other follows.
+         */
+        LiveAnswerMessageOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "answer.message";
+            /** Said */
+            said: string;
+            /** Id */
+            id: string | null;
+            /** Last */
+            last: boolean;
+        };
+        /**
+         * LiveAnswerStartedOut
+         * @description Nestor began answering the message `said`: it is writing.
+         */
+        LiveAnswerStartedOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "answer.started";
+            /** Said */
+            said: string;
+        };
+        /**
+         * LiveAnswerTextOut
+         * @description Words of the message being written in the answer to `said`.
+         */
+        LiveAnswerTextOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "answer.text";
+            /** Said */
+            said: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * LiveAnswerWorkingOut
+         * @description A tool Nestor began to use between two messages of its answer; `site`: the public site it reads.
+         */
+        LiveAnswerWorkingOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "answer.working";
+            /** Said */
+            said: string;
+            /** Tool */
+            tool: string;
+            /** Site */
+            site: string | null;
+        };
+        /**
+         * LiveEventOut
+         * @description One event of the live stream, the `data` of a Server-Sent Event.
+         */
+        LiveEventOut: components["schemas"]["LiveHelloOut"] | components["schemas"]["LiveActivityOut"] | components["schemas"]["LiveItemOut"] | components["schemas"]["LiveMessageOut"] | components["schemas"]["LiveReceivedOut"] | components["schemas"]["LiveAnswerStartedOut"] | components["schemas"]["LiveAnswerTextOut"] | components["schemas"]["LiveAnswerWorkingOut"] | components["schemas"]["LiveAnswerMessageOut"] | components["schemas"]["LiveAnswerEndedOut"] | components["schemas"]["LiveReadOut"];
+        /** LiveFileOut */
+        LiveFileOut: {
+            kind: components["schemas"]["AttachmentKind"];
+            /** Media Type */
+            media_type: string;
+            /** Name */
+            name: string | null;
+        };
+        /**
+         * LiveHelloOut
+         * @description First, on every connection: what stands now follows (the agent, the answers being written, the thread's unread),
+         *     then everything as it happens. `stream`: what the page tells whether the thread is in front of the person by
+         *     (`PUT /live/{stream}/viewing`), when the caller has a thread; `resumed`: it goes on after `Last-Event-ID`, nothing
+         *     logged since was missed; else the page reads again what it shows.
+         */
+        LiveHelloOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "hello";
+            /** Stream */
+            stream: string | null;
+            /** Resumed */
+            resumed: boolean;
+        };
+        /**
+         * LiveItemOut
+         * @description A new entry of the journal the caller may read, as the list shows it (with `journal.read.*`).
+         */
+        LiveItemOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "item";
+            item: components["schemas"]["JournalItem"];
+        };
+        /**
+         * LiveMessageOut
+         * @description A message of the caller's thread, logged or changed (files attached to an answer): the thread's message of the
+         *     same id takes its place.
+         */
+        LiveMessageOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "message";
+            message: components["schemas"]["ChatMessageOut"];
+        };
+        /**
+         * LiveReadOut
+         * @description How far the caller read their thread, and what Nestor wrote there since: at the start, when it moves (read on
+         *     another device too) and when Nestor writes.
+         */
+        LiveReadOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "read";
+            unread: components["schemas"]["ChatUnreadOut"];
+        };
+        /**
+         * LiveReceivedOut
+         * @description A message the person sent on one of their devices was taken, under the id that device gave it: logged once its
+         *     turn opens.
+         */
+        LiveReceivedOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "received";
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Files */
+            files: components["schemas"]["LiveFileOut"][];
+        };
+        /** LiveViewingIn */
+        LiveViewingIn: {
+            /** Viewing */
+            viewing: boolean;
+        };
         /** LocaleIn */
         LocaleIn: {
             /** Locale */
@@ -3587,11 +3734,6 @@ export interface components {
             /** Channel */
             channel: string;
         };
-        /**
-         * Outcome
-         * @enum {string}
-         */
-        Outcome: "ok" | "failed" | "cancelled";
         /** OutcomeOut */
         OutcomeOut: {
             /** Ok */
@@ -4661,6 +4803,16 @@ export interface components {
             /** Pending Changes */
             pending_changes: string[];
         };
+        /**
+         * Outcome
+         * @enum {string}
+         */
+        nestor__modules__channels__chat__Outcome: "done" | "stopped" | "failed" | "interrupted";
+        /**
+         * Outcome
+         * @enum {string}
+         */
+        nestor__modules__usage__types__Outcome: "ok" | "failed" | "cancelled";
     };
     responses: never;
     parameters: never;
@@ -7201,96 +7353,6 @@ export interface operations {
             };
         };
     };
-    markChatViewing: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
     listChatMentions: {
         parameters: {
             query?: never;
@@ -7396,107 +7458,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The answer as it is written: one `ChatStreamOut` per line, `done` last */
-            200: {
+            /** @description Successful Response */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-ndjson": unknown;
-                    "application/json": components["schemas"]["ChatStreamOut"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    followChatAnswer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The answer as it is written: one `ChatStreamOut` per line, `done` last */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/x-ndjson": unknown;
-                    "application/json": components["schemas"]["ChatStreamOut"];
+                    "application/json": components["schemas"]["ChatSentOut"];
                 };
             };
             /** @description Bad Request */
@@ -10705,118 +10673,6 @@ export interface operations {
             };
         };
     };
-    streamJournal: {
-        parameters: {
-            query?: {
-                after?: number | null;
-                /** @description keep these kinds; none: every kind */
-                kinds?: components["schemas"]["Kind"][];
-                person?: string;
-                channel?: string;
-                room?: string;
-                /** @description words in the rendered text or the raw content */
-                q?: string;
-                from?: string | null;
-                to?: string | null;
-                tone?: components["schemas"]["Tone"] | null;
-                session?: string;
-                conversation?: string;
-                task?: string;
-                alert?: string;
-                connection?: string;
-                satellite?: string;
-            };
-            header?: {
-                "last-event-id"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Server-Sent Events: `event: item`, `id: <position>`, `data: <JournalItem as JSON>` (the schema `JournalItem`); comment lines as heartbeats. Same filters as the list. Resumes after `Last-Event-ID` (or `after`), else starts with new entries. With `agent.read`, also `event: activity`, `data: <AgentActivityOut as JSON>` (no `id`, the filters do not apply): once at the start, then on every change of what the agent is doing. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": string;
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
     getJournalEntry: {
         parameters: {
             query?: never;
@@ -10931,6 +10787,199 @@ export interface operations {
                 content: {
                     "application/octet-stream": unknown;
                 };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    streamLive: {
+        parameters: {
+            query?: {
+                after?: number | null;
+            };
+            header?: {
+                "last-event-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-Sent Events: each `data` is a `LiveEventOut` as JSON, named by its `type`; comment lines as heartbeats. `hello` first, then what stands now, then everything as it happens. Events read from the journal (`item`, `message`) and `hello` carry an `id`, the journal position the stream resumes after (`Last-Event-ID`, or `after`); without either, it starts with what is logged next. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                    "application/json": components["schemas"]["LiveEventOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    setLiveViewing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                stream: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveViewingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {
@@ -16375,11 +16424,10 @@ export const authKindValues: ReadonlyArray<FlattenedDeepRequired<components>["sc
 export const callPurposeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CallPurpose"]> = ["turn", "notification", "alert", "consolidation", "compaction", "indexing", "enrollment", "task", "search", "addressed", "unattributed"];
 export const changeKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChangeKind"]> = ["breaking", "feature", "fix", "other"];
 export const chatRoleValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatRole"]> = ["person", "assistant", "failed"];
-export const chatStreamOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ChatStreamOut"]["type"]> = ["said", "text", "end", "working", "failed", "done"];
 export const costBasisValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CostBasis"]> = ["reported", "priced", "free", "nothing", "unknown"];
 export const dayValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Day"]> = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 export const dimensionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Dimension"]> = ["consumer", "kind", "provider", "served", "purpose", "person", "channel", "medium", "basis", "outcome", "origin", "conversation"];
-export const errorDetailCodeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ErrorDetail"]["code"]> = ["addition_over", "addition_unknown", "attachment_unknown", "audio_format", "bad_token", "chat_busy", "chat_needs_person", "chat_off", "client_incomplete", "client_missing", "client_required", "config_history_unknown", "config_invalid", "config_unavailable", "conflict", "connection_unknown", "connector_unknown", "cross_origin", "csrf_failed", "do_not_disturb_unknown", "empty_memory", "executor_unavailable", "executor_unknown", "executors_unreachable", "fields_missing", "forbidden", "http_error", "identify_unsupported", "invalid", "invalid_code", "invalid_credentials", "invalid_login", "invalid_request", "invitation_expired", "invitation_revoked", "invitation_unknown", "invitation_used", "journal_entry_unknown", "media_camera_off", "privacy_needs_presence", "media_forbidden", "media_off", "media_offline", "media_unable", "media_unreachable", "last_owner", "memory_shared", "memory_unknown", "unknown_place", "method_not_allowed", "no_connectors", "no_secret_key", "not_a_device_code_method", "not_found", "not_oauth", "oauth", "own_connections_only", "pairing_refused", "pending_unknown", "person_required", "person_unknown", "provider_error", "provider_refused", "push_device_unknown", "push_subscription_invalid", "push_unavailable", "restart_unconfirmed", "satellite_offline", "satellite_unknown", "secret_in_use", "secret_unknown", "task_not_stopped", "task_unknown", "throttled", "too_many_additions", "unauthenticated", "unknown_locale", "unknown_person", "unknown_tool", "unsupported_media_type", "update_not_installable", "update_unavailable", "update_unconfirmed", "update_unsupported", "use_me_password", "voice_not_yours", "voices_off", "wake_model_too_large", "wake_model_unknown", "alert_unknown", "service_refused", "confirmation_unknown", "weak_password", "wrong_password"];
+export const errorDetailCodeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ErrorDetail"]["code"]> = ["addition_over", "addition_unknown", "attachment_unknown", "audio_format", "bad_token", "chat_needs_person", "chat_off", "client_incomplete", "client_missing", "client_required", "config_history_unknown", "config_invalid", "config_unavailable", "conflict", "connection_unknown", "connector_unknown", "cross_origin", "csrf_failed", "do_not_disturb_unknown", "empty_memory", "executor_unavailable", "executor_unknown", "executors_unreachable", "fields_missing", "forbidden", "http_error", "identify_unsupported", "invalid", "invalid_code", "invalid_credentials", "invalid_login", "invalid_request", "invitation_expired", "invitation_revoked", "invitation_unknown", "invitation_used", "journal_entry_unknown", "live_stream_unknown", "media_camera_off", "privacy_needs_presence", "media_forbidden", "media_off", "media_offline", "media_unable", "media_unreachable", "last_owner", "memory_shared", "memory_unknown", "unknown_place", "method_not_allowed", "no_connectors", "no_secret_key", "not_a_device_code_method", "not_found", "not_oauth", "oauth", "own_connections_only", "pairing_refused", "pending_unknown", "person_required", "person_unknown", "provider_error", "provider_refused", "push_device_unknown", "push_subscription_invalid", "push_unavailable", "restart_unconfirmed", "satellite_offline", "satellite_unknown", "secret_in_use", "secret_unknown", "task_not_stopped", "task_unknown", "throttled", "too_many_additions", "unauthenticated", "unknown_locale", "unknown_person", "unknown_tool", "unsupported_media_type", "update_not_installable", "update_unavailable", "update_unconfirmed", "update_unsupported", "use_me_password", "voice_not_yours", "voices_off", "wake_model_too_large", "wake_model_unknown", "alert_unknown", "service_refused", "confirmation_unknown", "weak_password", "wrong_password"];
 export const familyValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Family"]> = ["model", "executor", "channel", "home", "tools", "inbound", "connector"];
 export const frequencyValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Frequency"]> = ["once", "every_time", "until_rung"];
 export const granularityValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Granularity"]> = ["home", "occupied_rooms", "person_room"];
@@ -16389,13 +16437,23 @@ export const installKindValues: ReadonlyArray<FlattenedDeepRequired<components>[
 export const intervalValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Interval"]> = ["hour", "day", "week", "month"];
 export const invitationStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["InvitationStatus"]> = ["pending", "accepted", "expired", "revoked"];
 export const kindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Kind"]> = ["conversation", "delivery", "tool", "task", "alert", "memory", "connection", "presence", "satellite", "voice", "observation", "account", "usage", "other"];
+export const liveActivityOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveActivityOut"]["type"]> = ["activity"];
+export const liveAnswerEndedOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveAnswerEndedOut"]["type"]> = ["answer.ended"];
+export const liveAnswerMessageOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveAnswerMessageOut"]["type"]> = ["answer.message"];
+export const liveAnswerStartedOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveAnswerStartedOut"]["type"]> = ["answer.started"];
+export const liveAnswerTextOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveAnswerTextOut"]["type"]> = ["answer.text"];
+export const liveAnswerWorkingOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveAnswerWorkingOut"]["type"]> = ["answer.working"];
+export const liveHelloOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveHelloOut"]["type"]> = ["hello"];
+export const liveItemOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveItemOut"]["type"]> = ["item"];
+export const liveMessageOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveMessageOut"]["type"]> = ["message"];
+export const liveReadOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveReadOut"]["type"]> = ["read"];
+export const liveReceivedOutTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LiveReceivedOut"]["type"]> = ["received"];
 export const locationValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Location"]> = ["home", "place"];
 export const mediumValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Medium"]> = ["spoken", "written"];
 export const mentionKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MentionKind"]> = ["person", "room", "device", "executor", "connection", "task"];
 export const modelTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ModelType"]> = ["language", "embedding", "speaker", "transcription", "speech", "image"];
 export const nestorToolsValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["NestorTools"]> = ["none", "passed", "configured"];
 export const offValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Off"]> = ["switched_off", "quiet_hours", "someone_home"];
-export const outcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Outcome"]> = ["ok", "failed", "cancelled"];
 export const pairingMethodValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PairingMethod"]> = ["device_code.display", "device_code.speech", "enrollment.input", "enrollment.provisioning", "enrollment.qr"];
 export const periodValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Period"]> = ["today", "7d", "30d", "month", "90d"];
 export const problemValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Problem"]> = ["too_short", "too_quiet", "too_loud", "other_voice"];
@@ -16421,3 +16479,5 @@ export const unitValues: ReadonlyArray<FlattenedDeepRequired<components>["schema
 export const updateStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["UpdateState"]> = ["current", "available", "installing", "failed"];
 export const wakeEngineValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["WakeEngine"]> = ["keywords", "model", "none"];
 export const wakeSensitivityValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["WakeSensitivity"]> = ["low", "balanced", "high"];
+export const nestor__modules__channels__chat__OutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["nestor__modules__channels__chat__Outcome"]> = ["done", "stopped", "failed", "interrupted"];
+export const nestor__modules__usage__types__OutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["nestor__modules__usage__types__Outcome"]> = ["ok", "failed", "cancelled"];

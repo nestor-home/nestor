@@ -1,7 +1,8 @@
 """A person's thread with Nestor, read from the journal: what they wrote on the web and what Nestor answered there,
 and what Nestor brought them there by itself. What it brought them on another channel rang there, and stays there.
 
-Read backwards by pages, a turn never split between two; how far it was read is the account's `ReadMarks`."""
+Read backwards by pages, a turn never split between two; what changes in it, as it is logged (`changes`, for the live
+stream); how far it was read is the account's `ReadMarks`."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ PAGE_MARGIN = 20  # entries read beyond a page's size, where the opening of its 
 PAGE_SCAN = 2_000  # entries read at most for one page
 UNREAD_LIMIT = 100  # unread messages are counted up to it
 SAID = frozenset({AssistantTurn.event_type, AnswerFailed.event_type})  # what Nestor says in it: what is unread
+TAKEN_SCAN = 200  # the person's last messages, where one sent again is looked for
+ANSWER_SCAN = 200  # how far back the answer a file was attached to is looked for
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,11 +65,57 @@ class Thread:
         query = LogQuery(types=SAID, session=self.address.session, after=seen, limit=UNREAD_LIMIT)
         return ChatUnreadOut(session=self.address.session, seen=seen, unread=await log.count(query))
 
-    def messages(self, entries: Sequence[Entry], words: Phrasebook, assistant: str) -> list[ChatMessageOut]:
-        """Its messages in the order they were written; `assistant` is its name. What Nestor brought by itself reads
-        as any of its messages, and the tools it used on the way are not shown."""
-        messages: list[ChatMessageOut] = []
+    async def holds(self, log: EventLog, message_id: str) -> bool:
+        """Whether one of the person's last messages in it is logged under `message_id`."""
+        query = LogQuery(
+            types=frozenset({UserTurn.event_type}), session=self.address.session, newest_first=True, limit=TAKEN_SCAN
+        )
+        return any(entry.record.get("id") == message_id for entry in await log.read(query))
+
+    def holding(self, entry: Entry) -> bool:
+        """Whether `entry` is one of its own: what makes or changes one of its messages."""
+        return entry.record.get("session") == self.address.session and entry.type in TYPES
+
+    async def changes(
+        self, log: EventLog, entries: Sequence[Entry], words: Phrasebook, assistant: str
+    ) -> list[tuple[int, ChatMessageOut]]:
+        """What `entries` (just logged, in order) make or change of its messages, each with the position of the entry
+        that did: a message written, or an answer the files made for it were attached to, whole."""
+        changes: list[tuple[int, ChatMessageOut]] = []
         answers: dict[str, ChatMessageOut] = {}
+        for entry in entries:
+            if not self.holding(entry):
+                continue
+            event = entry.event()
+            if isinstance(event, AnswerAttached) and event.answer not in answers:
+                earlier = await log.read(
+                    LogQuery(
+                        types=frozenset({AssistantTurn.event_type, AnswerAttached.event_type}),
+                        session=self.address.session,
+                        before=entry.position,
+                        newest_first=True,
+                        limit=ANSWER_SCAN,
+                    )
+                )
+                self.messages([e for e in reversed(earlier) if _answers(e, event.answer)], words, assistant, answers)
+            changed = self.messages([entry], words, assistant, answers)
+            if isinstance(event, AnswerAttached):
+                changed = [answers[event.answer]] if event.answer in answers else []
+            changes += [(entry.position, message.model_copy(deep=True)) for message in changed]
+        return changes
+
+    def messages(
+        self,
+        entries: Sequence[Entry],
+        words: Phrasebook,
+        assistant: str,
+        answers: dict[str, ChatMessageOut] | None = None,
+    ) -> list[ChatMessageOut]:
+        """Its messages in the order they were written; `assistant` is its name. What Nestor brought by itself reads
+        as any of its messages, and the tools it used on the way are not shown. `answers`: Nestor's messages known so
+        far, by id, which the files attached to them join."""
+        messages: list[ChatMessageOut] = []
+        answers = {} if answers is None else answers
         for entry in entries:
             event = entry.event()
             match event:
@@ -86,6 +135,12 @@ class Thread:
                     said = words.text(Message.of("journal-answer-failed", assistant=assistant))
                     messages.append(_message(entry, event, ChatRole.FAILED, said))
         return messages
+
+
+def _answers(entry: Entry, answer: str) -> bool:
+    """Whether `entry` is Nestor's message `answer`, or files attached to it."""
+    payload = entry.record.get("payload")
+    return entry.record.get("id") == answer or (isinstance(payload, dict) and payload.get("answer") == answer)
 
 
 def _message(

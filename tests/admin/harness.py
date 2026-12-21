@@ -353,10 +353,10 @@ class Harness:
 
 
 class EventStream:
-    """A live journal stream read the way a browser's `EventSource` does, straight on the ASGI app (an
+    """A page's live stream read the way a browser's `EventSource` does, straight on the ASGI app (an
     HTTP client would wait for the response to end, and this one never does)."""
 
-    def __init__(self, api: Api, path: str = "/api/v1/journal/stream", **headers: str) -> None:
+    def __init__(self, api: Api, path: str = "/api/v1/live", **headers: str) -> None:
         self.api, self.path, self.headers = api, path, headers
         self.status = 0
         self._buffer = ""
@@ -415,22 +415,28 @@ class EventStream:
     async def frame(self, timeout_s: float = 2.0) -> str:
         return await asyncio.wait_for(self._frames.get(), timeout_s)
 
-    async def event(self, timeout_s: float = 2.0) -> tuple[str, dict[str, Any]]:
-        """The next journal event (its id and item), skipping heartbeats, the retry hint and activity."""
+    async def next(self, *types: str, timeout_s: float = 2.0) -> tuple[str | None, dict[str, Any]]:
+        """The next event of one of `types` (any, without), with its id: skipping heartbeats and the retry hint."""
         while True:
             frame = await self.frame(timeout_s)
             fields = dict(line.split(": ", 1) for line in frame.splitlines() if not line.startswith(":"))
-            if fields.get("event") == "item":
-                return fields["id"], json.loads(fields["data"])
+            if "data" not in fields:
+                continue
+            data = json.loads(fields["data"])
+            if not types or data["type"] in types:
+                return fields.get("id"), data
+
+    async def event(self, timeout_s: float = 2.0) -> tuple[str, dict[str, Any]]:
+        """The next journal entry (its id and item)."""
+        position, data = await self.next("item", timeout_s=timeout_s)
+        assert position is not None, "an entry is where the stream resumes"
+        return position, data["item"]
 
     async def activity(self, timeout_s: float = 2.0) -> dict[str, Any]:
-        """The next activity event, skipping entries and heartbeats."""
-        while True:
-            frame = await self.frame(timeout_s)
-            fields = dict(line.split(": ", 1) for line in frame.splitlines() if not line.startswith(":"))
-            if fields.get("event") == "activity":
-                assert "id" not in fields, "an activity event must not move the stream's resumption point"
-                return json.loads(fields["data"])
+        """The next activity event."""
+        position, data = await self.next("activity", timeout_s=timeout_s)
+        assert position is None, "an activity event must not move the stream's resumption point"
+        return data["activity"]
 
     async def __aexit__(self, *exc: object) -> None:
         self._leave.set()

@@ -159,6 +159,7 @@ async def test_the_live_stream_sends_new_entries_with_their_position(tmp_path: P
         api = await admin.api()
         async with EventStream(api) as stream:
             assert await stream.frame() == "retry: 3000"
+            assert (await stream.next("hello"))[1] == {"type": "hello", "stream": None, "resumed": False}
             await admin.nestor.journal.publish(turn(MATHIS_CHAT, "Bonjour", "mathis"))
             position, item = await stream.event()
             assert stream.status == 200 and item["text"] == "Mathis a dit" and item["detail"] == "Bonjour"
@@ -178,16 +179,17 @@ async def test_the_live_stream_respects_the_readers_scopes(tmp_path: Path) -> No
 async def test_the_live_stream_resumes_after_the_last_event_it_sent(tmp_path: Path) -> None:
     async with Harness(tmp_path) as admin:
         api = await admin.api()
-        async with EventStream(api, "/api/v1/journal/stream?kinds=conversation") as stream:
+        async with EventStream(api) as stream:
             await stream.frame()
             await admin.nestor.journal.publish(turn(MATHIS_CHAT, "un", "mathis"))
             last, _ = await stream.event()
         await admin.nestor.journal.publish(turn(MATHIS_CHAT, "deux", "mathis"))  # while disconnected
         await admin.nestor.journal.publish(turn(MATHIS_CHAT, "trois", "mathis"))
-        async with EventStream(api, "/api/v1/journal/stream?kinds=conversation", Last_Event_ID=last) as stream:
-            await stream.frame()
+        async with EventStream(api, Last_Event_ID=last) as stream:
+            _, hello = await stream.next("hello")
+            assert hello["resumed"], "nothing logged since was missed"
             assert [(await stream.event())[1]["detail"] for _ in range(2)] == ["deux", "trois"]
-        async with EventStream(api, f"/api/v1/journal/stream?after={last}&kinds=conversation") as stream:
+        async with EventStream(api, f"/api/v1/live?after={last}") as stream:
             await stream.frame()
             assert (await stream.event())[1]["detail"] == "deux"
 
@@ -196,7 +198,7 @@ async def test_the_live_stream_beats_while_idle_and_ends_with_its_session(tmp_pa
     async with Harness(tmp_path, heartbeat_s=0.02) as admin:
         api = await admin.api()
         async with EventStream(api) as stream:
-            await stream.frame()
+            await stream.next("hello")
             assert (await stream.activity())["state"] == "idle", "what the agent does comes first"
             assert await stream.frame() == ": heartbeat"
             assert admin.owner

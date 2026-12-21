@@ -73,6 +73,7 @@ error-memory-shared = Only administrators change shared memories.
 error-empty-memory = A memory cannot be empty. To erase it, forget it.
 error-attachment-unknown = This file is not available.
 error-journal-entry-unknown = Journal entry not found.
+error-live-stream-unknown = This live stream is closed: the page opens a new one by itself.
 error-media-camera-off = { $off ->
     [quiet_hours] This device's camera does not film during its quiet hours.
     [someone_home] This device's camera does not film while someone it is off for is home.
@@ -102,6 +103,5 @@ error-update-not-installable = This release cannot be installed from here.
 error-voices-off = Voice recognition is off: choose a model under voices in the configuration.
 error-voice-not-yours = Everyone records their own voice. An owner can do it for someone without an account.
 error-audio-format = The recording must be a 16-bit mono WAV at 16 kHz.
-error-chat-busy = Nestor is still answering in this chat.
 error-chat-needs-person = This account is not linked to anyone in the household: ask an administrator to link it to a person.
 error-chat-off = The chat is off: add a channel of kind web under channels in the configuration.

@@ -1,13 +1,13 @@
-"""A person's thread with Nestor on the web: one per person, read backwards by pages, the answer read as it is
-written, with the tools Nestor begins to use on the way, and the files sent; what Nestor wrote to them on the web, and
-not elsewhere; and how far they read it."""
+"""A person's thread with Nestor on the web: one per person, read backwards by pages; a message taken at once and the
+answer heard as it is written on every page they have open, with the tools Nestor begins to use on the way, and the
+files sent; what Nestor wrote to them on the web, and not elsewhere; and how far they read it, on every device."""
 
 import asyncio
 import base64
-import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -21,27 +21,49 @@ from nestor.modules.cognition.tools import Made, Risk, Tool, ToolContext
 from nestor.modules.conversation import About, AssistantTurn, NotificationTurn, Source
 from nestor.testing.channels import DEVIS, SONG
 
-from ....harness import Api, Harness
+from ....harness import Api, EventStream, Harness
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+THREAD = ("received", "message", "read", "typing")  # what a page hears of its thread
 
 
-def lines(text: str) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in text.splitlines()]
+async def heard(stream: EventStream, said: str) -> list[dict[str, Any]]:
+    """What the page hears of the thread from `said` taken until Nestor is done and what it sent is logged."""
+    events: list[dict[str, Any]] = []
+    while not (any(e["type"] == "received" and e["id"] == said for e in events) and writing(events) is False):
+        events.append((await stream.next(*THREAD, timeout_s=5))[1])
+    while True:  # what it sent comes from the journal: soon after, or already there
+        try:
+            events.append((await stream.next(*THREAD, timeout_s=0.3))[1])
+        except TimeoutError:
+            return events
 
 
-def written(stream: list[dict[str, Any]]) -> str:
-    return "".join(part.get("text", "") for part in stream if part["type"] == "text")
+def writing(events: list[dict[str, Any]]) -> bool | None:
+    """Whether Nestor writes, as the page last heard; `None` before it heard."""
+    return next((e["typing"] for e in reversed(events) if e["type"] == "typing"), None)
+
+
+def sent_by_nestor(events: list[dict[str, Any]]) -> list[str]:
+    return [e["message"]["text"] for e in events if e["type"] == "message" and e["message"]["role"] != "person"]
+
+
+async def send(api: Api, text: str = "", **body: Any) -> str:
+    """Write in the thread; the id the message is taken under."""
+    sent = {"id": uuid4().hex, "text": text, **body}
+    response = await api.post("/api/v1/chat/messages", sent)
+    assert (response.status_code, response.json()) == (202, {"id": sent["id"]}), response.text
+    return sent["id"]
 
 
 async def say(api: Api, text: str = "", **body: Any) -> list[dict[str, Any]]:
-    response = await api.post("/api/v1/chat/messages", {"text": text, **body})
-    assert response.status_code == 200, response.text
-    assert response.headers["content-type"].startswith("application/x-ndjson")
-    return lines(response.text)
+    """Write in the thread, and what a page of the person hears of it until it is answered."""
+    async with EventStream(api) as stream:
+        await stream.next("hello")
+        return await heard(stream, await send(api, text, **body))
 
 
-async def test_an_answer_streams_what_nestor_is_at_then_stays_in_the_chat_without_its_tools(tmp_path: Path) -> None:
+async def test_nestor_is_seen_writing_then_each_message_comes_whole_without_its_tools(tmp_path: Path) -> None:
     replies = (
         ToolCall("c1", "lights", {"room": "salon"}),
         ToolCall("c2", "read_page", {"url": "https://www.example.org/menu", "public": True}),
@@ -50,38 +72,157 @@ async def test_an_answer_streams_what_nestor_is_at_then_stays_in_the_chat_withou
     )
     async with Harness(tmp_path, chat=True, replies=replies) as admin:
         api = await admin.api()
-        stream = await say(api, "Allume le salon")
+        events = await say(api, "Allume le salon")
         thread = (await api.get("/api/v1/chat")).json()
 
-    assert [p["type"] for p in stream][-1] == "done"
-    assert [p for p in stream if p["type"] == "working"] == [
-        {"type": "working", "tool": "lights"},
-        {"type": "working", "tool": "read_page", "site": "example.org"},
-        {"type": "working", "tool": "read_page"},
-    ], "the site a tool says it reads, and nothing it does not say"
-    assert [p["type"] for p in stream].index("working") < [p["type"] for p in stream].index("text")
-    assert written(stream) == "C'est allumé."
+    sent, answer = thread["messages"]
+    kinds = [e["type"] for e in events]
+    assert kinds[:2] == ["read", "typing"] and not events[1]["typing"], "how the thread stands, first"
+    assert events[2] == {
+        "type": "received",
+        "id": sent["id"],
+        "text": "Allume le salon",
+        "at": events[2]["at"],
+        "files": [],
+    }, "every page shows the message at once, under the id its page gave it"
+    assert [(e["typing"], e["tool"], e["site"]) for e in events if e["type"] == "typing"][1:] == [
+        (True, None, None),
+        (True, "lights", None),
+        (True, "read_page", "example.org"),
+        (True, "read_page", None),
+        (False, None, None),
+    ], "writing, with the site a tool says it reads and nothing it does not say, then done"
+    assert [e["message"] for e in events if e["type"] == "message"] == [sent, answer], "whole, as the thread reads them"
+    assert not any("text" in e and e["type"] != "received" for e in events), "nothing of the answer before it is sent"
     assert [(m["role"], m["text"]) for m in thread["messages"]] == [
         ("person", "Allume le salon"),
         ("assistant", "C'est allumé."),
     ], "the tools it used are not part of the thread"
-    sent, answer = thread["messages"]
-    assert stream[0] == {"type": "said", "id": sent["id"]}, "the page knows its message in the thread at once"
-    assert [p for p in stream if p["type"] == "end"] == [{"type": "end", "last": True, "id": answer["id"]}]
-    assert (thread["unread"]["session"], thread["answering"], thread["before"]) == ("web:mathis", False, None)
+    assert (thread["unread"]["session"], thread["before"]) == ("web:mathis", None)
 
 
-async def test_an_answer_no_model_could_write_fails_on_the_page_and_stays_failed_in_the_chat(tmp_path: Path) -> None:
+async def test_an_answer_no_model_could_write_stays_failed_in_the_chat(tmp_path: Path) -> None:
     async with Harness(tmp_path, chat=True, down=True) as admin:
         api = await admin.api()
-        stream = await say(api, "Allume le salon")
+        events = await say(api, "Allume le salon")
         thread = (await api.get("/api/v1/chat")).json()
 
-    assert [p["type"] for p in stream] == ["said", "failed", "done"]
+    assert [e["message"]["role"] for e in events if e["type"] == "message"] == ["person", "failed"]
     assert [(m["role"], m["text"]) for m in thread["messages"]] == [
         ("person", "Allume le salon"),
         ("failed", "Richie n'a pas pu répondre : aucun modèle n'a répondu"),
     ]
+
+
+async def test_every_page_of_the_person_hears_their_thread_and_nobody_elses_does(tmp_path: Path) -> None:
+    async with Harness(tmp_path, chat=True, replies=("Bonjour Mathis.",)) as admin:
+        await admin.account("mathilde", Role.MEMBER, "mathilde")
+        mathis, mathilde = await admin.api(), await admin.api("mathilde")
+        async with EventStream(mathis) as mac, EventStream(mathis) as phone, EventStream(mathilde) as hers:
+            hellos = [(await page.next("hello"))[1] for page in (mac, phone, hers)]
+            said = await send(mathis, "Bonjour")
+            on_mac, on_phone = await heard(mac, said), await heard(phone, said)
+            await admin.nestor.journal.publish(turn_of(Address("web", "mathilde"), "Pour Mathilde."))
+            theirs = [(await hers.next(*THREAD))[1] for _ in range(3)]
+
+    assert len({h["stream"] for h in hellos}) == 3, "each page its own"
+    assert [e for e in on_mac if e["type"] != "read"] == [e for e in on_phone if e["type"] != "read"]
+    assert sent_by_nestor(on_phone) == ["Bonjour Mathis."]
+    assert [e["type"] for e in theirs] == ["read", "typing", "message"], "her own thread, as it stands, then hers"
+    assert theirs[2]["message"]["text"] == "Pour Mathilde.", "nothing of his"
+
+
+async def test_a_page_that_opens_while_nestor_writes_hears_it_at_once(tmp_path: Path) -> None:
+    words = " ".join(f"mot{i}" for i in range(40))
+    async with Harness(tmp_path, chat=True, replies=(words,), word_delay_s=0.01) as admin:
+        api = await admin.api()
+        async with EventStream(api) as first:
+            await first.next("hello")
+            said = await send(api, "Compte")
+            await first.next("typing")
+            async with EventStream(api) as late:
+                _, hello = await late.next("hello")
+                events = await heard(late, said)
+
+    assert not hello["resumed"]
+    assert [(e["type"], e.get("id"), e.get("typing")) for e in events][:3] == [
+        ("read", None, None),
+        ("received", said, None),
+        ("typing", None, True),
+    ], "as it stands, first"
+    assert sent_by_nestor(events) == [words]
+
+
+async def test_a_message_sent_again_under_its_id_is_taken_once(tmp_path: Path) -> None:
+    async with Harness(tmp_path, chat=True, replies=("Une fois.", "Deux fois.")) as admin:
+        api = await admin.api()
+        body = {"id": uuid4().hex, "text": "Bonjour"}
+        async with EventStream(api) as page:
+            await page.next("hello")
+            first, again = [await api.post("/api/v1/chat/messages", body) for _ in range(2)]
+            await heard(page, body["id"])
+        later = await api.post("/api/v1/chat/messages", body)  # once logged
+        thread = (await api.get("/api/v1/chat")).json()
+
+    assert [r.status_code for r in (first, again, later)] == [202, 202, 202]
+    assert [(m["role"], m["text"]) for m in thread["messages"]] == [("person", "Bonjour"), ("assistant", "Une fois.")]
+
+
+async def test_a_message_that_comes_while_nestor_writes_is_taken(tmp_path: Path) -> None:
+    long = " ".join(f"mot{i}" for i in range(100))
+    async with Harness(tmp_path, chat=True, replies=(long, "Libre."), word_delay_s=0.01) as admin:
+        api = await admin.api()
+        async with EventStream(api) as page:
+            await page.next("hello")
+            first = await send(api, "Raconte")
+            await page.next("typing")
+            second = await send(api, "Et alors ?")
+            events = await heard(page, second)
+
+    assert [e["id"] for e in events if e["type"] == "received"] == [first, second], "taken, not refused"
+    assert "Libre." in sent_by_nestor(events)
+
+
+async def test_stopping_abandons_what_was_being_written(tmp_path: Path) -> None:
+    long = " ".join(f"mot{i}" for i in range(200))
+    async with Harness(tmp_path, chat=True, replies=(long,), word_delay_s=0.01) as admin:
+        api = await admin.api()
+        async with EventStream(api) as page:
+            await page.next("hello")
+            said = await send(api, "Raconte")
+            await asyncio.sleep(0.2)
+            assert (await api.post("/api/v1/chat/stop")).status_code == 204
+            events = await heard(page, said)
+
+    assert writing(events) is False
+    assert long not in sent_by_nestor(events), "nothing of it shows whole"
+
+
+async def test_reading_the_thread_on_one_device_is_heard_on_the_others(tmp_path: Path) -> None:
+    async with Harness(tmp_path, chat=True, replies=("Un.",)) as admin:
+        await admin.account("mathilde", Role.MEMBER, "mathilde")
+        api = await admin.api()
+        await say(api, "Premier")
+        last = (await api.get("/api/v1/chat")).json()["messages"][-1]["position"]
+        async with EventStream(api) as phone, EventStream(await admin.api("mathilde")) as hers:
+            _, before = await phone.next("read")
+            await hers.next("read")
+            await api.post("/api/v1/chat/seen", {"position": last})
+            _, after = await phone.next("read")
+            with pytest.raises(TimeoutError):
+                await hers.next("read", timeout_s=0.2)
+
+    assert (before["unread"]["unread"], after["unread"]) == (1, {"session": "web:mathis", "seen": last, "unread": 0})
+
+
+def turn_of(address: Address, text: str) -> AssistantTurn:
+    return AssistantTurn(
+        source="courier",
+        session=address.session,
+        address=address,
+        text=text,
+        exchange=Exchange(conversation_id="c9", turn_id="n9"),
+    )
 
 
 async def test_the_thread_is_read_backwards_by_pages_never_splitting_a_turn(tmp_path: Path) -> None:
@@ -123,41 +264,6 @@ async def test_without_a_web_channel_the_chat_is_off(tmp_path: Path) -> None:
     assert (response.status_code, response.json()["error"]["code"]) == (404, "chat_off")
 
 
-async def test_stopping_keeps_what_was_written_and_frees_the_chat(tmp_path: Path) -> None:
-    long = " ".join(f"mot{i}" for i in range(200))
-    async with Harness(tmp_path, chat=True, replies=(long, "Libre."), word_delay_s=0.01) as admin:
-        api = await admin.api()
-        answering = asyncio.create_task(say(api, "Raconte"))
-        while not (await api.get("/api/v1/chat")).json()["answering"]:
-            await asyncio.sleep(0.02)
-        await asyncio.sleep(0.1)
-        busy = await api.post("/api/v1/chat/messages", {"text": "Et alors ?"})
-        assert (await api.post("/api/v1/chat/stop")).status_code == 204
-        stream = await answering
-        stopped = (await api.get("/api/v1/chat")).json()["messages"][-1]
-        again = await say(api, "Et alors ?")
-
-    assert (busy.status_code, busy.json()["error"]["code"]) == (409, "chat_busy")
-    assert stream[-1] == {"type": "done"}
-    assert 0 < len(written(stream).split()) < 200
-    assert (stopped["role"], stopped["interrupted"], stopped["text"]) == ("assistant", True, written(stream))
-    assert written(again) == "Libre."
-
-
-async def test_a_page_that_comes_back_follows_the_answer_from_its_start(tmp_path: Path) -> None:
-    async with Harness(tmp_path, chat=True, replies=("Un deux trois quatre",), word_delay_s=0.02) as admin:
-        api = await admin.api()
-        first = asyncio.create_task(say(api, "Compte"))
-        while not (await api.get("/api/v1/chat")).json()["answering"]:
-            await asyncio.sleep(0.01)
-        followed = await api.get("/api/v1/chat/answer")
-        await first
-        after = await api.get("/api/v1/chat/answer")
-
-    assert written(lines(followed.text)) == "Un deux trois quatre"
-    assert after.status_code == 204, "nothing is being written any more"
-
-
 async def test_a_photo_is_kept_with_the_message_and_served_from_the_journal(tmp_path: Path) -> None:
     photo = {"kind": "image", "media_type": "image/png", "name": "salon.png", "data": base64.b64encode(PNG).decode()}
     async with Harness(tmp_path, chat=True, replies=("Joli salon.",)) as admin:
@@ -196,14 +302,16 @@ async def test_a_document_and_an_audio_file_made_for_an_answer_are_served_with_i
 async def test_a_message_says_something_in_a_file_the_server_can_read(tmp_path: Path) -> None:
     async with Harness(tmp_path, chat=True) as admin:
         api = await admin.api()
-        empty = await api.post("/api/v1/chat/messages", {"text": "  "})
+        empty = await api.post("/api/v1/chat/messages", {"id": uuid4().hex, "text": "  "})
         garbled = await api.post(
             "/api/v1/chat/messages",
-            {"files": [{"kind": "file", "media_type": "text/plain", "data": "not base64!"}]},
+            {"id": uuid4().hex, "files": [{"kind": "file", "media_type": "text/plain", "data": "not base64!"}]},
         )
+        unnamed = await api.post("/api/v1/chat/messages", {"text": "Bonjour"})
+        misnamed = await api.post("/api/v1/chat/messages", {"id": "../../journal", "text": "Bonjour"})
         backwards = await api.get("/api/v1/chat", before=0)
         too_far = await api.post("/api/v1/chat/seen", {"position": -1})
-    assert empty.status_code == garbled.status_code == backwards.status_code == too_far.status_code == 422
+    assert {r.status_code for r in (empty, garbled, unnamed, misnamed, backwards, too_far)} == {422}
 
 
 async def test_a_message_names_people_rooms_executors_and_its_writers_accounts(tmp_path: Path) -> None:

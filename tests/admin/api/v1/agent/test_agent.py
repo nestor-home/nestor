@@ -2,7 +2,6 @@
 hours and the follow-ups it has scheduled, readable without the configuration's rights."""
 
 import asyncio
-import json
 from datetime import timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -50,7 +49,7 @@ async def test_a_member_reads_what_the_agent_is_doing(tmp_path: Path) -> None:
         assert listening["state"] == "listening" and listening["listening_rooms"] == ["salon"]
 
 
-async def test_the_journal_stream_says_what_the_agent_does_as_it_changes(tmp_path: Path) -> None:
+async def test_the_live_stream_says_what_the_agent_does_as_it_changes(tmp_path: Path) -> None:
     async with Harness(tmp_path, quiet_hours=around_now(1)) as admin, EventStream(await admin.api()) as stream:
         first = await stream.activity()
         assert first["state"] == "sleeping" and first["quiet"]
@@ -69,13 +68,13 @@ async def test_an_account_without_the_agents_scope_gets_entries_but_no_activity(
         guest = await admin.api("lucie")
         assert (await guest.get("/api/v1/agent/activity")).status_code == 403
         async with EventStream(guest) as stream:
-            assert await stream.frame() == "retry: 3000"
+            await stream.next("hello")
             await admin.nestor.journal.publish(heard(True))
             await admin.nestor.journal.publish(
                 MemoryRecorded(source="memory", memory_id="m1", text="Lucie aime le thé", place="people/lucie")
             )
-            frame = dict(line.split(": ", 1) for line in (await stream.frame()).splitlines())
-            assert frame["event"] == "item" and json.loads(frame["data"])["detail"] == "Lucie aime le thé"
+            _, event = await stream.next()
+            assert event["type"] == "item" and event["item"]["detail"] == "Lucie aime le thé"
 
 
 async def test_the_quiet_hours_and_scheduled_follow_ups_are_readable_each_to_whom_they_concern(

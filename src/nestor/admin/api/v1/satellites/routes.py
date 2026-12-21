@@ -6,7 +6,7 @@ enrollment method answers the enrollment code and its pairing URI, once: the dev
 paired at once. A device code method waits for a device to ask: the person tells the pending devices
 apart (identify) and types the code the right one presents (`POST /satellites/approvals`), which
 proves they can see or hear it. Progress shows in the addition's `stage`; poll
-`GET /satellites/additions/{id}` (or follow `GET /journal/stream?kind=satellite`). The local command
+`GET /satellites/additions/{id}` (or follow `GET /live`). The local command
 line reaches these routes with the bearer token of `admin.token`.
 """
 
