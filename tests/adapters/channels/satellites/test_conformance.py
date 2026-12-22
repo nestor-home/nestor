@@ -99,6 +99,7 @@ async def test_the_reference_satellite_conforms() -> None:
         "acknowledges intent.acknowledge done within 1 s",
         "acknowledges intent.acknowledge failed within 1 s",
         "acknowledges intent.update within 1 s",
+        "acknowledges intent.attention within 1 s",
         "reports where its software stands (U1)",
         "never installs a version it did not report (U2)",
         "enrolled: reports where its software stands (U1)",
@@ -129,6 +130,7 @@ async def test_a_device_is_only_checked_on_what_it_declared(manifest: Manifest) 
     assert "answers a call of a tool it never declared with an error (D2)" not in checks
     assert ("receives the core's audio (A1, A2)" in checks) is (manifest is SPEAKER)
     assert ("sends only silence again once told to sleep (W4)" in checks) is (manifest is SPEAKER)
+    assert ("acknowledges intent.attention within 1 s" in checks) is (manifest is SPEAKER)
     assert ("says how it listens for the household's wake word once welcomed (W7)" in checks) is (manifest is SPEAKER)
 
 

@@ -1104,14 +1104,14 @@ class Home(LocalCommands):
         return LocalAnswer(Handled.ACTED, "Lumière du salon allumée", recognised.done)
 
 
-NODS = on("voice", signals=frozenset(Signal))  # a device of the room that shows the signals: a nod for a quick action
+SIGNALS = on("voice", signals=frozenset(Signal))  # a device of the room that shows the signals: a chime when done
 
 
 async def test_a_quick_action_done_by_the_home_takes_no_word_the_surface_shows_it_and_the_model_knows_it(
     make_agent: MakeAgent, journal: Journal
 ) -> None:
     home, model = Home(), ScriptedModel("Il est midi.")
-    agent = make_agent(model=model, commands=home, surfaces=NODS)
+    agent = make_agent(model=model, commands=home, surfaces=SIGNALS)
 
     assert await read(agent.respond(message("Allume la lumière du salon", VOICE))) == ("", [Signal.HEARD, Signal.DONE])
     assert not model.requests, "the model was not needed"
@@ -1130,7 +1130,7 @@ async def test_a_spoken_conversation_keeps_the_household_s_language_until_a_whol
     """The household speaks fr-FR then en-GB: a few words heard as English, or a language it does not speak, change
     nothing; a whole turn in English does, for the model and for the home alike. Typed, the model follows the text."""
     home, model = Home(), ScriptedModel(*["D'accord."] * 6)
-    agent = make_agent(model=model, commands=home, surfaces=NODS)
+    agent = make_agent(model=model, commands=home, surfaces=SIGNALS)
     said = [
         ("Quelle température au salon ?", None),  # no language said by the transcription
         ("Okay", Locale("en-GB")),  # a fragment
@@ -1176,7 +1176,7 @@ async def test_a_typed_request_goes_to_the_home_first_where_the_surface_shows_it
     """What decides is the surface, not the medium: typed on a device that shows it done, it is done at once too."""
     home = Home()
     typed = message("Allume la lumière du salon", VOICE, medium=Medium.WRITTEN)
-    assert await read(make_agent(commands=home, surfaces=NODS).respond(typed)) == ("", [Signal.HEARD, Signal.DONE])
+    assert await read(make_agent(commands=home, surfaces=SIGNALS).respond(typed)) == ("", [Signal.HEARD, Signal.DONE])
     assert home.asked == [("Allume la lumière du salon", "fr")]
 
 
@@ -1186,7 +1186,7 @@ async def test_what_the_home_failed_to_do_goes_to_the_model_which_knows_the_atte
     """It may have done part of it: the model answers in its own words, and the words that go on with the sentence
     never make it do it again."""
     model = ScriptedModel("Le four ne répond pas, je n'ai rien pu faire.", "Je l'allume.")
-    agent = make_agent(model=model, commands=Home(), surfaces=NODS)
+    agent = make_agent(model=model, commands=Home(), surfaces=SIGNALS)
     first = agent.respond(message("Allume le four", VOICE))
 
     assert await read(first) == ("Le four ne répond pas, je n'ai rien pu faire.", [Signal.HEARD])
@@ -1200,7 +1200,7 @@ async def test_questions_and_what_the_home_does_not_understand_go_to_the_model(
 ) -> None:
     home = Home()
     model = ScriptedModel("Il fait 21 degrés.", "Une blague.")
-    agent = make_agent(model=model, commands=home, surfaces=NODS, settings=AgentSettings(history_events=2))
+    agent = make_agent(model=model, commands=home, surfaces=SIGNALS, settings=AgentSettings(history_events=2))
     assert await agent.respond(message("Quelle température au salon ?", VOICE)).collect() == ("Il fait 21 degrés.",)
     assert await agent.respond(message("Raconte une blague", VOICE)).collect() == ("Une blague.",)
     assert await journal.history(HandledAtHome) == []
@@ -1215,7 +1215,7 @@ async def test_why_the_home_left_the_words_to_the_model_is_kept_when_the_answer_
     make_agent: MakeAgent, journal: Journal
 ) -> None:
     model = ScriptedModel("Il fait vingt et un degrés dans le salon.", word_delay_s=0.2)
-    reply = make_agent(model=model, commands=Home(), surfaces=NODS).respond(message("Quelle température ?", VOICE))
+    reply = make_agent(model=model, commands=Home(), surfaces=SIGNALS).respond(message("Quelle température ?", VOICE))
     answering, _ = reading(reply)
     await started(model)
     await reply.interrupt("")
@@ -1226,7 +1226,7 @@ async def test_why_the_home_left_the_words_to_the_model_is_kept_when_the_answer_
 async def test_what_may_not_be_said_to_the_assistant_never_reaches_the_home(make_agent: MakeAgent) -> None:
     home = Home()
     said = (
-        await make_agent("[SILENT] they talk", commands=home, surfaces=NODS)
+        await make_agent("[SILENT] they talk", commands=home, surfaces=SIGNALS)
         .respond(message("Allume la lumière du salon", VOICE, aside=True))
         .collect()
     )
@@ -1235,7 +1235,7 @@ async def test_what_may_not_be_said_to_the_assistant_never_reaches_the_home(make
 
 async def test_words_said_in_two_goes_reach_the_home_together(make_agent: MakeAgent) -> None:
     home = Home()
-    agent = make_agent("Une réponse jamais jouée.", commands=home, surfaces=NODS)
+    agent = make_agent("Une réponse jamais jouée.", commands=home, surfaces=SIGNALS)
     first = agent.respond(message("Allume la lumière", VOICE))
     await first.collect()
     reply = await first.continued(message("du salon", VOICE))
@@ -1598,7 +1598,7 @@ async def test_an_action_the_home_recognises_while_provisional_stops_the_model_a
     make_agent: MakeAgent, journal: Journal
 ) -> None:
     home, model = Home(), ScriptedModel("Je vais allumer la lumière du salon.", word_delay_s=0.02)
-    agent = make_agent(model=model, commands=home, surfaces=NODS)
+    agent = make_agent(model=model, commands=home, surfaces=SIGNALS)
     reply = agent.respond(message("Allume la lumière du salon", VOICE), provisional=True)
     answering, parts = reading(reply)
     while not home.asked:
@@ -1630,7 +1630,7 @@ async def test_what_the_home_leaves_while_provisional_is_the_model_s_once_confir
     make_agent: MakeAgent, journal: Journal, said: str, answer: str, home_says: type[Event]
 ) -> None:
     home, model = Home(), ScriptedModel(answers_after_the_home, answers_after_the_home)
-    reply = make_agent(model=model, commands=home, surfaces=NODS).respond(message(said, VOICE), provisional=True)
+    reply = make_agent(model=model, commands=home, surfaces=SIGNALS).respond(message(said, VOICE), provisional=True)
     answering, parts = reading(reply)
     while not home.asked:
         await asyncio.sleep(0.01)

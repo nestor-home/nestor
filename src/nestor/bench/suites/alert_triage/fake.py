@@ -7,10 +7,9 @@ distinctive words is in the item.
 
 import json
 import re
-import unicodedata
 from collections.abc import AsyncGenerator
 
-from nestor.core import Unit, Usage, report
+from nestor.core import Unit, Usage, folded, report
 from nestor.modules.cognition import (
     Finished,
     FinishReason,
@@ -32,13 +31,8 @@ _COMMON_WORDS = (
 _COMMON = frozenset(_COMMON_WORDS.split())
 
 
-def _fold(text: str) -> str:
-    folded = unicodedata.normalize("NFKD", text.casefold())
-    return "".join(c for c in folded if not unicodedata.combining(c))
-
-
 def _words(what: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9]+", _fold(what)) if len(w) >= 4 and w not in _COMMON}
+    return {w for w in re.findall(r"[a-z0-9]+", folded(what)) if len(w) >= 4 and w not in _COMMON}
 
 
 def _judge(what: str, item: str) -> bool:
@@ -50,7 +44,7 @@ class FakeTriageModel(LanguageModel):
 
     async def stream(self, request: ModelRequest) -> AsyncGenerator[ModelOutput]:
         system = next((m.content for m in request.messages if m.role is Role.SYSTEM), "")
-        item = _fold(" ".join(m.content for m in request.messages if m.role is Role.USER))
+        item = folded(" ".join(m.content for m in request.messages if m.role is Role.USER))
         found = [{"alert": id, "summary": "-"} for id, what in _LISTED.findall(system) if _judge(what, item)]
         answer = json.dumps({"matches": found})
         yield TextDelta(answer)

@@ -110,7 +110,7 @@ class SatelliteLink(Online):
         self._revoked = LinkEnd.REVOKED  # why its pairing is over, once it is
         self._revoking: asyncio.Task[None] | None = None  # its close, once its pairing is over
         self.wake = Wakefulness(satellite, journal, self.send, hears=voice and AUDIO_CAPTURE in self.allowed,
-                                awaits_answers=awaits_answers)  # fmt: skip
+                                awaits_answers=awaits_answers, wake_word=lambda: wake_words.current)  # fmt: skip
 
     @property
     def unacknowledged(self) -> list[str]:

@@ -59,8 +59,8 @@ async def test_setting_the_word_as_it_is_journals_nothing_and_changing_only_its_
 
 @pytest.mark.parametrize(
     ("word", "variants"),
-    [("   ", []), ("x" * 65, []), ("Richie", [f"Richie {n}" for n in range(11)])],
-    ids=["empty", "too long", "eleven variants"],
+    [("   ", []), ("x" * 65, []), ("Richie", [f"Richie {n}" for n in range(11)]), ("Richie", ["!!!"])],
+    ids=["empty", "too long", "eleven variants", "no word in a variant"],
 )
 async def test_a_word_off_limits_is_refused_and_changes_nothing(word: str, variants: list[str]) -> None:
     log = MemoryEventLog()
@@ -184,3 +184,32 @@ async def test_a_model_that_cannot_serve_is_refused(data: bytes, format: str) ->
         await words.add_model(data, format)
     assert words.current.model is None
     assert blobs.blobs == {}
+
+
+@pytest.mark.parametrize(
+    ("said", "to_the_assistant"),
+    [
+        ("Richie, allume les lumières du salon", "allume les lumières du salon"),
+        ("Richie.", ""),
+        ("richie !", ""),
+        ("ritchie, éteins la télé.", "éteins la télé."),  # a variant
+        ("Richy, éteins la télé.", "Richy, éteins la télé."),  # another spelling: not a variant
+        ("Hey Richie quelle heure est-il ?", "quelle heure est-il ?"),
+        ("Dis Richie, la météo", "la météo"),
+        ("demain. Richie, allume la lampe", "allume la lampe"),  # heard before the call
+        ("demain. Richie.", ""),
+        ("Richie-", ""),  # a dash or quotes written around the call
+        ("Richie- allume la cuisine", "allume la cuisine"),
+        ("Richie —", ""),
+        ('"Richie."', ""),
+        ("...", "..."),
+        ("Riche idée, ça.", "Riche idée, ça."),  # only starts the same
+        ("Richies et compagnie", "Richies et compagnie"),
+        (
+            "Quelle heure est-il, et peux-tu dire à Richie de venir ?",
+            "Quelle heure est-il, et peux-tu dire à Richie de venir ?",
+        ),
+    ],
+)
+def test_the_call_heard_at_the_opening_is_not_said_to_the_assistant(said: str, to_the_assistant: str) -> None:
+    assert WakeWord.checked("Richie", ["Ritchie"]).called(said) == to_the_assistant

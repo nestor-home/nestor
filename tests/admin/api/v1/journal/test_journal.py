@@ -482,7 +482,7 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
             "Confiance : 87\N{NO-BREAK SPACE}%",
             "Satellite reachy-salon déconnecté (salon) : il a fermé sa liaison",
             "reachy-salon a entendu son mot de réveil (salon)\n« hey jarvis », confiance 82\N{NO-BREAK SPACE}%",
-            "reachy-salon n'écoute plus (salon) : personne n'a parlé",
+            "reachy-salon n'écoute plus (salon) : rien n'a été dit à l'assistant",
             "reachy-salon n'écoute plus (salon) : coupé sur l'appareil",
             "bla bla…",
         ):

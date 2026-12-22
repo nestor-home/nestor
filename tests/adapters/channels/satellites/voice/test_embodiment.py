@@ -34,12 +34,13 @@ class Scene:
         return [b for _, b in self.body.behaviors]
 
 
-async def test_the_body_follows_the_turns() -> None:
+async def test_asleep_the_body_does_not_follow_a_turn_said_to_nobody() -> None:
+    """The turn open as the device fell asleep ends after it: the body stays idle."""
     scene = Scene()
-    for frame in (UserStartedSpeakingFrame(), UserStoppedSpeakingFrame(), BotStartedSpeakingFrame(),
-                  BotStoppedSpeakingFrame()):  # fmt: skip
+    for frame in (WakeFrame(awake=True), UserStartedSpeakingFrame(), WakeFrame(awake=False),
+                  UserStoppedSpeakingFrame(), UserStartedSpeakingFrame()):  # fmt: skip
         await scene.push(frame)
-    assert scene.behaviors == [Behavior.LISTENING, Behavior.THINKING, Behavior.SPEAKING, Behavior.IDLE]
+    assert scene.behaviors == [Behavior.LISTENING, Behavior.IDLE]
 
 
 async def test_the_body_follows_the_wake_cycle() -> None:
@@ -58,10 +59,11 @@ async def test_the_body_follows_the_wake_cycle() -> None:
 
 async def test_cut_off_by_the_user_the_body_keeps_listening() -> None:
     scene = Scene()
+    await scene.push(WakeFrame(awake=True))
     await scene.push(BotStartedSpeakingFrame())
     await scene.push(UserStartedSpeakingFrame())
     await scene.push(BotStoppedSpeakingFrame())
-    assert scene.behaviors == [Behavior.SPEAKING, Behavior.LISTENING]
+    assert scene.behaviors == [Behavior.LISTENING, Behavior.SPEAKING, Behavior.LISTENING]
 
 
 async def test_a_tag_animates_the_body_when_it_is_played_and_words_make_beats() -> None:

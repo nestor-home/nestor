@@ -82,6 +82,8 @@ class Embodiment(BaseObserver):
             self._awake = frame.awake
             self._user_speaking = self._user_speaking and frame.awake
             self._body.set_behavior(Behavior.LISTENING if frame.awake else Behavior.IDLE)
+        elif isinstance(frame, UserStartedSpeakingFrame | UserStoppedSpeakingFrame) and not self._awake:
+            return  # a turn heard as the device fell asleep is said to nobody
         elif isinstance(frame, UserStartedSpeakingFrame | InterruptionFrame):
             self._user_speaking = True
             self._partial = ""

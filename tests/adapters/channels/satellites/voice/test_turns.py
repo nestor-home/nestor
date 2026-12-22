@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Sequence
 
 from pipecat.audio.turn.base_turn_analyzer import BaseTurnAnalyzer, BaseTurnParams, EndOfTurnState
 from pipecat.frames.frames import (
@@ -12,6 +13,8 @@ from pipecat.frames.frames import (
     STTMetadataFrame,
     TranscriptionFinalizedFrame,
     TranscriptionFrame,
+    UserStartedSpeakingFrame,
+    UserStoppedSpeakingFrame,
     UserTurnResponseCancelFrame,
     VADUserStartedSpeakingFrame,
     VADUserStoppedSpeakingFrame,
@@ -22,6 +25,7 @@ from pipecat.processors.aggregators.llm_response_universal import LLMUserAggrega
 from pipecat.tests.utils import SleepFrame, run_test
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
+from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame
 from nestor.adapters.channels.satellites.voice.turns import AnticipatedTurnStop, BackchannelAwareStart
 
 
@@ -59,6 +63,21 @@ async def test_while_the_assistant_is_silent_voice_activity_starts_the_turn_at_o
 async def test_while_the_assistant_is_silent_words_start_the_turn_even_without_voice_activity() -> None:
     probe = Strategy()
     await probe.feed(InterimTranscriptionFrame("Mmh", "user", "2026-10-30T12:00:00"))
+    assert probe.turns == 1
+
+
+async def test_the_assistant_stopping_while_the_device_sleeps_is_known_at_the_wake() -> None:
+    probe = Strategy()
+    await probe.feed(
+        BotStartedSpeakingFrame(), WakeFrame(awake=False), BotStoppedSpeakingFrame(), WakeFrame(awake=True)
+    )
+    await probe.feed(VADUserStartedSpeakingFrame())
+    assert probe.turns == 1
+
+
+async def test_speech_that_passed_the_gate_just_before_the_wake_reached_here_starts_the_turn() -> None:
+    probe = Strategy()
+    await probe.feed(WakeFrame(awake=False), VADUserStartedSpeakingFrame(), WakeFrame(awake=True))
     assert probe.turns == 1
 
 
@@ -129,8 +148,8 @@ def _final(text: str) -> TranscriptionFrame:
     return TranscriptionFrame(text, "user", "2026-10-30T12:00:00", finalized=True)
 
 
-async def turn_frames(*frames: Frame, timeout_s: float = 5.0) -> list[Frame]:
-    """What the user aggregator sends on, with the turn's end answered ahead (`AnticipatedTurnStop`)."""
+async def aggregated(*frames: Frame, timeout_s: float = 5.0) -> Sequence[Frame]:
+    """Every frame the user aggregator sends on, with the turn's end answered ahead (`AnticipatedTurnStop`)."""
     stop = AnticipatedTurnStop(turn_analyzer=Analyzer(), timeout_s=timeout_s)
     aggregator = LLMUserAggregator(
         LLMContext(),
@@ -141,15 +160,20 @@ async def turn_frames(*frames: Frame, timeout_s: float = 5.0) -> list[Frame]:
     )
     spaced = [g for f in frames for g in (f, SleepFrame(0.05))]  # audio and VAD overtake words sent with them
     down, _ = await run_test(aggregator, frames_to_send=[STTMetadataFrame("stt", ttfs_p99_latency=1.0), *spaced])
+    return down
+
+
+async def turn_frames(*frames: Frame, timeout_s: float = 5.0) -> list[Frame]:
+    """The answers asked for, their withdrawals and the turns written once they ended."""
     return [
         f
-        for f in down
+        for f in await aggregated(*frames, timeout_s=timeout_s)
         if isinstance(f, LLMContextFrame | LLMContextUserTurnFrame | UserTurnResponseCancelFrame)
         and not (isinstance(f, LLMContextUserTurnFrame) and f.speculation)
     ]
 
 
-def said(frames: list[Frame]) -> list[str]:
+def said(frames: Sequence[Frame]) -> list[str]:
     """Each answer asked for (`ahead:` at a pause), each withdrawal and each turn written once it ended."""
     seen = []
     for f in frames:
@@ -241,3 +265,26 @@ async def test_an_answer_started_at_a_pause_that_the_turn_never_settles_is_withd
         VADUserStartedSpeakingFrame(), _words("Allume"), VADUserStoppedSpeakingFrame(), SleepFrame(0.3), timeout_s=0.1
     )
     assert said(frames)[:2] == ["ahead: Allume", "withdrawn"], "withdrawn before the session's end flushes the turn"
+
+
+async def test_the_turn_open_as_the_device_falls_asleep_is_said_to_nobody() -> None:
+    """A television talking on as the device sleeps: its turn ends there, and none of its words, even transcribed
+    late, reach the first turn of the next wake."""
+    down = await aggregated(
+        VADUserStartedSpeakingFrame(),
+        _words("Et maintenant la météo"),
+        WakeFrame(awake=False),
+        VADUserStoppedSpeakingFrame(),  # its audio stopped: the voice activity gives up
+        _final("de demain sur la France"),  # transcribed late
+        WakeFrame(awake=True),
+        VADUserStartedSpeakingFrame(),
+        _words("Richie,"),
+        VADUserStoppedSpeakingFrame(),
+        _final("allume la cuisine"),
+        SILENCE,
+    )
+    frames = [f for f in down if isinstance(f, LLMContextFrame | LLMContextUserTurnFrame) and not f.speculation]
+    assert not [s for s in said(frames) if "météo" in s or "France" in s]
+    assert said(frames)[-1] == "ended: Richie, allume la cuisine"
+    turns = [type(f) for f in down if isinstance(f, UserStartedSpeakingFrame | UserStoppedSpeakingFrame)]
+    assert turns == [UserStartedSpeakingFrame, UserStoppedSpeakingFrame] * 2, "the request opened a turn of its own"

@@ -146,7 +146,7 @@ export function day(now = Date.now()): JournalEvent[] {
     },
     {
       type: "satellite.slept",
-      title: `pi-bedroom stopped listening (room “${BEDROOM}”): nobody spoke`,
+      title: `pi-bedroom stopped listening (room “${BEDROOM}”): nothing was said to the assistant`,
       room: BEDROOM,
       links: { satellite: "pi-bedroom" },
     },

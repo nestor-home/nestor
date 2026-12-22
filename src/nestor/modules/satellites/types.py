@@ -13,7 +13,7 @@ from datetime import datetime, time, timedelta
 from enum import StrEnum
 from typing import Any
 
-from nestor.core import Capability, ContractError, Day, PersonId
+from nestor.core import Capability, ContractError, Day, PersonId, folded
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION
 from nestor.modules.home import Presence
 
@@ -30,7 +30,7 @@ AUDIO_PLAYBACK = Capability("audio.playback")
 AUDIO = frozenset({AUDIO_CAPTURE, AUDIO_PLAYBACK})  # either one: the device exchanges audio over WebRTC
 PERSON_DETECTION = Capability("vision.person_detection")
 SPEECH_ACTIVITY = Capability("audio.speech_activity")
-# it shows the signals of a turn without a word (`intent.acknowledge`): a thinking cue, a nod or a chime, an error tone
+# it shows the signals of a turn without a word (`intent.acknowledge`): a thinking sound, a chime, an error tone
 ACKNOWLEDGE = Capability("device.acknowledge")
 IDENTIFY = Capability("device.identify")  # it can make itself noticed (blink, wiggle, chime): an aid, never a proof
 UPDATE = Capability("device.update")  # it can install a newer version of its own software, on a person's request
@@ -485,10 +485,19 @@ def same_word(a: str, b: str) -> bool:
     return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
 
 
+_TOKENS = re.compile(r"\w+(?:['\u2019-]\w+)*")  # a word, its inner apostrophes and hyphens with it
+# Words heard before the wake word in the audio a device sends from before it (W3): about 1 s of lead-in, so a call
+# ("hey", "dis") or the end of what someone else said, up to five words at a fast pace.
+LEAD_WORDS = 5
+_AFTER = re.compile(r"^[\s,.;:!?…\-\u2013\u2014\"'\u2019»”]+")  # what follows a name said alone: a pause
+
+
 def _tidy(word: str) -> str:
     tidy = " ".join(word.split())
     if not 0 < len(tidy) <= MAX_WAKE_WORD:
         raise ContractError(f"a wake word is 1 to {MAX_WAKE_WORD} characters")
+    if not _TOKENS.search(tidy):
+        raise ContractError("a wake word has a letter or a digit")
     return tidy
 
 
@@ -544,7 +553,7 @@ class WakeWord:
     ) -> "WakeWord":
         """The word and variants with their spaces tidied; a variant that repeats the word or another variant, whatever
         its case, is dropped. `ContractError` when a word is empty or longer than 64 characters, or when there are more
-        than 10 variants."""
+        than 10 variants, or when a word has no letter nor digit."""
         word = _tidy(word)
         kept: list[str] = []
         for variant in map(_tidy, variants):
@@ -553,6 +562,23 @@ class WakeWord:
         if len(kept) > MAX_VARIANTS:
             raise ContractError(f"a wake word has at most {MAX_VARIANTS} variants")
         return cls(word=word, variants=tuple(kept), sensitivity=sensitivity)
+
+    def called(self, text: str) -> str:
+        """`text` from after the first word or variant said within its first `LEAD_WORDS` words, and the pause after
+        it: whoever said it called the assistant, and what came before it was heard before the call. Whole words
+        match, whatever their case and accents, so a word that only starts the same is kept ("Riche idée"); another
+        spelling is a variant to add. Empty when nothing was said after it; `text` unchanged without it."""
+        tokens = list(_TOKENS.finditer(text))
+        heard = [folded(t.group()) for t in tokens]
+        spellings = ([folded(t) for t in _TOKENS.findall(said)] for said in (self.word, *self.variants))
+        words = [word for word in spellings if word]  # a device may report one without a word in it
+        for start in range(LEAD_WORDS + 1):
+            for word in words:
+                end = start + len(word)
+                if heard[start:end] == word:
+                    rest = _AFTER.sub("", text[tokens[end - 1].end() :])
+                    return rest if _TOKENS.search(rest) else ""
+        return text
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
