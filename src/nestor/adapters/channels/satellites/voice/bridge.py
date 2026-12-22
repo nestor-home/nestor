@@ -152,6 +152,7 @@ class AssistantBridge(FrameProcessor):
       and nothing playing, for `quiet_s`.
     - The reply's signals (`Signal`) are shown by `signal`, on the device: heard, done, failed. A quick action done
       without a word (`Signal.DONE`) keeps the conversation open as an answer does.
+    - A reply's first words, or the sign of a quick action done, tell the gate its turn is answered (`replying`).
     - `shown`, when given, receives the words of each reply and announcement as they go to the
       synthesis (a satellite with a screen shows what it says).
     """
@@ -343,6 +344,8 @@ class AssistantBridge(FrameProcessor):
             try:
                 async for chunk in reply.speech():
                     await begin()
+                    if chunk is Signal.DONE or (isinstance(chunk, str) and chunk.strip()):
+                        self._gate.replying(start.id)  # its turn is answered: `heard` alone may end in silence
                     if isinstance(chunk, Signal):
                         self._signalled(chunk, start)
                     else:

@@ -289,7 +289,6 @@ journal-satellite-slept = { $device } n'écoute plus ({ $room }) : { $reason ->
         [yes] plus rien n'a été dit
        *[no] personne n'a parlé
     }
-    [done] action rapide faite
     [cancelled] coupé sur l'appareil
    *[lost] connexion perdue
 }

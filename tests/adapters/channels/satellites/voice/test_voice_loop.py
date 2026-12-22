@@ -597,23 +597,21 @@ async def test_talk_not_said_to_the_assistant_does_not_keep_the_conversation_ope
 
 
 @needs_say
-async def test_a_quick_action_done_at_a_glance_puts_the_device_to_sleep_at_once() -> None:
-    """W8: woken for one request, done without a word: the device shows it, then sleeps at once (`done`), without
-    waiting `idle_s` or turning to a conversation."""
+async def test_a_quick_action_done_keeps_the_device_listening_at_a_glance() -> None:
+    """W8: done without a word, the request is answered: the device listens on for `idle_s`, at a glance, then sleeps
+    with nothing more said (`no_speech`)."""
     order = say(0.5, "Allume la lumière.")
     transport = ReplayTransport([order], tail_s=4)
     link = FakeLink(AUDIO_CAPTURE, AUDIO_PLAYBACK, ACKNOWLEDGE, clock=transport.clock)
     stt = ScriptedSTT(transport, ["Allume la lumière."])
-    async with serving(FakeAssistant([Signal.DONE]), stt, ToneTTS(transport.clock), idle_s=30) as room:
+    async with serving(FakeAssistant([Signal.DONE]), stt, ToneTTS(transport.clock), idle_s=2.0) as room:
         await converse(room, transport, link, woken_at=0.3)
 
     [(shown, _)] = [(t, m) for t, m in link.timed if m == wire.AcknowledgeIntent(meaning=Meaning.DONE)]
     [(told, sleep)] = [(t, m) for t, m in link.timed if isinstance(m, wire.SleepIntent)]
-    assert sleep == wire.SleepIntent(reason=SleepReason.DONE)
-    assert shown <= told < shown + 0.5, f"slept {told - shown:.2f} s after the acknowledgement"
+    assert sleep == wire.SleepIntent(reason=SleepReason.NO_SPEECH)
+    assert 1.9 <= told - shown < 2.7, f"slept {told - shown:.2f} s after the acknowledgement"
     assert not [m for m in link.sent if isinstance(m, wire.AttentionIntent)]
-    [asleep] = await link.journal.history(SatelliteSlept)
-    assert (asleep.reason, asleep.turn) == (Sleep.DONE, True)
 
 
 async def two_turns(answers: list[str | Signal]) -> tuple[FakeLink, ReplayTransport, list[Utterance]]:
@@ -630,29 +628,27 @@ async def two_turns(answers: list[str | Signal]) -> tuple[FakeLink, ReplayTransp
 
 @needs_say
 @pytest.mark.parametrize(
-    ("answers", "turned_after"),
-    [(["Il est midi. Tu veux un rappel ?", Signal.DONE], 0), (["Il est midi.", "Il fait beau."], 1)],
-    ids=["the answer asks", "a second turn answered"],
+    "second",
+    ["Il fera beau tout l'après-midi, avec un peu de vent le soir.", Signal.DONE],
+    ids=["words", "a quick action"],
 )
-async def test_the_device_turns_to_the_conversation_once_the_exchange_goes_on(
-    answers: list[str | Signal], turned_after: int
-) -> None:
-    """W8: a wake starts at a glance; the device is turned to the conversation once, when the first answer asks the
-    person something or a second turn is answered. Turned, a quick action done without a word keeps the conversation
-    open."""
-    link, transport, script = await two_turns(answers)
+async def test_the_device_turns_to_the_conversation_as_a_second_turn_is_answered(second: str | Signal) -> None:
+    """W8: a wake starts at a glance, even when the first answer asks something; the device is turned to the
+    conversation once, as soon as the answer to a second turn begins, before it is played to its end."""
+    link, transport, script = await two_turns(["Il est midi. Tu veux un rappel ?", second])
 
     [(at, intent)] = [(t, m) for t, m in link.timed if isinstance(m, wire.AttentionIntent)]
     assert intent == wire.AttentionIntent(attention=Attention.CONVERSATION)
-    played = transport.playback.sound_stops_after(script[turned_after].end_s + 0.2, min_gap_s=0.3)
-    assert played is not None and played - 0.1 <= at < played + 0.5, "not once the answer was played"
-    assert [m for m in link.sent if isinstance(m, wire.SleepIntent)] == [wire.SleepIntent(reason=SleepReason.NO_SPEECH)]
+    assert at > script[1].end_s, "turned before the second turn"
+    if isinstance(second, str):
+        answered = transport.playback.sound_stops_after(script[1].end_s + 0.2, min_gap_s=0.3)
+        assert answered is not None and at < answered - 1.0, "turned only once the answer was played"
 
 
 @needs_say
 async def test_a_turn_the_assistant_keeps_silent_on_never_turns_the_device_to_the_conversation() -> None:
     """W8: talk heard aside, which the assistant does not answer, is no second turn."""
-    link, _, _ = await two_turns(["Il est midi.", ""])
+    link, _, _ = await two_turns(["Il est midi. Tu veux un rappel ?", ""])
 
     assert not [m for m in link.sent if isinstance(m, wire.AttentionIntent)]
 

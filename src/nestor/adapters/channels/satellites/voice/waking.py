@@ -9,12 +9,12 @@ interruptions included. The gate also decides when the conversation ends, and ho
   says someone speaks near it, for at most one more `listen_s` (a television keeps talking); otherwise it sleeps again
   (`intent.sleep {no_speech}`), without a turn or a call to the model. The first turn after a wake is said to the
   assistant: the window waits for it to end and be answered;
-- a wake starts at a glance. A quick action done without a word ends it at once (`intent.sleep {done}`). The device
-  turns to the conversation (`intent.attention {conversation}`, once) when the first answer asks the person something
-  or a second turn is answered;
+- a wake starts at a glance. The device turns to the conversation (`intent.attention {conversation}`, once) as soon as
+  the answer to a second turn begins (`replying`): its first words or the sign of a quick action done. A turn the
+  assistant keeps silent on never turns it;
 - once answered, the conversation stays open: it ends with nothing said to the assistant (`no_speech`) after
-  `question_s` when the answer asks the person something, after `idle_s` otherwise (a wordless acknowledgement in
-  conversation too), or when the person or the model closes it (`end`, then `intent.sleep {ended}` once the goodbye is
+  `question_s` when the answer asks the person something, after `idle_s` otherwise (a wordless acknowledgement
+  too), or when the person or the model closes it (`end`, then `intent.sleep {ended}` once the goodbye is
   played; the person speaking again before that keeps it open). Only an answer opens the window again. What is heard
   now may not be said to the assistant (`answered`): a television, people talking to each other. Their speech does
   not stop the window: someone speaking when it runs out holds it for at most one more `listen_s`, long enough for a
@@ -64,6 +64,7 @@ class WakeGate(FrameProcessor, WakeListener):
         self._wordless: int | None = None  # a reply that answered with a sign, not words: an answer all the same
         self._ending: int | None = None  # the conversation was closed by the reply starting with this frame's id
         self._questions: set[int] = set()  # the announcements whose answer may be heard, by their start frame's id
+        self._replied: set[int] = set()  # the replies that answered a turn since the wake, by their start frame's id
         self._bot_speaking = False
         self._spoke_at = -math.inf  # when the core last heard someone stop speaking, on the loop's clock (inf: speaks)
 
@@ -129,6 +130,15 @@ class WakeGate(FrameProcessor, WakeListener):
         self._reply = response
         await self._pause()
 
+    def replying(self, response: int) -> None:
+        """The reply starting with the frame `response` gives its first words, or the sign of a quick action done: its
+        turn is answered. The answer to a second turn since the wake turns the device to the conversation (W8)."""
+        if response in self._replied:
+            return
+        self._replied.add(response)
+        if len(self._replied) == 2:
+            self._wake.converse()
+
     def acknowledged(self, response: int) -> None:
         """The reply starting with the frame `response` answered with a sign (a quick action done), not words."""
         self._wordless = response
@@ -148,26 +158,19 @@ class WakeGate(FrameProcessor, WakeListener):
     async def played(self, response: int, text: str) -> None:
         """The response starting with the frame `response` was played to its end. The reply to the turn opens the
         window again, longer when it asks the person something, unless it said nothing (the turn was not said to the
-        assistant: the window runs on as it was) or the conversation was closed. At a glance, the first answer that
-        asks, or a second answer, turns the device to the conversation; a quick action done without a word puts it to
-        sleep. An announcement asking a question of the person known to be there opens the microphone. Any other
-        announcement leaves it as it is (one may end just as the device wakes)."""
+        assistant: the window runs on as it was) or the conversation was closed. An announcement asking a question of
+        the person known to be there opens the microphone. Any other announcement leaves it as it is (one may end just
+        as the device wakes)."""
         answerable = response in self._questions
         self._questions.clear()  # one at a time: an earlier one cut before its end is forgotten
         if response == self._reply:
             self._reply = None
             if self._ending == response:
                 await self._wake.sleep(Sleep.ENDED)
-            elif (said := bool(text.strip())) or response == self._wordless:
-                question, first = asks(text), not self._answered
+            elif text.strip() or response == self._wordless:
                 self._answered = True
-                if not first or question:
-                    self._wake.converse()
-                elif not said:  # a quick action done at a glance: nothing more is expected
-                    await self._wake.sleep(Sleep.DONE)
-                    return
                 await self.push_frame(WakeFrame(awake=True))
-                await self._run(self._question_s if question else self._idle_s)
+                await self._run(self._question_s if asks(text) else self._idle_s)
             else:
                 await self._resume()
         elif answerable and asks(text):
@@ -177,6 +180,7 @@ class WakeGate(FrameProcessor, WakeListener):
         if by is not Wake.LISTEN and self._bot_speaking:
             await self.broadcast_interruption()  # the word said over the assistant cuts it, as speech would
         self._first_audio, self._answered, self._ending, self._spoke_at = True, False, None, -math.inf
+        self._replied.clear()
         await self.push_frame(WakeFrame(awake=True))
         await self._run(self._listen_s + REACH_S)  # until its first audio, which starts the window anew
 

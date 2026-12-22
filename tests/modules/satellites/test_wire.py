@@ -105,7 +105,7 @@ MESSAGES: list[wire.Message] = [
     wire.WakeCancelled(),
     wire.ListenIntent(),
     wire.AcknowledgeIntent(meaning=Meaning.DONE),
-    wire.SleepIntent(reason=SleepReason.DONE),
+    wire.SleepIntent(reason=SleepReason.NO_SPEECH),
     wire.AttentionIntent(attention=Attention.CONVERSATION),
 ]
 

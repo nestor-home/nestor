@@ -287,7 +287,6 @@ journal-satellite-slept = { $device } stopped listening ({ $room }): { $reason -
         [yes] nothing more was said
        *[no] nobody spoke
     }
-    [done] quick action done
     [cancelled] cut on the device
    *[lost] connection lost
 }

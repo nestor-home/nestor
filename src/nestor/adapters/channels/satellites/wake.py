@@ -4,12 +4,11 @@ A device is asleep from its welcome: whatever audio it sends is dropped before t
 wakes when it says so (`observation.wake`): its word, a person's action on it, or `intent.listen` it took to hear the
 answer to the question the core just said (a device ignores one it may not take, W5: unconfirmed, nothing opens). A
 wake while its audio is down opens nothing: the core could not hear it, so the device is told to sleep again. It
-sleeps when the core says so (`intent.sleep`: the conversation was closed, nothing was said to the assistant, or a
-quick action was done at a glance), when the person cuts it (`observation.wake.cancelled`), or when its link or its
-audio goes down. Every change is journaled (`satellite.woke`, `satellite.slept`, `satellite.audio.*`), so a false
-wake reads directly in the journal.
+sleeps when the core says so (`intent.sleep`: the conversation was closed, or nothing was said to the assistant),
+when the person cuts it (`observation.wake.cancelled`), or when its link or its audio goes down. Every change is
+journaled (`satellite.woke`, `satellite.slept`, `satellite.audio.*`), so a false wake reads directly in the journal.
 
-Each wake starts at a glance; the core turns the device to the conversation once, when the exchange goes on
+Each wake starts at a glance; the core turns the device to the conversation once, when a second turn is answered
 (`intent.attention {conversation}`, W8).
 
 The voice session of the device (`listener`) follows the changes: it shows them on the body, decides when the
@@ -125,7 +124,7 @@ class Wakefulness:
             await self.listener.slept(reason)
 
     def converse(self) -> None:
-        """The exchange goes on: the device gives the conversation its full attention, once per wake (W8)."""
+        """A second turn is answered: the device gives the conversation its full attention, once per wake (W8)."""
         if not self.awake or self._conversing:
             return
         self._conversing = True
