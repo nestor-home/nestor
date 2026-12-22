@@ -8,8 +8,8 @@ sleeps when the core says so (`intent.sleep`: the conversation was closed, or no
 when the person cuts it (`observation.wake.cancelled`), or when its link or its audio goes down. Every change is
 journaled (`satellite.woke`, `satellite.slept`, `satellite.audio.*`), so a false wake reads directly in the journal.
 
-Each wake starts at a glance; the core turns the device to the conversation once, when a second turn is answered
-(`intent.attention {conversation}`, W8).
+The core asks the device for its full attention once per wake, when a second turn is answered (`intent.attention`,
+W8).
 
 The voice session of the device (`listener`) follows the changes: it shows them on the body, decides when the
 conversation ends, and cuts a reply when the person cut the listening.
@@ -22,7 +22,6 @@ from collections.abc import Callable
 
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
-    Attention,
     AudioEnd,
     Satellite,
     SatelliteAudioConnected,
@@ -133,7 +132,7 @@ class Wakefulness:
         if not self.awake or self._conversing:
             return
         self._conversing = True
-        self._send(wire.AttentionIntent(attention=Attention.CONVERSATION))
+        self._send(wire.AttentionIntent())
 
     def listen(self) -> None:
         """Ask the device to hear the answer to the question just played (C9), when it hears and the household lets

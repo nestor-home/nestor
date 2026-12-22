@@ -9,7 +9,6 @@ from nestor.core import Capability, ContractError
 from nestor.modules.behavior import Behavior, Expression
 from nestor.modules.satellites import (
     TOOLS,
-    Attention,
     Device,
     DeviceTool,
     Manifest,
@@ -106,7 +105,7 @@ MESSAGES: list[wire.Message] = [
     wire.ListenIntent(),
     wire.AcknowledgeIntent(meaning=Meaning.DONE),
     wire.SleepIntent(reason=SleepReason.NO_SPEECH),
-    wire.AttentionIntent(attention=Attention.CONVERSATION),
+    wire.AttentionIntent(),
 ]
 
 

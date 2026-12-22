@@ -33,7 +33,7 @@ from nestor.core import PersonId
 from nestor.core.i18n import Locale, among
 from nestor.modules.channels import Address, Assistant, InboundMessage, Reply, Sender, Signal
 from nestor.modules.identity import Heard
-from nestor.modules.satellites import Attention, Sleep, Wake, wire
+from nestor.modules.satellites import Sleep, Wake, wire
 from nestor.testing.channels import ScriptedAssistant
 
 from .doubles import FakeLink
@@ -485,7 +485,7 @@ async def test_the_device_turns_to_the_conversation_on_a_second_turn_not_a_turn_
     await run_test(Pipeline([gate, bridge, played]), frames_to_send=[*frames, turn("salon"), SleepFrame(0.3)])
 
     attention = [m for m in link.sent if isinstance(m, wire.AttentionIntent)]
-    assert attention == ([wire.AttentionIntent(attention=Attention.CONVERSATION)] if turned else [])
+    assert attention == ([wire.AttentionIntent()] if turned else [])
 
 
 class _Done(Reply):

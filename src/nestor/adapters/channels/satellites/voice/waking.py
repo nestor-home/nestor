@@ -11,8 +11,8 @@ interruptions included. The gate also decides when the conversation ends, and ho
   assistant: the window waits for it to end and be answered. After a wake by the word, the audio starts with the word,
   whole (W3): the word said at the start of that turn is not said to the assistant (`said`), and a turn that only
   called it opens nothing: the window goes on;
-- a wake starts at a glance. The device turns to the conversation (`intent.attention {conversation}`, once) as soon as
-  the answer to a second turn begins (`replying`): its first words or the sign of a quick action done. A turn the
+- the device is asked for its full attention (`intent.attention`, once per wake) as soon as the answer to a second
+  turn begins (`replying`): its first words or the sign of a quick action done. A turn the
   assistant keeps silent on never turns it;
 - once answered, the conversation stays open: it ends with nothing said to the assistant (`no_speech`) after
   `question_s` when the answer asks the person something, after `idle_s` otherwise (a wordless acknowledgement

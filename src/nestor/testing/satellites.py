@@ -3,7 +3,7 @@
 `ProtocolProbe` plays the core on one link of the satellite under test, once the gateway accepted its
 `hello`: it answers `welcome`, sends one intent of each kind the device may receive
 (`intent.identify` only to a device allowed `device.identify`, `intent.acknowledge` of each meaning only to one
-allowed `device.acknowledge`, `intent.attention` of each level only to one allowed `audio.capture`, `intent.text` only
+allowed `device.acknowledge`, `intent.attention` only to one allowed `audio.capture`, `intent.text` only
 to one allowed `text.display`, `intent.update` for a version it never reported only to one allowed `device.update`)
 and expects each to be acknowledged in time, and checks that every message it receives, observations
 and typed text included, follows the contract and what the device was allowed. A device allowed
@@ -30,7 +30,6 @@ from nestor.modules.satellites import (
     TEXT_DISPLAY,
     UPDATE,
     VIDEO_CAPTURE,
-    Attention,
     Manifest,
     Meaning,
     MediaRelay,
@@ -166,7 +165,7 @@ def _intents_for(capabilities: frozenset[Capability]) -> list[wire.Message]:
     if ACKNOWLEDGE in capabilities:
         intents += [wire.AcknowledgeIntent(meaning=meaning) for meaning in Meaning]
     if AUDIO_CAPTURE in capabilities:
-        intents += [wire.AttentionIntent(attention=attention) for attention in Attention]
+        intents.append(wire.AttentionIntent())
     if TEXT_DISPLAY in capabilities:
         intents.append(wire.TextIntent(text="Hello."))
     if UPDATE in capabilities:
@@ -179,8 +178,6 @@ def _named(intent: wire.Message) -> str:
     """The intent as a check names it: with the value it shows, when there are several."""
     if isinstance(intent, wire.AcknowledgeIntent):
         return f"{intent.message_type} {intent.meaning}"
-    if isinstance(intent, wire.AttentionIntent):
-        return f"{intent.message_type} {intent.attention}"
     return intent.message_type
 
 

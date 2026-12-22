@@ -30,7 +30,6 @@ from nestor.modules.satellites import (
     AUDIO_PLAYBACK,
     DIRECT,
     TEXT_DISPLAY,
-    Attention,
     Meaning,
     SatelliteAudioConnected,
     SatelliteAudioDisconnected,
@@ -598,9 +597,9 @@ async def test_talk_not_said_to_the_assistant_does_not_keep_the_conversation_ope
 
 
 @needs_say
-async def test_a_quick_action_done_keeps_the_device_listening_at_a_glance() -> None:
-    """W8: done without a word, the request is answered: the device listens on for `idle_s`, at a glance, then sleeps
-    with nothing more said (`no_speech`)."""
+async def test_a_quick_action_done_keeps_the_device_listening() -> None:
+    """W8: done without a word, the request is answered: the device listens on for `idle_s`, without full attention,
+    then sleeps with nothing more said (`no_speech`)."""
     order = say(0.5, "Allume la lumière.")
     transport = ReplayTransport([order], tail_s=4)
     link = FakeLink(AUDIO_CAPTURE, AUDIO_PLAYBACK, ACKNOWLEDGE, clock=transport.clock)
@@ -671,12 +670,12 @@ async def two_turns(answers: list[str | Signal]) -> tuple[FakeLink, ReplayTransp
     ids=["words", "a quick action"],
 )
 async def test_the_device_turns_to_the_conversation_as_a_second_turn_is_answered(second: str | Signal) -> None:
-    """W8: a wake starts at a glance, even when the first answer asks something; the device is turned to the
+    """W8: one answer does not ask for full attention, even when it asks something; the device is turned to the
     conversation once, as soon as the answer to a second turn begins, before it is played to its end."""
     link, transport, script = await two_turns(["Il est midi. Tu veux un rappel ?", second])
 
     [(at, intent)] = [(t, m) for t, m in link.timed if isinstance(m, wire.AttentionIntent)]
-    assert intent == wire.AttentionIntent(attention=Attention.CONVERSATION)
+    assert intent == wire.AttentionIntent()
     assert at > script[1].end_s, "turned before the second turn"
     if isinstance(second, str):
         answered = transport.playback.sound_stops_after(script[1].end_s + 0.2, min_gap_s=0.3)

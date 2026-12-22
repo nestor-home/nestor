@@ -585,13 +585,6 @@ class SleepReason(StrEnum):
     NO_SPEECH = "no_speech"  # nothing was said to the assistant within the listening window
 
 
-class Attention(StrEnum):
-    """How far a device turns to the person since its wake (`intent.attention`)."""
-
-    GLANCE = "glance"  # a light, quick sign: woken for one request, ready to sleep again; every wake starts there
-    CONVERSATION = "conversation"  # a second turn is answered: full attention, until it sleeps
-
-
 class Sleep(StrEnum):
     """Why a device's microphone closed to the conversation, as the journal tells it."""
 
