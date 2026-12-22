@@ -13872,7 +13872,7 @@
                   }
                 ],
                 "title": "Assist first",
-                "help": "What Home Assistant's own agent understands without a language model (lights, timers) is done there at once, on a device that can show it was done (a nod, a chime); the rest goes to the model, and so does anything among the actions to confirm. Only with Home Assistant's own actions server."
+                "help": "What Home Assistant's own agent understands without a language model (lights, timers) is done there at once, on a device that can show it was done (a chime); the rest goes to the model, and so does anything among the actions to confirm. Only with Home Assistant's own actions server."
               }
             }
           },

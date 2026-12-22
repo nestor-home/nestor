@@ -8,10 +8,10 @@ the text is enough.
 """
 
 import re
-import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
+from nestor.core import folded
 from nestor.modules.conversation.ports import ContextProvider, Layer, MentionSource, Sections, TurnContext
 from nestor.modules.conversation.types import Mentioned
 from nestor.modules.household import Person
@@ -72,8 +72,7 @@ class Mentions(ContextProvider):
 def _key(name: str) -> str:
     """A name as it is compared: without case or accents, words joined by hyphens (`Salle à manger` →
     `salle-a-manger`)."""
-    plain = unicodedata.normalize("NFKD", name.casefold()).encode("ascii", "ignore").decode()
-    return "-".join(re.findall(r"[a-z0-9_]+", plain.replace("_", "-")))
+    return "-".join(re.findall(r"[a-z0-9_]+", folded(name).replace("_", "-")))
 
 
 def _unique(handle: str, taken: set[str]) -> str:

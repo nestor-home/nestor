@@ -13,7 +13,7 @@ from datetime import datetime, time, timedelta
 from enum import StrEnum
 from typing import Any
 
-from nestor.core import Capability, ContractError, Day, PersonId
+from nestor.core import Capability, ContractError, Day, PersonId, folded
 from nestor.modules.behavior import EXPRESSION, HEAD_MOTION
 from nestor.modules.home import Presence
 
@@ -30,7 +30,7 @@ AUDIO_PLAYBACK = Capability("audio.playback")
 AUDIO = frozenset({AUDIO_CAPTURE, AUDIO_PLAYBACK})  # either one: the device exchanges audio over WebRTC
 PERSON_DETECTION = Capability("vision.person_detection")
 SPEECH_ACTIVITY = Capability("audio.speech_activity")
-# it shows the signals of a turn without a word (`intent.acknowledge`): a thinking cue, a nod or a chime, an error tone
+# it shows the signals of a turn without a word (`intent.acknowledge`): a thinking sound, a chime, an error tone
 ACKNOWLEDGE = Capability("device.acknowledge")
 IDENTIFY = Capability("device.identify")  # it can make itself noticed (blink, wiggle, chime): an aid, never a proof
 UPDATE = Capability("device.update")  # it can install a newer version of its own software, on a person's request
@@ -483,6 +483,11 @@ def same_word(a: str, b: str) -> bool:
     return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
 
 
+_TOKENS = re.compile(r"[\w'\u2019-]+")
+_CALLS = frozenset({"hey", "he", "dis", "ok", "okay"})  # said before a name to call someone
+_AFTER = re.compile(r"^[\s,.;:!?…]+")  # what follows a name said alone: a pause, written as punctuation
+
+
 def _tidy(word: str) -> str:
     tidy = " ".join(word.split())
     if not 0 < len(tidy) <= MAX_WAKE_WORD:
@@ -551,6 +556,22 @@ class WakeWord:
         if len(kept) > MAX_VARIANTS:
             raise ContractError(f"a wake word has at most {MAX_VARIANTS} variants")
         return cls(word=word, variants=tuple(kept), sensitivity=sensitivity)
+
+    def called(self, text: str) -> str:
+        """`text` without the word or one of its variants said at its very start, with what follows it to the next
+        word, and a call before it ("hey", "dis", "ok"): whoever said it called the assistant. Whole words match,
+        whatever their case and accents, so a word that only starts the same is kept ("Riche idée"); another spelling
+        is a variant to add. Empty when the word was all that was said; `text` unchanged when it does not start with
+        the word."""
+        tokens = list(_TOKENS.finditer(text))
+        heard = [folded(t.group()) for t in tokens]
+        starts = (0, 1) if heard and heard[0] in _CALLS else (0,)
+        for word in ([folded(t) for t in _TOKENS.findall(said)] for said in (self.word, *self.variants)):
+            for start in starts:
+                end = start + len(word)
+                if heard[start:end] == word:
+                    return _AFTER.sub("", text[tokens[end - 1].end() :])
+        return text
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

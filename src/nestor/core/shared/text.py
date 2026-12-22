@@ -1,7 +1,8 @@
 """Text cut to fit where people read it, sizes and durations as they read them, and the words that tell what a text
-is about."""
+is about, and words compared as spelt."""
 
 import re
+import unicodedata
 
 _WORD = re.compile(r"[a-z0-9]+")
 _STEM = 5  # words compared on their first letters: "notified" finds "notifications"
@@ -11,6 +12,11 @@ _COMMON = frozenset(  # words of any question
         "the and for you your can could would with what how does into from that this are not use has have its any",
     )
 )
+
+
+def folded(text: str) -> str:
+    """`text` whatever its case and accents: "Été" → "ete"."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
 
 
 def shorten(text: str, limit: int) -> str:

@@ -8,7 +8,8 @@ pause, then at its end), the answer is usually there; the bridge waits for it a 
 It also tells the turn detection whose voice the room's speech is, for the conversation to follow one person. The
 first voice answered since the wake is followed until the device sleeps (`VoiceFollowedFrame`); the next wake follows
 whoever is answered first then. Each speech heard outside a turn meanwhile is compared with it once enough of it is
-in (`Assistant.other_voice_after_s`), and told (`VoiceToldFrame`): the assistant says whether it is surely another
+in (`Assistant.other_voice_after_s`), and told (`VoiceToldFrame`, to the turn detection and to the wake gate, whose
+window it then does not hold): the assistant says whether it is surely another
 voice (`Assistant.other_voice`, calibrated for the voice model). Shorter speech, or speech whose voice is not told, is
 nobody else's.
 """
@@ -171,7 +172,7 @@ class VoiceListener(FrameProcessor):
 
     async def _tell(self, *, other: bool) -> None:
         self._telling, self._other = False, other
-        await self.push_frame(VoiceToldFrame(other=other))
+        await self.broadcast_frame(VoiceToldFrame, other=other)
 
     def _cancel_check(self) -> None:
         checking, self._checking = self._checking, None

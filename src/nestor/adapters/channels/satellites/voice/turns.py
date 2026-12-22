@@ -42,6 +42,7 @@ from pipecat.utils.string import TextPartForConcatenation, concatenate_aggregate
 
 from nestor.adapters.channels.satellites.settings import TurnSettings
 from nestor.adapters.channels.satellites.voice.listener import VoiceFollowedFrame, VoiceToldFrame
+from nestor.adapters.channels.satellites.voice.waking import loop_now
 from nestor.modules.channels.acknowledgements import is_acknowledgement
 
 
@@ -91,7 +92,7 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
             return await self._told(frame.other)
         elif isinstance(frame, VADUserStartedSpeakingFrame):
             self._cancel_timer()
-            self._speech_from = _now()
+            self._speech_from = loop_now()
             if self._holds():
                 if not self._held:  # not already held on its first words
                     self._held, self._worded, self._other = True, False, None
@@ -134,7 +135,9 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
             await self.report_user_turn_started()
             return ProcessFrameResult.STOP
         elif self._speech_from is not None:  # still speaking over the assistant: for as long as it would have to
-            self._timer = asyncio.create_task(self._interrupt_if_long(self._speech_from + self._long_speech_s - _now()))
+            self._timer = asyncio.create_task(
+                self._interrupt_if_long(self._speech_from + self._long_speech_s - loop_now())
+            )
         return ProcessFrameResult.CONTINUE
 
     async def _interrupt_if_long(self, after_s: float) -> None:
@@ -146,10 +149,6 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
         timer, self._timer = self._timer, None
         if timer is not None and timer is not asyncio.current_task():
             timer.cancel()
-
-
-def _now() -> float:
-    return asyncio.get_running_loop().time()
 
 
 class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
