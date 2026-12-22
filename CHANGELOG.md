@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.25.0](https://github.com/nestor-home/nestor/compare/v0.24.0...v0.25.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* a satellite may do what it declares each time it connects, except what a person withheld ([#400](https://github.com/nestor-home/nestor/issues/400))
+
+### Features
+
+* full attention once a conversation goes on, the wake word is a call ([#398](https://github.com/nestor-home/nestor/issues/398)) ([0d8f347](https://github.com/nestor-home/nestor/commit/0d8f3476a89724f1b0acec21a391e039b62d0c45))
+
+
+### Bug Fixes
+
+* a satellite may do what it declares each time it connects, except what a person withheld ([#400](https://github.com/nestor-home/nestor/issues/400)) ([14079a5](https://github.com/nestor-home/nestor/commit/14079a5517231d6b20a5a49cd68223dc8004132c))
+* a tool that closes the conversation is the turn's last word ([#396](https://github.com/nestor-home/nestor/issues/396)) ([dffee04](https://github.com/nestor-home/nestor/commit/dffee0442119c17ede6240584fcc5a25065c4368))
+* a written answer that is only the silence marker sends nothing ([#394](https://github.com/nestor-home/nestor/issues/394)) ([8384170](https://github.com/nestor-home/nestor/commit/8384170e043b2f9a5e695dbda5f5ef63fc9a87da))
+
 ## [0.24.0](https://github.com/nestor-home/nestor/compare/v0.23.0...v0.24.0) (2026-12-21)
 
 
