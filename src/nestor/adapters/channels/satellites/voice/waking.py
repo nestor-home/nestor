@@ -64,7 +64,7 @@ class WakeGate(FrameProcessor, WakeListener):
         self._wordless: int | None = None  # a reply that answered with a sign, not words: an answer all the same
         self._ending: int | None = None  # the conversation was closed by the reply starting with this frame's id
         self._questions: set[int] = set()  # the announcements whose answer may be heard, by their start frame's id
-        self._replied: set[int] = set()  # the replies that answered a turn since the wake, by their start frame's id
+        self._replied: set[int] = set()  # the turns answered since the wake (`replying`)
         self._bot_speaking = False
         self._spoke_at = -math.inf  # when the core last heard someone stop speaking, on the loop's clock (inf: speaks)
 
@@ -130,12 +130,13 @@ class WakeGate(FrameProcessor, WakeListener):
         self._reply = response
         await self._pause()
 
-    def replying(self, response: int) -> None:
-        """The reply starting with the frame `response` gives its first words, or the sign of a quick action done: its
-        turn is answered. The answer to a second turn since the wake turns the device to the conversation (W8)."""
-        if response in self._replied:
+    def replying(self, turn: int) -> None:
+        """A reply gives its first words, or the sign of a quick action done: its turn (the start frame's id of its
+        first reply) is answered. The answer to a second turn since the wake turns the device to the conversation
+        (W8)."""
+        if turn in self._replied:
             return
-        self._replied.add(response)
+        self._replied.add(turn)
         if len(self._replied) == 2:
             self._wake.converse()
 

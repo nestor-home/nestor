@@ -33,7 +33,7 @@ from nestor.core import PersonId
 from nestor.core.i18n import Locale, among
 from nestor.modules.channels import Address, Assistant, InboundMessage, Reply, Sender, Signal
 from nestor.modules.identity import Heard
-from nestor.modules.satellites import Sleep, Wake
+from nestor.modules.satellites import Attention, Sleep, Wake, wire
 from nestor.testing.channels import ScriptedAssistant
 
 from .doubles import FakeLink
@@ -454,6 +454,29 @@ async def test_an_announcement_ending_as_the_device_wakes_leaves_it_listening() 
     await wake.wake(Wake.WORD, word="hey jarvis", score=0.9)
     await gate.played(announced.id, "Ta lessive est terminée.")
     assert wake.awake
+
+
+@pytest.mark.parametrize(
+    ("heard", "turned"), [(False, False), (True, True)], ids=["one turn said in two goes", "two turns"]
+)
+async def test_the_device_turns_to_the_conversation_on_a_second_turn_not_a_turn_said_in_two_goes(
+    heard: bool, turned: bool
+) -> None:
+    """W8: words that go on with a reply nothing of which was heard are the same turn; once part of it was heard,
+    the next words are a second turn, which turns the device to the conversation as its answer begins."""
+    link = FakeLink()
+    await link.wake.audio(True)
+    await link.wake.wake(Wake.MANUAL)
+    gate = WakeGate(link.wake, listen_s=60, idle_s=60, question_s=60)
+    played = PlayedText(gate.played)
+    bridge = AssistantBridge(_Patient(_Talking), address=ROOM, device=DEVICE, played=played, gate=gate,
+                             language=HeardLanguage(lambda code: None))  # fmt: skip
+    heard_frames = [TTSTextFrame("Réponse", "word")] if heard else []  # played behind the speaker
+    frames = [turn("Allume la lumière du"), SleepFrame(0.1), *heard_frames, SleepFrame(0.05), InterruptionFrame()]
+    await run_test(Pipeline([gate, bridge, played]), frames_to_send=[*frames, turn("salon"), SleepFrame(0.3)])
+
+    attention = [m for m in link.sent if isinstance(m, wire.AttentionIntent)]
+    assert attention == ([wire.AttentionIntent(attention=Attention.CONVERSATION)] if turned else [])
 
 
 class _Done(Reply):
