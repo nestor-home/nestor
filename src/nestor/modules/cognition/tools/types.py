@@ -173,7 +173,9 @@ class Tool:
     conversation on the person's own account needs nothing more; one in a turn nobody opened is still confirmed in
     writing (handing work to an executor with real power). `connection`, the connected account it acts on, by its
     id. `site`, when given, names what a call reads that anyone may see, for a surface that shows the assistant at
-    work (`Working.site`): the public site of a web page; nothing private, so a tool says it only of what is public."""
+    work (`Working.site`): the public site of a web page; nothing private, so a tool says it only of what is public.
+    `ends_turn`: once the round's calls ran, the model is not asked again, unless one of them failed (it says so);
+    what it wrote with the calls is its last message (closing a conversation: a goodbye, and nothing after it)."""
 
     spec: ToolSpec
     run: Callable[[Mapping[str, object], ToolContext], Awaitable[ToolOutput | Made]]
@@ -185,6 +187,7 @@ class Tool:
     connection: str | None = None
     site: Callable[[Mapping[str, object]], str | None] | None = None
     timeout_s: float = 60.0  # at most: past the turn's wait, it goes on in the background
+    ends_turn: bool = False
 
     @property
     def name(self) -> str:

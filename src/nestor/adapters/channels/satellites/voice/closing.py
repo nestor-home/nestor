@@ -27,7 +27,9 @@ class ConversationClosing(ToolProvider):
         return ()
 
     def tools_for(self, context: ToolContext) -> Sequence[Tool]:
-        return (Tool(spec=END, run=self._end, risk=Risk.WRITE),) if self._voice.listening(context.address) else ()
+        if not self._voice.listening(context.address):
+            return ()
+        return (Tool(spec=END, run=self._end, risk=Risk.WRITE, ends_turn=True),)
 
     async def _end(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
         await self._voice.end(context.address)
