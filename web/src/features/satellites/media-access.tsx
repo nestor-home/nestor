@@ -14,6 +14,7 @@ import { useT } from "@/i18n";
 import { tr } from "@/i18n/runtime";
 import { deviceName } from "@/lib/labels";
 import { useCan } from "@/lib/session";
+import { withMember } from "@/lib/utils";
 import { draftOf, PrivacyFields, PrivacyRules, privacyOf, privacyProblem } from "./camera-privacy";
 
 const names = (people: { name: string }[]) =>
@@ -111,13 +112,7 @@ function MediaAccessForm({
     if (!wrong) save.mutate();
   }
 
-  const toggle = (set: typeof setViewers, id: string) => (on: boolean) =>
-    set((current) => {
-      const next = new Set(current);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+  const toggle = (set: typeof setViewers, id: string) => (on: boolean) => set((current) => withMember(current, id, on));
 
   return (
     <form onSubmit={submit} className="grid gap-5" noValidate>

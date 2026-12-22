@@ -16,7 +16,9 @@ enrollment code refused that way stays usable. A person may ask a pending device
 through its next poll, or a paired one through its link: that only helps tell devices apart. Through its
 link, a person may also ask a paired device to install the newer version of its software it reported.
 
-Default deny: a device that is not paired, or was revoked, never authenticates. Pending pairings
+Default deny: a device that is not paired, or was revoked, never authenticates. A paired device may do what
+it declares each time it connects, so that an update of it applies by itself, except what a person withheld:
+that holds until it is paired again. Pending pairings
 live in memory (a restart asks devices to request again); paired satellites and the additions in
 progress are rebuilt from the journal, where only hashes are written.
 """
@@ -54,11 +56,14 @@ from nestor.modules.satellites.events import (
 from nestor.modules.satellites.types import (
     IDENTIFY,
     MAX_NAME,
+    TOOLS,
     UPDATE,
     Addition,
     AdditionStatus,
+    DeclaredCapability,
     Device,
     DeviceTool,
+    LinkEnd,
     Manifest,
     MediaAccess,
     PairingMethod,
@@ -68,12 +73,12 @@ from nestor.modules.satellites.types import (
     PendingPairing,
     Proof,
     Satellite,
-    Software,
     StartedAddition,
     UpdateState,
     UpdateStatus,
     WakeWordReport,
     check_room,
+    check_withheld,
 )
 
 TOKEN_PREFIX = "nst1_"
@@ -94,9 +99,9 @@ class Online(ABC):
         """Ask it to install `version` of its software and start again on it."""
 
     @abstractmethod
-    def revoke(self) -> None:
-        """Its pairing was revoked: end its link now, telling it to forget its token. Returns before the device
-        answered the close."""
+    def revoke(self, why: LinkEnd) -> None:
+        """Its pairing is over (`why`: revoked, or paired again): end its link now, telling it to forget its token.
+        Returns before the device answered the close."""
 
 
 class PairingRefused(ContractError):
@@ -215,7 +220,7 @@ class Pairing(Component):
 
     async def start(self) -> None:
         """Rebuild the paired satellites (the latest pairing of each device, unless revoked since, with
-        the software it last connected with, when it was last seen, who may watch or call it and how it last said it
+        what it last connected with, when it was last seen, who may watch or call it and how it last said it
         listens for the wake word) and the additions in progress."""
         history = await self.journal.history(
             SatellitePaired,
@@ -246,7 +251,7 @@ class Pairing(Component):
                     satellite = self._satellites[event.device_id]
                     self._satellites[event.device_id] = replace(satellite, awaits_answers=event.awaits)
                 case SatelliteConnected():
-                    self._declared(event.device_id, event.software, event.protocol)
+                    self._declared(event.device_id, _manifest(event))
                     self._seen[event.device_id] = event.at
                 case SatelliteDisconnected():
                     self._seen[event.device_id] = event.at
@@ -271,7 +276,8 @@ class Pairing(Component):
     async def set_access(self, device_id: str, access: MediaAccess, *, by: PersonId | None = None) -> Satellite:
         """Who of the household may watch the device or call through it, besides those whose role lets them on
         every device, and whether its camera may film; `KeyError` for an unknown device."""
-        satellite = replace(self._satellites[device_id], access=access)
+        if device_id not in self._satellites:
+            raise KeyError(device_id)
         await self.journal.publish(
             SatelliteMediaAccessSet(
                 source=self.name,
@@ -283,15 +289,17 @@ class Pairing(Component):
                 by=by,
             )
         )
-        self._satellites[device_id] = satellite
+        # as it is now: it may have linked, been paired again or revoked (`KeyError`) meanwhile
+        satellite = self._satellites[device_id] = replace(self._satellites[device_id], access=access)
         return satellite
 
     async def set_answers(self, device_id: str, awaits: bool, *, by: PersonId | None = None) -> None:
         """Whether the core may listen on the device for the answer to a question it says there unprompted;
         `KeyError` for an unknown device."""
-        satellite = replace(self._satellites[device_id], awaits_answers=awaits)
+        if device_id not in self._satellites:
+            raise KeyError(device_id)
         await self.journal.publish(SatelliteAnswersSet(source=self.name, device_id=device_id, awaits=awaits, by=by))
-        self._satellites[device_id] = satellite
+        self._satellites[device_id] = replace(self._satellites[device_id], awaits_answers=awaits)  # as it is now
 
     def pending(self) -> list[PendingPairing]:
         self._expire()
@@ -381,15 +389,15 @@ class Pairing(Component):
         code: str,
         *,
         by: PersonId | None = None,
-        capabilities: Iterable[Capability] | None = None,
+        withheld: Iterable[Capability] = (),
         pairing_id: str | None = None,
         method: PairingMethod | None = None,
         addition_id: str | None = None,
     ) -> Satellite:
-        """Confirm the device code a device presents. `capabilities` narrows what it may do (all it
-        declared by default); `method` says how the person got the code. With `pairing_id` (the request
-        the person typed the code on), a code presented by another device is refused. With
-        `addition_id`, the addition the person started gives its method, name, room and capabilities."""
+        """Confirm the device code a device presents. It may do all it declares, now and after an update, but what
+        is `withheld`; `method` says how the person got the code. With `pairing_id` (the request the person typed
+        the code on), a code presented by another device is refused. With `addition_id`, the addition the person
+        started gives its method, name and room, and what it withholds is withheld too."""
         await self._expire_additions()  # the last await before the claim: two approvals cannot interleave past it
         self._expire()
         addition = None
@@ -408,13 +416,11 @@ class Pairing(Component):
             request = None
         if request is None:
             raise PairingRefused("no device is waiting with this code (wrong or expired)", reason="wrong_code")
-        allowed = request.manifest.names if capabilities is None else request.manifest.names & set(capabilities)
+        refused = check_withheld(withheld, request.manifest.names)
         if addition is not None:
             addition = self._claim(addition, request.manifest.device.id)
-            if addition.capabilities is not None:
-                allowed = allowed & addition.capabilities
         request.status = PairingStatus.APPROVED  # taken now: an enrollment code sent meanwhile is refused
-        return await self._pair(request, allowed, Proof.DEVICE_CODE, method, by=by, addition=addition)
+        return await self._pair(request, Proof.DEVICE_CODE, method, by=by, addition=addition, withheld=refused)
 
     async def start_addition(
         self,
@@ -423,7 +429,7 @@ class Pairing(Component):
         by: PersonId | None = None,
         name: str | None = None,
         room: str | None = None,
-        capabilities: Iterable[Capability] | None = None,
+        withheld: Iterable[Capability] = (),
         ttl_s: float | None = None,
     ) -> StartedAddition:
         """A person starts adding a satellite. An enrollment method makes a single-use code, returned
@@ -436,6 +442,7 @@ class Pairing(Component):
             raise ContractError(f"a name is 1 to {MAX_NAME} characters")
         if len(self.additions()) >= self._max_additions:
             raise PairingRefused("too many additions are in progress: cancel one", reason="too_many_additions")
+        refused = check_withheld(withheld, (c for p in self.pending() for c in p.capabilities))
         code = None
         if method.proof is Proof.ENROLLMENT_CODE:
             hashes = {a.code_hash for a in self._additions.values()}
@@ -448,7 +455,7 @@ class Pairing(Component):
             code_hash=hash_code(code) if code is not None else None,
             name=name,
             room=check_room(room) if room is not None else None,
-            capabilities=tuple(sorted(set(capabilities))) if capabilities is not None else None,
+            withheld=tuple(sorted(refused)),
             created_by=by,
         )
         await self.journal.publish(event)
@@ -549,23 +556,30 @@ class Pairing(Component):
         return self._wakes.get(device_id)
 
     def tools(self, device_id: str) -> tuple[DeviceTool, ...]:
-        """The tools the device offers the model, as its link's `hello` declared them; none while it is offline."""
-        return self._tools.get(device_id, ())
+        """The tools the device offers the model, as its link's `hello` declared them; none while it is offline, or
+        when they were withheld."""
+        satellite = self._satellites.get(device_id)
+        return self._tools.get(device_id, ()) if satellite is not None and TOOLS in satellite.capabilities else ()
 
     def last_seen(self, device_id: str) -> datetime | None:
         """When the device last connected or disconnected; `None` when never since it was paired."""
         return self._seen.get(device_id)
 
     @contextlib.contextmanager
-    def online(self, device_id: str, online: Online, manifest: Manifest) -> Generator[None]:
-        """While a host holds a paired device's link: how to reach it. The software it declared in
-        `manifest` becomes the one known for it (its `SatelliteConnected` keeps it across restarts). A link that comes
-        up once its pairing was revoked (its token checked just before) is ended at once."""
-        if device_id not in self._satellites:
-            online.revoke()
+    def online(self, satellite: Satellite, online: Online, manifest: Manifest) -> Generator[None]:
+        """While a host holds the link of a paired device (`satellite`, as authenticated): how to reach it. What it
+        declared in `manifest` (its model, what it can do, its software) becomes what is known of it (its
+        `SatelliteConnected` keeps it across restarts). A link that comes up once the pairing it was authenticated with
+        is over is ended at once, and stands for nothing."""
+        device_id = satellite.id
+        current = self._satellites.get(device_id)
+        if current is None or current.token_hash != satellite.token_hash:
+            online.revoke(LinkEnd.REVOKED if current is None else LinkEnd.PAIRED_AGAIN)
+            yield
+            return
         self._online[device_id] = online
         self._tools[device_id] = manifest.tools
-        self._declared(device_id, manifest.software, manifest.protocol)
+        self._declared(device_id, manifest)
         self._seen[device_id] = self._clock()
         try:
             yield
@@ -590,7 +604,7 @@ class Pairing(Component):
         del self._satellites[device_id]
         self._wakes.pop(device_id, None)
         if (online := self._online.get(device_id)) is not None:  # its tools, its voice, its calls end with its link
-            online.revoke()
+            online.revoke(LinkEnd.REVOKED)
 
     # Inside.
 
@@ -605,9 +619,9 @@ class Pairing(Component):
             raise DeviceUnavailable("this satellite is not connected", reason="offline")
         return online
 
-    def _declared(self, device_id: str, software: Software, protocol: str) -> None:
+    def _declared(self, device_id: str, manifest: Manifest) -> None:
         if (satellite := self._satellites.get(device_id)) is not None:
-            self._satellites[device_id] = replace(satellite, software=software, protocol=protocol)
+            self._satellites[device_id] = satellite.declaring(manifest)
 
     async def _redeem(
         self,
@@ -646,20 +660,21 @@ class Pairing(Component):
 
     async def _approve_enrolled(self, request: _Request, addition: Addition, method: PairingMethod | None) -> None:
         request.status = PairingStatus.APPROVED  # taken now: a device code typed meanwhile is refused
-        names = request.manifest.names
-        allowed = names if addition.capabilities is None else names & addition.capabilities
-        await self._pair(request, allowed, Proof.ENROLLMENT_CODE, method, by=addition.created_by, addition=addition)
+        await self._pair(request, Proof.ENROLLMENT_CODE, method, by=addition.created_by, addition=addition)
 
     async def _pair(
         self,
         request: _Request,
-        allowed: frozenset[Capability] | set[Capability],
         proof: Proof,
         method: PairingMethod | None,
         *,
         by: PersonId | None,
         addition: Addition | None = None,
+        withheld: frozenset[Capability] = frozenset(),
     ) -> Satellite:
+        """`withheld`: besides what the addition withholds."""
+        if addition is not None:
+            withheld |= addition.withheld
         device = request.manifest.device
         if addition is not None and addition.room is not None:
             device = Device(device.id, device.model, addition.room, device.brand)
@@ -673,7 +688,8 @@ class Pairing(Component):
             source=self.name,
             pairing_id=request.ticket.id,
             device=device,
-            capabilities=tuple(sorted(allowed)),
+            capabilities=tuple(sorted(request.manifest.names)),
+            withheld=tuple(sorted(withheld)),
             token_hash=hash_token(token),
             proof=proof,
             method=method,
@@ -686,6 +702,8 @@ class Pairing(Component):
         await self.journal.publish(event)
         satellite = self._satellites[device.id] = _satellite(event)
         request.token, request.satellite = token, satellite
+        if (online := self._online.get(device.id)) is not None:  # linked by the replaced pairing, as that one allowed
+            online.revoke(LinkEnd.PAIRED_AGAIN)
         return satellite
 
     def _claim(self, addition: Addition, device_id: str) -> Addition:
@@ -729,13 +747,24 @@ def _satellite(event: SatellitePaired) -> Satellite:
         id=event.device.id,
         model=event.device.model,
         room=event.device.room,
-        capabilities=frozenset(event.capabilities),
+        declared=frozenset(event.capabilities),
+        withheld=frozenset(event.withheld),
         token_hash=event.token_hash,
         paired_at=event.at,
         brand=event.device.brand,
         software=event.software,
         protocol=event.protocol,
         name=event.name,
+    )
+
+
+def _manifest(event: SatelliteConnected) -> Manifest:
+    """What the device declared as it connected."""
+    return Manifest(
+        Device(event.device_id, event.model, event.room, event.brand),
+        tuple(DeclaredCapability(c) for c in event.capabilities),
+        protocol=event.protocol,
+        software=event.software,
     )
 
 
@@ -748,6 +777,6 @@ def _addition(event: SatelliteAdditionStarted) -> Addition:
         code_hash=event.code_hash,
         name=event.name,
         room=event.room,
-        capabilities=frozenset(event.capabilities) if event.capabilities is not None else None,
+        withheld=frozenset(event.withheld),
         created_by=event.created_by,
     )

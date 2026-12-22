@@ -113,6 +113,9 @@ capability-motion-head = head movements
 capability-device-identify = identification (light, motion or sound)
 capability-device-update = remote updates
 capability-device-tools = tools of its own
+capability-device-acknowledge = signs without a word (heard, done, failed)
+capability-media-indicator = light that shows when it films or calls
+capability-video-capture = camera
 
 # Pairing methods (`pairing-method-<method, dots as dashes>`), and what the person does.
 pairing-method-device_code-display = Code on its screen

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n";
+import { withMember } from "@/lib/utils";
 
 /** Which tools the assistant gets from this account, each with its risk, and whether writing asks first. */
 export function ToolSettings({ connection, editable }: { connection: ConnectionDetail; editable: boolean }) {
@@ -35,12 +36,7 @@ export function ToolSettings({ connection, editable }: { connection: ConnectionD
   });
 
   function toggle(name: string, on: boolean) {
-    setEnabled((current) => {
-      const next = new Set(current);
-      if (on) next.add(name);
-      else next.delete(name);
-      return next;
-    });
+    setEnabled((current) => withMember(current, name, on));
   }
 
   function submit(event: FormEvent) {

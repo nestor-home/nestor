@@ -4925,7 +4925,7 @@
           "satellites"
         ],
         "summary": "Pairing Methods",
-        "description": "Every pairing method, for a device that has not contacted Nestor yet.",
+        "description": "Every pairing method and what may be withheld, for a device that has not contacted Nestor yet.",
         "operationId": "pairingMethods",
         "responses": {
           "200": {
@@ -15340,19 +15340,12 @@
             ],
             "title": "Room"
           },
-          "capabilities": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capabilities"
+          "withheld": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Withheld"
           },
           "ttl_s": {
             "anyOf": [
@@ -15409,19 +15402,12 @@
             ],
             "title": "Room"
           },
-          "capabilities": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/CapabilityOut"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capabilities"
+          "withheld": {
+            "items": {
+              "$ref": "#/components/schemas/CapabilityOut"
+            },
+            "type": "array",
+            "title": "Withheld"
           },
           "candidates": {
             "items": {
@@ -15473,7 +15459,7 @@
           "stage",
           "name",
           "room",
-          "capabilities",
+          "withheld",
           "candidates",
           "device_id",
           "created_by",
@@ -15821,19 +15807,12 @@
               }
             ]
           },
-          "capabilities": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capabilities"
+          "withheld": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Withheld"
           }
         },
         "additionalProperties": false,
@@ -19872,12 +19851,20 @@
           },
           "recommended": {
             "$ref": "#/components/schemas/PairingMethod"
+          },
+          "withholdable": {
+            "items": {
+              "$ref": "#/components/schemas/CapabilityOut"
+            },
+            "type": "array",
+            "title": "Withholdable"
           }
         },
         "type": "object",
         "required": [
           "methods",
-          "recommended"
+          "recommended",
+          "withholdable"
         ],
         "title": "MethodsOut"
       },

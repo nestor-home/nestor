@@ -103,7 +103,7 @@ class Replies(Suite[None, ReplyKnobs]):
             id="bench-satellite",
             model="bench",
             room=ROOM,
-            capabilities=frozenset({AUDIO_CAPTURE, AUDIO_PLAYBACK}),
+            declared=frozenset({AUDIO_CAPTURE, AUDIO_PLAYBACK}),
             token_hash="",
             paired_at=utc_now(),
             software=SOFTWARE,

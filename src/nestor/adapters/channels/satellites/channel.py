@@ -85,7 +85,7 @@ ABILITIES = {  # what a device allowed a capability lets the assistant do there,
 
 class SatellitesChannel(Channel, SatelliteHost):
     """`serve` runs the HTTP server and answers every device until closed. Without a voice, devices are
-    allowed no audio on their link, whatever their pairing granted."""
+    allowed no audio on their link, whatever they declare."""
 
     name = "satellites"
     brand = "satellites"
@@ -131,9 +131,9 @@ class SatellitesChannel(Channel, SatelliteHost):
         return f"http://{f'[{host}]' if ':' in host else host}:{self._port}"
 
     def allowed(self, satellite: Satellite) -> frozenset[Capability]:
-        """What a paired device is granted on its link: its pairing's capabilities the core can serve. Audio serves
-        the voice and calls (without a voice, `welcome` says the core does not talk: no voice offers); filming and
-        its indicator only media. Its link adds `device.tools` when its `hello` declares tools."""
+        """What a paired device may do on its link: what it declares and was not withheld, that the core can
+        serve. Audio serves the voice and calls (without a voice, `welcome` says the core does not talk: no voice
+        offers); filming and its indicator only media."""
         served = {VIDEO_CAPTURE: bool(self._media), MEDIA_INDICATOR: bool(self._media)}
         served |= dict.fromkeys(AUDIO, bool(self._voice or self._media))
         return frozenset(c for c in satellite.capabilities if served.get(c, True))
@@ -278,13 +278,14 @@ class SatellitesChannel(Channel, SatelliteHost):
         self._links[satellite.id] = link
         end = LinkEnd.LOST
         try:
-            with pairing.online(satellite.id, link, manifest):
+            with pairing.online(satellite, link, manifest):
                 end = await link.run(self._typed)
         finally:
             if self._links.get(satellite.id) is link:
                 del self._links[satellite.id]
                 if self._media is not None:
-                    why = MediaEnd.ACCESS_CHANGED if end is LinkEnd.REVOKED else MediaEnd.DEVICE_LEFT
+                    unpaired = end in (LinkEnd.REVOKED, LinkEnd.PAIRED_AGAIN)
+                    why = MediaEnd.ACCESS_CHANGED if unpaired else MediaEnd.DEVICE_LEFT
                     await self._media.left(satellite.id, why)
             if self._voice is not None:  # replaced too: its session follows this link's wake, asleep for good
                 await self._voice.hang_up(link)

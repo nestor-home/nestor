@@ -648,7 +648,7 @@ class EventDescriber:
             SatellitePaired: lambda e: self._line(
                 e,
                 Message.of("journal-satellite-paired", device=e.device.id, room=e.device.room, proof=e.proof.value),
-                detail_message=self._capabilities("journal-detail-allowed", e.capabilities),
+                detail_message=self._capabilities("journal-detail-withheld", e.withheld),
                 people=[e.approved_by],
             ),
             SatelliteAdditionStarted: lambda e: self._line(

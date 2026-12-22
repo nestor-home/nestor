@@ -258,7 +258,7 @@ class FakeLink:
             id=device_id,
             model="test",
             room=room,
-            capabilities=self.allowed,
+            declared=self.allowed,
             token_hash="x",
             paired_at=utc_now(),
             software=SOFTWARE,

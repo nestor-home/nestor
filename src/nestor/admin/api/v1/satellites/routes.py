@@ -24,7 +24,6 @@ from nestor.admin.api.v1.satellites.schemas import (
     AdditionsOut,
     AnswersIn,
     ApprovalIn,
-    MethodOut,
     MethodsOut,
     PendingOut,
     SatelliteOut,
@@ -38,15 +37,13 @@ from nestor.admin.state import state
 from nestor.core import Capability, ContractError, utc_now
 from nestor.modules.accounts import Scope
 from nestor.modules.satellites import (
-    RECOMMENDED,
     DeviceUnavailable,
     PairingRefused,
     group,
     pairing_uri,
-    recommended,
 )
 from nestor.modules.satellites.codes import DEVICE_CODE
-from nestor.modules.satellites.types import check_capability, check_room
+from nestor.modules.satellites.types import check_room
 
 router = APIRouter(tags=["satellites"])
 Pairer = Annotated[Caller, Depends(allowed(Scope.SATELLITES_MANAGE, local=True))]
@@ -71,10 +68,8 @@ async def list_satellites(request: Request, caller: Pairer) -> SatellitesOut:
 
 @router.get("/satellites/pairing-methods")
 async def pairing_methods(caller: Pairer) -> MethodsOut:
-    """Every pairing method, for a device that has not contacted Nestor yet."""
-    return MethodsOut(
-        methods=[MethodOut.of(m, caller.phrasebook) for m in RECOMMENDED], recommended=recommended(RECOMMENDED)
-    )
+    """Every pairing method and what may be withheld, for a device that has not contacted Nestor yet."""
+    return MethodsOut.of(caller.phrasebook)
 
 
 @router.post("/satellites/additions", status_code=201)
@@ -87,7 +82,7 @@ async def start_addition(request: Request, caller: Pairer, body: AdditionIn) -> 
             by=caller.person,
             name=body.name,
             room=check_room(body.room) if body.room is not None else None,
-            capabilities=[check_capability(c) for c in body.capabilities] if body.capabilities is not None else None,
+            withheld=[Capability(c) for c in body.withheld],
             ttl_s=body.ttl_s,
         )
     except PairingRefused:
@@ -191,7 +186,7 @@ async def approve_satellite(request: Request, caller: Pairer, body: ApprovalIn) 
         satellite = await admin.nestor.pairing.approve(
             code,
             by=caller.person,
-            capabilities=[Capability(c) for c in body.capabilities] if body.capabilities is not None else None,
+            withheld=[Capability(c) for c in body.withheld],
             pairing_id=body.pairing_id,
             method=body.method,
             addition_id=body.addition_id,

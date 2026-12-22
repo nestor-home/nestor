@@ -111,6 +111,9 @@ capability-expression-emotion = expressions
 capability-device-identify = identification (lumière, mouvement ou son)
 capability-device-update = mises à jour à distance
 capability-device-tools = outils à lui
+capability-device-acknowledge = signes sans parole (entendu, fait, échec)
+capability-media-indicator = témoin de caméra ou d'appel
+capability-video-capture = caméra
 capability-motion-head = mouvements de tête
 
 # Méthodes d'appairage (`pairing-method-<méthode, points en tirets>`), et ce que fait la personne.
