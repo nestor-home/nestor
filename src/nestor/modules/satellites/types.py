@@ -7,14 +7,13 @@ itself; what it may do is decided when a household member approves the pairing.
 
 import json
 import re
-import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from enum import StrEnum
 from typing import Any
 
-from nestor.core import Capability, ContractError, Day, PersonId
+from nestor.core import Capability, ContractError, Day, PersonId, folded
 from nestor.modules.home import Presence
 
 PROTOCOL = "nestor.satellite/1"  # the version this core's messages follow
@@ -470,11 +469,6 @@ _CALLS = frozenset({"hey", "he", "dis", "ok", "okay"})  # said before a name to 
 _AFTER = re.compile(r"^[\s,.;:!?…]+")  # what follows a name said alone: a pause, written as punctuation
 
 
-def _spelling(token: str) -> str:
-    """A word as spelt, whatever its case and accents."""
-    return "".join(c for c in unicodedata.normalize("NFD", token.casefold()) if not unicodedata.combining(c))
-
-
 def _tidy(word: str) -> str:
     tidy = " ".join(word.split())
     if not 0 < len(tidy) <= MAX_WAKE_WORD:
@@ -551,9 +545,9 @@ class WakeWord:
         is a variant to add. Empty when the word was all that was said; `text` unchanged when it does not start with
         the word."""
         tokens = list(_TOKENS.finditer(text))
-        heard = [_spelling(t.group()) for t in tokens]
+        heard = [folded(t.group()) for t in tokens]
         starts = (0, 1) if heard and heard[0] in _CALLS else (0,)
-        for word in ([_spelling(t) for t in _TOKENS.findall(said)] for said in (self.word, *self.variants)):
+        for word in ([folded(t) for t in _TOKENS.findall(said)] for said in (self.word, *self.variants)):
             for start in starts:
                 end = start + len(word)
                 if heard[start:end] == word:

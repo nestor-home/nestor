@@ -353,22 +353,20 @@ class AssistantBridge(FrameProcessor):
                 async for chunk in reply.speech():
                     await begin()
                     if chunk is Signal.DONE or (isinstance(chunk, str) and chunk.strip()):
-                        self._gate.replying(turn)  # its turn is answered: `heard` alone may end in silence
+                        self._gate.replying(start.id, turn)  # answered: `heard` alone may end in silence
                     if isinstance(chunk, Signal):
-                        self._signalled(chunk, start)
+                        self._signalled(chunk)
                     else:
                         said.append(chunk)
                         await self.push_frame(LLMTextFrame(chunk))
             except Exception:
                 logger.exception("voice: the assistant failed to answer in %s", self._address)
-                self._signalled(Signal.FAILED, start)
+                self._signalled(Signal.FAILED)
             await begin()
             await self.push_frame(LLMFullResponseEndFrame())
         self._show("".join(said))
 
-    def _signalled(self, signal: Signal, start: LLMFullResponseStartFrame) -> None:
-        if signal is Signal.DONE:
-            self._gate.acknowledged(start.id)
+    def _signalled(self, signal: Signal) -> None:
         if self._signal is not None:
             self._signal(signal)
 

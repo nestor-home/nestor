@@ -100,15 +100,15 @@ async def test_a_turn_says_the_household_language_most_of_its_words_were_heard_i
         UserStoppedSpeakingFrame(),
         turn("Turn it off"),
     ]
-    pipeline = Pipeline([language, bridge, played])
+    pipeline = Pipeline([gate, language, bridge, played])
     await run_test(pipeline, frames_to_send=[*first, *unsent, *then, SleepFrame(0.2)])
 
     assert [m.language for m in assistant.messages] == ["fr-FR", "en-GB"]
 
 
 async def run(bridge: AssistantBridge, frames: Sequence[Frame]) -> list[Frame]:
-    played = bridge._played  # the bridge reads what this processor saw pass behind the "speaker"
-    down, _ = await run_test(Pipeline([bridge, played]), frames_to_send=frames)
+    # the bridge reads what the played text saw pass behind the "speaker", and tells the gate before it
+    down, _ = await run_test(Pipeline([bridge._gate, bridge, bridge._played]), frames_to_send=frames)
     return list(down)
 
 

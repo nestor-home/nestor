@@ -761,6 +761,25 @@ async def test_talk_the_assistant_keeps_silent_on_does_not_keep_the_device_awake
     assert told < talk[-1].at_s, "awake until the talk ended"
 
 
+@needs_say
+async def test_talk_that_cuts_the_first_answer_once_heard_does_not_keep_the_device_awake() -> None:
+    """C8: an answer cut once heard in part is an answer: talk that cut it, and goes on, lets the device sleep."""
+    question = say(0.5, "C'est quoi un grizzly ?")
+    lines = ["Et maintenant la météo de demain.", "Il fera beau sur toute la France.", "Quelques nuages en Bretagne."]
+    talk, at = [], question.end_s + 3.0  # while the answer plays
+    for i in range(12):
+        talk.append(say(at, lines[i % len(lines)]))
+        at = talk[-1].end_s + 0.4
+    transport = ReplayTransport([question, *talk], tail_s=2)
+    stt = ScriptedSTT(transport, ["C'est quoi un grizzly ?", *(lines[i % len(lines)] for i in range(12))])
+    assistant = FakeAssistant([LONG_REPLY, *[""] * 100])
+    async with serving(assistant, stt, ToneTTS(transport.clock), listen_s=1.5, idle_s=2.0) as room:
+        link = await converse(room, transport, woken_at=0.3, timeout_s=90)
+
+    [(told, _)] = [(t, m) for t, m in link.timed if isinstance(m, wire.SleepIntent)]
+    assert told < talk[-1].at_s, "awake until the talk ended"
+
+
 @pytest.mark.parametrize(
     ("until_s", "slept_s"), [(1.5, (1.5, 1.85)), (None, (1.9, 2.6))], ids=["a person", "a television"]
 )
