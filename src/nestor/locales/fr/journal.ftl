@@ -228,9 +228,9 @@ journal-satellite-paired = { $proof ->
     [enrollment_code] Satellite { $device } appairé avec un code d'ajout ({ $room })
    *[device_code] Satellite { $device } appairé avec son code ({ $room })
 }
-journal-detail-allowed = { $count ->
-    [0] Autorisé : aucune capacité
-   *[other] Autorisé : { $capabilities }
+journal-detail-withheld = { $count ->
+    [0] Rien de refusé
+   *[other] Refusé : { $capabilities }
 }
 journal-satellite-revoked = Satellite { $device } révoqué
 journal-satellite-media-access = { $device } : { $viewers ->

@@ -16,7 +16,7 @@ with the gateway (`nestor.adapters.channels.satellites.conformance`).
 import asyncio
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -231,11 +231,13 @@ class _Reader:
             self._invalid.append(f"{message.message_type} needs the {needed} capability")
 
 
-async def pair_by_code(pairing: Pairing, manifest: Manifest, *, by: PersonId | None = None) -> Satellite:
+async def pair_by_code(
+    pairing: Pairing, manifest: Manifest, *, by: PersonId | None = None, withheld: Iterable[Capability] = ()
+) -> Satellite:
     """Pair `manifest`'s device the way a person does with its device code: it asks, they type the code."""
     ticket = await pairing.request(manifest)
     assert ticket.device_code is not None
-    return await pairing.approve(ticket.device_code, pairing_id=ticket.id, by=by)
+    return await pairing.approve(ticket.device_code, pairing_id=ticket.id, by=by, withheld=withheld)
 
 
 class FilmingRelay(MediaRelay):

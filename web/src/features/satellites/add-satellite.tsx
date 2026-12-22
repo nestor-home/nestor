@@ -55,17 +55,19 @@ import { oneOf } from "@/lib/enums";
 import { cn } from "@/lib/utils";
 import { ApproveForm } from "./approve-form";
 
-/** What a satellite may be allowed to do, when the person narrows it before the device is known. */
+/** What a person may withhold from a satellite before the device is known. */
 export const KNOWN_CAPABILITIES = [
   "text.input",
   "text.display",
   "audio.capture",
   "audio.playback",
   "audio.speech_activity",
+  "video.capture",
   "vision.person_detection",
   "expression.emotion",
   "motion.head",
   "device.identify",
+  "device.update",
 ] as const;
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -130,7 +132,7 @@ function Choose({ onStarted }: { onStarted: (started: StartedAddition) => void }
   const [chosen, setChosen] = useState<PairingMethodId | null>(null);
   const [name, setName] = useState("");
   const [room, setRoom] = useState("");
-  const [limited, setLimited] = useState<Set<string> | null>(null);
+  const [withheld, setWithheld] = useState<ReadonlySet<string>>(new Set());
   const [roomError, setRoomError] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const method = chosen ?? methods.data?.recommended ?? null;
@@ -140,7 +142,7 @@ function Choose({ onStarted }: { onStarted: (started: StartedAddition) => void }
         method,
         name: name.trim() || undefined,
         room: room.trim() ? roomSlug(room) : undefined,
-        capabilities: limited ? [...limited].sort() : undefined,
+        withheld: [...withheld].sort(),
       }),
     onSuccess: (started) => {
       void queryClient.invalidateQueries({ queryKey: keys.satellites });
@@ -231,7 +233,7 @@ function Choose({ onStarted }: { onStarted: (started: StartedAddition) => void }
         </div>
       </fieldset>
 
-      <Collapsible open={limited !== null} onOpenChange={(on) => setLimited(on ? new Set(KNOWN_CAPABILITIES) : null)}>
+      <Collapsible>
         <CollapsibleTrigger className="group/caps inline-flex items-center gap-1.5 text-body text-ink-muted hover:text-ink">
           <ChevronRight
             className="size-3.5 transition-transform group-data-panel-open/caps:rotate-90"
@@ -246,12 +248,12 @@ function Choose({ onStarted }: { onStarted: (started: StartedAddition) => void }
                 <label htmlFor={`cap-${name}`} className="flex items-start gap-2.5 text-body">
                   <Checkbox
                     id={`cap-${name}`}
-                    checked={limited?.has(name) ?? true}
+                    checked={!withheld.has(name)}
                     onCheckedChange={(on) =>
-                      setLimited((current) => {
-                        const next = new Set(current ?? KNOWN_CAPABILITIES);
-                        if (on) next.add(name);
-                        else next.delete(name);
+                      setWithheld((current) => {
+                        const next = new Set(current);
+                        if (on) next.delete(name);
+                        else next.add(name);
                         return next;
                       })
                     }
@@ -461,7 +463,7 @@ function Candidates({ addition }: { addition: Addition }) {
           key={request.pairing_id}
           request={request}
           additionId={addition.id}
-          granted={addition.capabilities?.map((c) => c.name)}
+          alreadyWithheld={addition.withheld.map((c) => c.name)}
         />
       ) : null}
     </div>

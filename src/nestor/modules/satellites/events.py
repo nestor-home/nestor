@@ -37,7 +37,8 @@ class SatellitePaired(Event, event_type="satellite.paired"):
 
     pairing_id: str
     device: Device  # its room is where it was paired: an enrollment code may have chosen it
-    capabilities: tuple[Capability, ...]  # what it may do, a subset of what it declared
+    capabilities: tuple[Capability, ...]  # what it declared
+    withheld: tuple[Capability, ...]  # what the person refused it, now and whenever it declares it later
     token_hash: str  # SHA-256 of a 256-bit random token: enough to check it, useless to forge it
     proof: Proof
     method: PairingMethod | None = None  # how the person paired it, when known
@@ -70,7 +71,7 @@ class SatelliteAdditionStarted(Event, event_type="satellite.addition.started"):
     code_hash: str | None = None  # SHA-256 of the enrollment code
     name: str | None = None
     room: str | None = None  # the room the device will be paired into, instead of the one it declares
-    capabilities: tuple[Capability, ...] | None = None  # at most these; all it declares when None
+    withheld: tuple[Capability, ...] = ()  # what the device will be refused, whatever it declares
     created_by: PersonId | None = None
 
 
@@ -101,6 +102,7 @@ class SatelliteEnrollmentRefused(Event, event_type="satellite.enrollment.refused
 class SatelliteConnected(Event, event_type="satellite.connected"):
     device_id: str
     room: str
+    capabilities: tuple[Capability, ...]  # what it declares now: an update may add some
     software: Software  # what it runs now: its version changes here after an update
     protocol: str
 

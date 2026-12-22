@@ -81,6 +81,25 @@ describe("adding a satellite", () => {
     expect(db.additions[0]?.status).toBe("completed");
   });
 
+  it("withholds what was unticked, even once the choices are folded away", async () => {
+    const { user, sheet } = await openAdd();
+    const limit = within(sheet).getByRole("button", { name: "Limit what it may do" });
+    await user.click(limit);
+    await user.click(await within(sheet).findByRole("checkbox", { name: /^film/ }));
+    await user.click(within(sheet).getByRole("checkbox", { name: /^turn its head/ }));
+    await user.click(limit);
+    await user.click(within(sheet).getByRole("button", { name: /^Code said aloud/ }));
+    await user.click(within(sheet).getByRole("button", { name: "Start" }));
+    await within(sheet).findByText(/Waiting for the device/);
+    expect(db.additions[0]?.withheld).toEqual(["motion.head", "video.capture"]);
+
+    deviceTurnsUp();
+    await within(sheet).findByText("reachy-mini-veranda", {}, { timeout: 5_000 });
+    const decided = within(sheet).getByRole("checkbox", { name: /head movements/ });
+    expect(decided).not.toBeChecked();
+    expect(decided).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("cancels an addition: its code no longer pairs anything", async () => {
     const { user, sheet } = await openAdd();
     await user.click(within(sheet).getByRole("button", { name: /^QR code/ }));

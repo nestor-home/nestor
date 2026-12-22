@@ -1246,7 +1246,7 @@ export const handlers = [
       method: body.method,
       name: body.name ?? null,
       room: body.room ?? null,
-      capabilities: body.capabilities ?? null,
+      withheld: body.withheld ?? [],
       created_at: new Date(now).toISOString(),
       expires_at: new Date(now + (body.ttl_s ?? 15 * 60) * 1000).toISOString(),
       status: "active",
@@ -1313,11 +1313,10 @@ export const handlers = [
     const pending = db.pairing.find((p) => p.pairing_id === body.pairing_id);
     // the mock accepts 424242 as the code every device shows
     if (!pending || body.code.replace(/\s/g, "") !== "424242") return fail(400, "pairing_refused");
-    const allowed = body.capabilities ?? addition?.capabilities ?? null;
     const satellite = pair(pending, {
       name: addition?.name ?? null,
       room: addition?.room ?? null,
-      capabilities: allowed,
+      withheld: [...(addition?.withheld ?? []), ...(body.withheld ?? [])],
     });
     if (addition) {
       addition.status = "completed";
@@ -2251,17 +2250,15 @@ function advance(now = Date.now()): void {
 /** Pairs a pending device, with what an addition decided. */
 function pair(
   pending: MockPending,
-  choice: { name: string | null; room: string | null; capabilities: string[] | null },
+  choice: { name: string | null; room: string | null; withheld: string[] },
 ): In<"SatelliteOut"> {
   const approver = signedIn();
-  const capabilities = choice.capabilities
-    ? pending.capabilities.filter((c) => choice.capabilities?.includes(c.name))
-    : pending.capabilities;
+  const capabilities = pending.capabilities.filter((c) => !choice.withheld.includes(c.name));
   const has = (name: string) => capabilities.some((c) => c.name === name);
   const satellite: In<"SatelliteOut"> = {
     id: pending.device.id,
     name: choice.name,
-    can_identify: pending.can_identify,
+    can_identify: has("device.identify"),
     model: pending.device.model,
     room: choice.room ?? pending.device.room,
     capabilities,
@@ -2274,7 +2271,7 @@ function pair(
     brand: pending.device.brand,
     software: pending.software,
     protocol: PROTOCOL,
-    can_update: pending.capabilities.some((c) => c.name === "device.update"),
+    can_update: has("device.update"),
     update: null,
     tools: [], // until it connects and says which
     access: { viewers: [], callers: [], camera: true, privacy: NO_RULE() },
@@ -2309,7 +2306,7 @@ function additionOut(a: MockAddition): In<"AdditionOut"> {
     stage,
     name: a.name,
     room: a.room,
-    capabilities: a.capabilities ? a.capabilities.map((name) => ({ name, label: name })) : null,
+    withheld: a.withheld.map((name) => ({ name, label: name })),
     candidates,
     device_id: a.device_id,
     created_by: creator?.person ?? null,

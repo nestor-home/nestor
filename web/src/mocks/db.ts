@@ -39,7 +39,7 @@ export interface MockAddition {
   method: PairingMethodId;
   name: string | null;
   room: string | null;
-  capabilities: string[] | null;
+  withheld: string[];
   created_at: string;
   expires_at: string;
   status: "active" | "completed" | "cancelled" | "expired";

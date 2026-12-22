@@ -14,6 +14,7 @@ from nestor.modules.accounts import Role
 from nestor.modules.channels import Medium
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
+    ACKNOWLEDGE,
     IDENTIFY,
     TOOLS,
     DeclaredCapability,
@@ -75,13 +76,15 @@ class Voice(InMemoryChannel):
 
 async def test_a_waiting_device_is_listed_without_its_code(tmp_path: Path) -> None:
     async with Harness(tmp_path) as admin:
-        ticket = await admin.nestor.pairing.request(REACHY)
+        unasked = (DeclaredCapability(TOOLS), DeclaredCapability(ACKNOWLEDGE))
+        ticket = await admin.nestor.pairing.request(replace(REACHY, capabilities=(*REACHY.capabilities, *unasked)))
         listed = await (await admin.api()).get("/api/v1/satellites")
         (pending,) = listed.json()["pending"]
         assert pending["pairing_id"] == ticket.id and pending["device"]["room"] == "salon"
         assert {"name": "vision.person_detection", "label": "détection de personnes (sans image transmise)"} in (
             pending["capabilities"]
         )
+        assert len(pending["capabilities"]) == 5, "its tools and its signals open nothing: nobody is asked"
         assert 0 < pending["expires_in_s"] <= 600
         assert code(ticket) not in listed.text
         assert [m["id"] for m in pending["methods"]] == ["device_code.speech", "enrollment.provisioning"]
@@ -98,13 +101,17 @@ async def test_the_code_typed_on_a_request_pairs_that_device_with_what_was_check
         assert crossed.status_code == 400 and crossed.json()["error"]["code"] == "pairing_refused"
         invalid = await api.post("/api/v1/satellites/approvals", {"code": "12ab", "pairing_id": reachy.id})
         assert invalid.json()["error"]["code"] == "invalid_code"
+        typo = {"code": code(reachy), "pairing_id": reachy.id, "withheld": ["audio.captur"]}
+        assert (await api.post("/api/v1/satellites/approvals", typo)).status_code == 400, "never ignored in silence"
+        early = {"method": "enrollment.qr", "withheld": ["video.camera"]}
+        assert (await api.post("/api/v1/satellites/additions", early)).status_code == 400
 
         response = await api.post(
             "/api/v1/satellites/approvals",
             {
                 "code": f"{code(reachy)[:3]} {code(reachy)[3:]}",
                 "pairing_id": reachy.id,
-                "capabilities": ["audio.capture"],
+                "withheld": ["audio.playback", "vision.person_detection", "device.identify", "device.update"],
             },
         )
         assert response.status_code == 201
@@ -178,7 +185,7 @@ async def test_an_enrollment_addition_gives_its_code_and_uri_once_then_pairs_its
         api = await admin.api()
         started = await api.post(
             "/api/v1/satellites/additions",
-            {"method": "enrollment.qr", "name": "Reachy", "room": "bureau", "capabilities": ["audio.capture"]},
+            {"method": "enrollment.qr", "name": "Reachy", "room": "bureau", "withheld": ["audio.playback"]},
         )
         assert started.status_code == 201
         body = started.json()
@@ -186,6 +193,7 @@ async def test_an_enrollment_addition_gives_its_code_and_uri_once_then_pairs_its
         assert re.fullmatch(r"[0-9A-Z]{4}-[0-9A-Z]{4}", shown)
         assert body["uri"] == f"nestor+http://admin.test:8471/?code={shown.replace('-', '')}"
         assert (addition["stage"], addition["room"], addition["method"]["id"]) == ("waiting", "bureau", "enrollment.qr")
+        assert [c["name"] for c in addition["withheld"]] == ["audio.playback"]
         listed = await api.get("/api/v1/satellites")
         assert [a["id"] for a in listed.json()["additions"]] == [addition["id"]] and shown not in listed.text
 
@@ -195,7 +203,7 @@ async def test_an_enrollment_addition_gives_its_code_and_uri_once_then_pairs_its
         assert (done["stage"], done["device_id"]) == ("paired", "reachy-salon")
         (paired,) = (await api.get("/api/v1/satellites")).json()["paired"]
         assert (paired["name"], paired["room"], [c["name"] for c in paired["capabilities"]]) == (
-            "Reachy", "bureau", ["audio.capture"]
+            "Reachy", "bureau", ["audio.capture", "device.identify", "device.update", "vision.person_detection"]
         )  # fmt: skip
         assert (await api.get("/api/v1/satellites/additions")).json() == {"additions": []}
 
@@ -370,6 +378,10 @@ async def test_a_satellite_shows_the_tools_it_declares_on_connecting_even_paired
             shown = (await api.get("/api/v1/satellites/robot-salon")).json()
             assert shown["tools"] == [{"name": "nod", "description": "Nod once.", "risk": "write"}]
         assert (await api.get("/api/v1/satellites/robot-salon")).json()["tools"] == []  # offline: offers none
+
+        await pair_by_code(pairing, updated, withheld=[TOOLS])
+        with pairing.online("robot-salon", RecordingDevice(), updated):
+            assert (await api.get("/api/v1/satellites/robot-salon")).json()["tools"] == []  # withheld: offers none
 
 
 async def test_whether_the_assistant_waits_for_an_answer_on_a_satellite_is_kept_across_restarts(
