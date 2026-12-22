@@ -8051,6 +8051,29 @@
                     "title": "Conversation ouverte après une question (secondes)",
                     "help": "Utilisé à la place quand la réponse pose une question à la personne : le temps de réfléchir et de répondre."
                   }
+                },
+                "follow_voice": {
+                  "default": true,
+                  "title": "Follow Voice",
+                  "type": "boolean",
+                  "x-nestor": {
+                    "field": "follow_voice",
+                    "title_id": "config-channel-satellites-voicesettings-follow_voice",
+                    "help_id": "config-channel-satellites-voicesettings-follow_voice-help",
+                    "fallback_title_id": "config-field-follow_voice",
+                    "secret": false,
+                    "secret_values": false,
+                    "advanced": false,
+                    "group": "channel-satellites-voicesettings",
+                    "reference": null,
+                    "model_type": null,
+                    "brands": null,
+                    "suggest_keys": null,
+                    "suggest_values": null,
+                    "variants": null,
+                    "title": "Suivre la voix à qui il répond",
+                    "help": "Une fois réveillée, la conversation suit la première voix à qui elle répond, si les voix sont reconnues par un modèle calibré pour cela (tous ceux du catalogue) : une autre voix n'ouvre pas de tour et ne coupe pas la réponse. Désactivé : quiconque parle près du satellite est entendu."
+                  }
                 }
               },
               "required": [
@@ -13849,7 +13872,7 @@
                   }
                 ],
                 "title": "Assist d'abord",
-                "help": "Ce que l'agent de Home Assistant comprend sans modèle de langage (lumières, minuteurs) est fait tout de suite, sur un appareil qui sait montrer que c'est fait (un hochement, un carillon) ; le reste va au modèle, tout comme les actions à confirmer. Seulement avec le serveur d'actions de Home Assistant."
+                "help": "Ce que l'agent de Home Assistant comprend sans modèle de langage (lumières, minuteurs) est fait tout de suite, sur un appareil qui sait montrer que c'est fait (un carillon) ; le reste va au modèle, tout comme les actions à confirmer. Seulement avec le serveur d'actions de Home Assistant."
               }
             }
           },

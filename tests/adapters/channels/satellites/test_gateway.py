@@ -5,7 +5,7 @@ import asyncio
 import hashlib
 import json
 import socket
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from typing import Any
@@ -21,7 +21,7 @@ from nestor.adapters.channels.satellites.turn import TurnServer
 from nestor.adapters.channels.satellites.voice.audio import SatelliteVoice
 from nestor.adapters.channels.satellites.voice.replay import ReplayTransport
 from nestor.adapters.channels.satellites.voice.session import SessionSettings
-from nestor.core import ContractError, PersonId, ProviderError
+from nestor.core import Capability, ContractError, PersonId, ProviderError
 from nestor.modules.behavior import HEAD_MOTION, Behavior, Expression
 from nestor.modules.channels import (
     Address,
@@ -45,6 +45,7 @@ from nestor.modules.satellites import (
     TEXT_DISPLAY,
     TEXT_INPUT,
     TOOLS,
+    VIDEO_CAPTURE,
     AttemptLimiter,
     AudioEnd,
     Device,
@@ -134,11 +135,11 @@ async def home(
             await serving
 
 
-async def paired(pairing: Pairing, manifest: Manifest) -> str:
+async def paired(pairing: Pairing, manifest: Manifest, *, withheld: Iterable[Capability] = ()) -> str:
     """Pair `manifest`'s device as a person does; its token."""
     ticket = await pairing.request(manifest)
     assert ticket.device_code is not None
-    await pairing.approve(ticket.device_code)
+    await pairing.approve(ticket.device_code, withheld=withheld)
     token = pairing.poll(ticket.id).token
     assert token
     return token
@@ -374,16 +375,22 @@ async def test_the_agent_sees_the_room_s_linked_devices_by_name_what_they_may_do
     assert elsewhere.tools == () and elsewhere.abilities == (), "a room is only its own devices"
 
 
-async def test_a_device_paired_before_it_had_tools_is_allowed_those_it_declares_on_linking() -> None:
-    async with home() as (channel, pairing, _, url):
-        token = await paired(pairing, SPEAKER)
-        async with websockets.connect(link_url(url, SPEAKER.device.id)) as link:
-            await link.send(hello(ROBOT, token))
-            welcome = await received(link)
-            offered = [t.spec.name for p in channel.tool_providers() for t in p.tools_for(ToolContext(address=KITCHEN))]
-
-    assert isinstance(welcome, wire.Welcome) and TOOLS in welcome.capabilities
-    assert "device_nod" in offered
+async def test_a_device_s_update_applies_as_it_links_but_what_a_person_withheld_stays_withheld() -> None:
+    """Paired as a plain speaker, it now also offers a tool, shows signals and films."""
+    added = (TOOLS, ACKNOWLEDGE, VIDEO_CAPTURE)
+    updated = replace(ROBOT, capabilities=(*SPEAKER.capabilities, *map(DeclaredCapability, added)))
+    async with home() as (channel, pairing, journal, url):
+        token = await paired(pairing, SPEAKER, withheld=[VIDEO_CAPTURE, HEAD_MOTION])
+        for _ in range(2):  # at every link
+            async with websockets.connect(link_url(url, SPEAKER.device.id)) as link:
+                await link.send(hello(updated, token))
+                welcome = await received(link)
+                assert isinstance(welcome, wire.Welcome)
+                assert set(welcome.capabilities) == {AUDIO_CAPTURE, AUDIO_PLAYBACK, TEXT_INPUT, TOOLS, ACKNOWLEDGE}
+                surface = channel.surface(KITCHEN, Medium.SPOKEN, SPEAKER.device.id)
+                assert (surface.tools, surface.signals) == (("device_nod",), frozenset(Signal))
+        connected = await journal.history(SatelliteConnected)
+    assert {frozenset(e.capabilities) for e in connected} == {updated.names}, "what it declares, for a restart"
 
 
 async def test_revoking_a_linked_device_ends_its_link_at_once_and_with_it_its_tools() -> None:

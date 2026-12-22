@@ -174,6 +174,21 @@ class Voices(Component):
         a later turn, neither of them enrolled."""
         return similarity(voiceprint, other) >= self.threshold
 
+    @property
+    def other_after_s(self) -> float | None:
+        """How much speech `other` needs; `None` when the model is not calibrated to tell voices apart."""
+        return self.settings.min_s if self.embedder.other_below is not None else None
+
+    def other(self, heard: Heard, followed: Heard) -> bool:
+        """Whether `heard` is surely another voice than `followed`, as far as the model tells (`other_below`); never
+        when either has no voiceprint or they come from different models. Only for a calibrated model
+        (`other_after_s`)."""
+        below = self.embedder.other_below
+        assert below is not None, "the voice model is not calibrated to tell voices apart"
+        if heard.space != followed.space or heard.voiceprint is None or followed.voiceprint is None:
+            return False
+        return similarity(heard.voiceprint, followed.voiceprint) < below
+
     def _score(self, voiceprint: Vector, person: PersonId) -> float:
         profile = self._profiles[person]
         anchor = similarity(voiceprint, self._anchors[person])

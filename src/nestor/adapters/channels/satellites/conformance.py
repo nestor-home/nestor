@@ -9,10 +9,11 @@ device. Each check names the rule of the standard (https://nestorhome.dev/docs/s
 proves; checks and what was seen instead are `Message`s of the `conformance.ftl` catalogue.
 `nestor satellites conformance` runs the suite on a command and prints them.
 
-1. device code (P1, P2, P8, I1, I2, L1-L5, T2, U1, U2, A1, A2, W1, W4, W5, W7): it declares `enrollment.provisioning`,
-   asks to pair, keeps polling after a pending identify, claims its token once a person types its code, opens its link
-   with a `hello`, acknowledges each intent (`intent.identify` when it declared `device.identify`, `intent.acknowledge`
-   of each meaning when it declared `device.acknowledge`, `intent.text` when it declared `text.display`, `intent.update`
+1. device code (P1, P2, P8, I1, I2, L1-L5, T2, U1, U2, A1, A2, W1, W4, W5, W7, W8): it declares
+   `enrollment.provisioning`, asks to pair, keeps polling after a pending identify, claims its token once a person types
+   its code, opens its link with a `hello`, acknowledges each intent (`intent.identify` when it declared
+   `device.identify`, `intent.acknowledge` of each meaning when it declared `device.acknowledge`, `intent.attention`
+   when it declared `audio.capture`, `intent.text` when it declared `text.display`, `intent.update`
    when it declared `device.update`), reports its software and never installs a version it did not report when it
    declared `device.update`, exchanges audio when it declared some, reconnects with the same token after the core closes
    its link, and pairs again once its token is refused. Its microphone goes through the wake cycle: only silence from
@@ -66,7 +67,6 @@ from nestor.adapters.channels.satellites.server import DeviceServer
 from nestor.adapters.channels.satellites.wake import CONFIRM_S
 from nestor.core import Capability, ContractError, utc_now
 from nestor.core.i18n import Message
-from nestor.modules.behavior import EXPRESSION, HEAD_MOTION
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
     AUDIO,
@@ -75,11 +75,6 @@ from nestor.modules.satellites import (
     CORE_PEER,
     DIRECT,
     IDENTIFY,
-    PERSON_DETECTION,
-    SPEECH_ACTIVITY,
-    TEXT_DISPLAY,
-    TEXT_INPUT,
-    UPDATE,
     VIDEO_CAPTURE,
     WEBRTC,
     AttemptLimiter,
@@ -104,8 +99,6 @@ from nestor.modules.satellites.codes import ALPHABET
 from nestor.testing.journal import MemoryEventLog
 from nestor.testing.satellites import WAKE_WORD, Findings, ProtocolProbe, SatelliteSession
 
-# What the enrolled device may do: anything it declares but audio (A1: it must not offer any).
-SILENT = (TEXT_INPUT, TEXT_DISPLAY, SPEECH_ACTIVITY, PERSON_DETECTION, EXPRESSION, HEAD_MOTION, IDENTIFY, UPDATE)
 AUDIO_RATE = 48000
 PAIRING_URI = "NESTOR_PAIRING_URI"
 IDENTIFY_WAIT_S = 5.0  # how long the person waits for a pending device to see its identify
@@ -529,7 +522,8 @@ class FakeCore:
     async def _enrollment(self, driver: Driver, findings: Findings) -> None:
         core = _Core(_WatchedPairing(approve_after_s=None))
         async with core.serving():
-            started = await core.pairing.start_addition(PairingMethod.PROVISIONING, capabilities=SILENT)
+            # allowed anything it declares but audio (A1: it must not offer any)
+            started = await core.pairing.start_addition(PairingMethod.PROVISIONING, withheld=AUDIO)
             assert started.code is not None
             async with _running(driver, core.url, pairing_uri(core.url, started.code), findings):
                 claimed = await _within(core.pairing.claimed.wait(), self.deadline_s)

@@ -40,7 +40,7 @@ describe("approving a satellite", () => {
     expect(sent).toHaveLength(0);
   });
 
-  it("sends the code and the narrowed capabilities for this pairing", async () => {
+  it("sends the code and only what was unticked, to be withheld", async () => {
     const user = userEvent.setup();
     const sent = captureApprovals();
     await renderWithProviders(
@@ -56,14 +56,7 @@ describe("approving a satellite", () => {
     expect(sent).toEqual([
       {
         code: "424242",
-        capabilities: [
-          "audio.capture",
-          "audio.playback",
-          "audio.speech_activity",
-          "device.identify",
-          "expression.emotion",
-          "vision.person_detection",
-        ],
+        withheld: ["motion.head"],
         pairing_id: reachy.pairing_id,
       },
     ]);

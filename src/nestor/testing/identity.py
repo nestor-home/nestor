@@ -53,9 +53,11 @@ class TaggedVoices(SpeakerModel):
 
     name = "tagged-voices"
 
-    def __init__(self, *, dimensions: int = 32, variation: float = 0.3, threshold: float = 0.7) -> None:
+    def __init__(
+        self, *, dimensions: int = 32, variation: float = 0.3, threshold: float = 0.7, other_below: float | None = 0.3
+    ) -> None:
         self._space = VoiceSpace(model="tagged", dimensions=dimensions)
-        self._variation, self._threshold = variation, threshold
+        self._variation, self._threshold, self._other_below = variation, threshold, other_below
         self.failing = False
         self.calls = 0
 
@@ -66,6 +68,10 @@ class TaggedVoices(SpeakerModel):
     @property
     def threshold(self) -> float:
         return self._threshold
+
+    @property
+    def other_below(self) -> float | None:
+        return self._other_below
 
     async def embed(self, audio: bytes) -> Vector:
         self.calls += 1
@@ -151,6 +157,9 @@ class SpeakerModelContract:
             other = unit(await embedder.embed(self.speech("b", 0)))
         assert len(first) == embedder.space.dimensions
         assert similarity(first, again) >= embedder.threshold > similarity(first, other)
+        if embedder.other_below is not None:  # only a voice far from another is told another: one voice stays above
+            assert similarity(first, again) >= embedder.other_below
+            assert embedder.other_below < embedder.threshold
 
     async def test_a_voiceprint_says_what_it_consumed(self) -> None:
         async with self.embedder() as embedder:

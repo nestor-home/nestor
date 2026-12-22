@@ -12,6 +12,7 @@ from nestor.core import Capability, utc_now
 from nestor.core.i18n import Message
 from nestor.modules.cognition.tools import Risk
 from nestor.modules.satellites import (
+    ACKNOWLEDGE,
     AUDIO,
     IDENTIFY,
     RECOMMENDED,
@@ -35,6 +36,8 @@ from nestor.modules.satellites import (
 )
 from nestor.modules.satellites.service import MAX_ADDITION_TTL_S, MIN_ADDITION_TTL_S
 from nestor.modules.satellites.types import MAX_NAME
+
+UNASKED = frozenset({ACKNOWLEDGE, TOOLS})  # opens nothing to anyone: nobody is asked whether to withhold it
 
 
 class CapabilityOut(BaseModel):
@@ -122,7 +125,7 @@ class WakeOut(BaseModel):
 class PendingOut(BaseModel):
     pairing_id: str
     device: DeviceOut
-    capabilities: list[CapabilityOut]  # what it declares; all are offered, checked by default
+    capabilities: list[CapabilityOut]  # what it declares that a person may withhold
     methods: list[MethodOut]  # how it can be paired, the recommended one first
     recommended_method: PairingMethod
     can_identify: bool  # it declared device.identify: `POST /satellites/pending/{pairing_id}/identify`
@@ -137,7 +140,7 @@ class PendingOut(BaseModel):
         return cls(
             pairing_id=pending.id,
             device=DeviceOut(id=device.id, model=device.model, room=device.room, brand=device.brand),
-            capabilities=CapabilityOut.all(pending.capabilities - {TOOLS}, words),  # its tools come with each hello
+            capabilities=CapabilityOut.all(pending.capabilities - UNASKED, words),
             methods=[MethodOut.of(m, words) for m in ordered],
             recommended_method=best,
             can_identify=pending.can_identify,
@@ -154,7 +157,7 @@ class SatelliteOut(BaseModel):
     brand: str | None
     software: SoftwareOut  # what it runs, as it last declared
     protocol: str  # the protocol version it speaks
-    capabilities: list[CapabilityOut]  # what it may use
+    capabilities: list[CapabilityOut]  # what it may use: what it last declared, but what was withheld
     can_identify: bool  # allowed device.identify: `POST /satellites/{device_id}/identify` while connected
     can_update: bool  # allowed device.update: `POST /satellites/{device_id}/update` once it reports a version
     update: UpdateOut | None  # what it reported about its software; None while offline or before it reports
@@ -230,7 +233,7 @@ class AdditionOut(BaseModel):
     stage: Stage
     name: str | None
     room: str | None  # where the device is paired; None: the room it declares
-    capabilities: list[CapabilityOut] | None  # allowed at most; None: all it declares
+    withheld: list[CapabilityOut]  # what the device will be refused, whatever it declares
     candidates: list[str]  # pairing ids of the pending devices that may be this one (device code methods)
     device_id: str | None  # the paired device, once `paired`
     created_by: PersonRef | None
@@ -248,7 +251,7 @@ class AdditionOut(BaseModel):
             stage=_OVER.get(addition.status, Stage.DEVICE_SEEN if candidates else Stage.WAITING),
             name=addition.name,
             room=addition.room,
-            capabilities=CapabilityOut.all(addition.capabilities, words) if addition.capabilities is not None else None,
+            withheld=CapabilityOut.all(addition.withheld, words),
             candidates=candidates,
             device_id=addition.device_id,
             created_by=people.ref(addition.created_by),
@@ -278,16 +281,16 @@ class AdditionIn(Input):
     method: PairingMethod
     name: str | None = Field(default=None, min_length=1, max_length=MAX_NAME)
     room: str | None = None  # a slug; None: the room the device declares
-    capabilities: list[str] | None = None  # allowed at most; None: all it declares
+    withheld: list[str] = Field(default_factory=list)  # what to refuse the device, now and in later versions
     ttl_s: int | None = Field(default=None, ge=int(MIN_ADDITION_TTL_S), le=int(MAX_ADDITION_TTL_S))  # default 15 min
 
 
 class ApprovalIn(Input):
     code: str  # the 6 digits the device presents (spaces ignored)
     pairing_id: str | None = None  # the pending device the code was typed for; the front always sends it
-    addition_id: str | None = None  # the addition this completes: its method, name, room and capabilities apply
+    addition_id: str | None = None  # the addition this completes: its method, name, room and what it withholds apply
     method: PairingMethod | None = None  # how the person got the code, without an addition
-    capabilities: list[str] | None = None  # what to grant, a subset of what it declared; all when absent
+    withheld: list[str] = Field(default_factory=list)  # what to refuse it, now and in its later versions
 
 
 class UpdateRequestedOut(BaseModel):

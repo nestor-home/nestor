@@ -15340,19 +15340,12 @@
             ],
             "title": "Room"
           },
-          "capabilities": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capabilities"
+          "withheld": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Withheld"
           },
           "ttl_s": {
             "anyOf": [
@@ -15409,19 +15402,12 @@
             ],
             "title": "Room"
           },
-          "capabilities": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/CapabilityOut"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capabilities"
+          "withheld": {
+            "items": {
+              "$ref": "#/components/schemas/CapabilityOut"
+            },
+            "type": "array",
+            "title": "Withheld"
           },
           "candidates": {
             "items": {
@@ -15473,7 +15459,7 @@
           "stage",
           "name",
           "room",
-          "capabilities",
+          "withheld",
           "candidates",
           "device_id",
           "created_by",
@@ -15821,19 +15807,12 @@
               }
             ]
           },
-          "capabilities": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capabilities"
+          "withheld": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Withheld"
           }
         },
         "additionalProperties": false,

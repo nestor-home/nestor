@@ -230,8 +230,9 @@ class SpeechActivityObservation(Message, message_type="observation.speech.activi
 
 
 class WakeObservation(Message, message_type="observation.wake", direction=Direction.TO_CORE):
-    """The device woke: its microphone goes to the core from the end of its word, at once, until `intent.sleep`
-    (W2-W4). `word` and its `score` with `by: word` only; `by: listen` confirms it took `intent.listen` (W5)."""
+    """The device woke: its microphone goes to the core at once, until `intent.sleep` (W2-W4); woken by its word, from
+    before the word, said whole (W3). `word` and its `score` with `by: word` only; `by: listen` confirms it took
+    `intent.listen` (W5)."""
 
     by: Wake
     word: Word | None = None
@@ -344,16 +345,24 @@ class ListenIntent(Message, message_type="intent.listen", direction=Direction.TO
 
 
 class SleepIntent(Message, message_type="intent.sleep", direction=Direction.TO_SATELLITE):
-    """Sleep: send only silence again until the next wake (W1, W4)."""
+    """Sleep: send only silence again until the next wake (W1, W4). `ended`: the conversation was closed; `no_speech`:
+    nothing was said to the assistant within the listening window."""
 
     reason: SleepReason
 
 
+class AttentionIntent(Message, message_type="intent.attention", direction=Direction.TO_SATELLITE):
+    """Give the person full attention, the conversation goes on, until the device sleeps (W8). Sent at most once per
+    wake, as the answer to a second turn begins, only to a device allowed `audio.capture`; an asleep device ignores
+    it."""
+
+
 class AcknowledgeIntent(Message, message_type="intent.acknowledge", direction=Direction.TO_SATELLITE):
-    """Show what `meaning` says of the turn, briefly and never with speech: `heard`, it was heard and the assistant is
-    at work on it (a thinking cue; again when its first words are slow); `done`, a quick action was done and nothing
-    is said of it (a nod, a short chime); `failed`, the assistant could not answer (a short error tone, a shake of the
-    head). Sent only to a device allowed `device.acknowledge`."""
+    """Show what `meaning` says of the turn, briefly and never with speech, by a sound on a device that plays audio
+    (its movements stay those of the conversation): `heard`, it was heard and the assistant is at work on it (a soft
+    thinking sound; again when its first words are slow); `done`, a quick action was done and nothing is said of it (a
+    short chime); `failed`, the assistant could not answer (a short error tone). Sent only to a device allowed
+    `device.acknowledge`."""
 
     meaning: Meaning
 

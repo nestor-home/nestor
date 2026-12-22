@@ -28,6 +28,7 @@ TINY = CataloguedSpeaker(
     size=len(NOT_A_MODEL),
     dimensions=3,
     threshold=0.42,
+    other_below=0.1,
     license="test",
     trained_on="nothing",
     brand="nvidia",

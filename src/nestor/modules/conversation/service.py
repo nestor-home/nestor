@@ -301,6 +301,13 @@ class Agent(Assistant):
         with attributed(purpose=CallPurpose.TURN, channel=address.channel, session=address.session):
             return await self.speakers.voices.hear(audio)
 
+    @property
+    def other_voice_after_s(self) -> float | None:
+        return self.speakers.voices.other_after_s if self.speakers.voices is not None else None
+
+    def other_voice(self, heard: Heard, followed: Heard) -> bool:
+        return self.speakers.voices is not None and self.speakers.voices.other(heard, followed)
+
     async def compose(
         self, address: Address, person: Person | None, notification: Notification, medium: Medium
     ) -> Draft | Silence:

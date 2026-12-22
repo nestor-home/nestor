@@ -2,18 +2,19 @@
 
 A satellite never holds a second brain: it streams audio, reports observations made on the device
 and carries out the intents the core sends it. Its manifest is the only thing it claims about
-itself; what it may do is decided when a household member approves the pairing.
+itself, again each time it connects; a household member only decides what to withhold from it.
 """
 
 import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from enum import StrEnum
 from typing import Any
 
-from nestor.core import Capability, ContractError, Day, PersonId
+from nestor.core import Capability, ContractError, Day, PersonId, folded
+from nestor.modules.behavior import EXPRESSION, HEAD_MOTION
 from nestor.modules.home import Presence
 
 PROTOCOL = "nestor.satellite/1"  # the version this core's messages follow
@@ -29,15 +30,19 @@ AUDIO_PLAYBACK = Capability("audio.playback")
 AUDIO = frozenset({AUDIO_CAPTURE, AUDIO_PLAYBACK})  # either one: the device exchanges audio over WebRTC
 PERSON_DETECTION = Capability("vision.person_detection")
 SPEECH_ACTIVITY = Capability("audio.speech_activity")
-# it shows the signals of a turn without a word (`intent.acknowledge`): a thinking cue, a nod or a chime, an error tone
+# it shows the signals of a turn without a word (`intent.acknowledge`): a thinking sound, a chime, an error tone
 ACKNOWLEDGE = Capability("device.acknowledge")
 IDENTIFY = Capability("device.identify")  # it can make itself noticed (blink, wiggle, chime): an aid, never a proof
 UPDATE = Capability("device.update")  # it can install a newer version of its own software, on a person's request
 VIDEO_CAPTURE = Capability("video.capture")  # it films, only in a session a person opened (`intent.media.open`)
 MEDIA_INDICATOR = Capability("media.indicator")  # it shows that a session is open (a light, a screen)
-# it offers the model tools of its own (`Manifest.tools`): a gesture, a sensor. A link has it whenever its `hello`
-# declares tools, whatever the pairing granted: an update or a new link brings the device's new tools
+# it offers the model tools of its own (`Manifest.tools`): a gesture, a sensor
 TOOLS = Capability("device.tools")
+# every capability the core gives a meaning to; a device may declare others
+KNOWN = AUDIO | {
+    TEXT_INPUT, TEXT_DISPLAY, PERSON_DETECTION, SPEECH_ACTIVITY, ACKNOWLEDGE, IDENTIFY, UPDATE, VIDEO_CAPTURE,
+    MEDIA_INDICATOR, TOOLS, EXPRESSION, HEAD_MOTION,
+}  # fmt: skip
 WEBRTC = AUDIO | {VIDEO_CAPTURE}  # what a device opens WebRTC connections for: it gathers with the core's servers (R1)
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # device ids and rooms end up in addresses (`satellites:salon`)
@@ -56,10 +61,13 @@ def check_room(room: str) -> str:
     return room
 
 
-def check_capability(name: str) -> Capability:
-    if not _CAPABILITY.match(name):
-        raise ContractError(f"invalid capability {name!r}: expected 'family.feature'")
-    return Capability(name)
+def check_withheld(names: Iterable[str], declared: Iterable[Capability]) -> frozenset[Capability]:
+    """What a person withholds: capabilities the core knows, or that a device they may mean `declared`. A misspelt one
+    is refused, or the device would keep what they meant to withhold."""
+    withheld = frozenset(Capability(n) for n in names)
+    if unknown := withheld - KNOWN - frozenset(declared):
+        raise ContractError(f"unknown capabilities to withhold: {', '.join(sorted(unknown))}")
+    return withheld
 
 
 MAX_SOFTWARE = 64
@@ -429,12 +437,14 @@ class Purpose(StrEnum):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Satellite:
-    """A paired device: where it is and what it was allowed to do. Only its token's hash is kept."""
+    """A paired device: where it is, what it last declared it can do and what a person withheld from it. Only its
+    token's hash is kept."""
 
     id: str
     model: str
     room: str
-    capabilities: frozenset[Capability]
+    declared: frozenset[Capability]  # what it can do: declared at pairing, then at each connection
+    withheld: frozenset[Capability] = frozenset()  # what a person refused it, declared or not (yet)
     token_hash: str
     paired_at: datetime
     software: Software  # what it runs: declared at pairing, then at each connection
@@ -443,6 +453,15 @@ class Satellite:
     name: str | None = None  # what the household calls it, given when it was added
     access: MediaAccess = field(default_factory=MediaAccess)
     awaits_answers: bool = True  # after a question said unprompted, the core may listen for the answer here (C9)
+
+    @property
+    def capabilities(self) -> frozenset[Capability]:
+        """What it may do: an update of the device brings what it adds, never what was withheld."""
+        return self.declared - self.withheld
+
+    def declaring(self, capabilities: Iterable[Capability], software: Software, protocol: str) -> "Satellite":
+        """The same pairing, with what the device says of itself now."""
+        return replace(self, declared=frozenset(capabilities), software=software, protocol=protocol)
 
 
 class Wake(StrEnum):
@@ -462,6 +481,13 @@ FORMAT_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,63}$"
 def same_word(a: str, b: str) -> bool:
     """Whether two spellings name the same word: case and spacing do not count."""
     return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
+
+
+_TOKENS = re.compile(r"[\w'\u2019-]+")
+# Words heard before the wake word in the audio a device sends from before it (W3): about 1 s of lead-in, so a call
+# ("hey", "dis") or the end of what someone else said, up to five words at a fast pace.
+LEAD_WORDS = 5
+_AFTER = re.compile(r"^[\s,.;:!?…]+")  # what follows a name said alone: a pause, written as punctuation
 
 
 def _tidy(word: str) -> str:
@@ -532,6 +558,21 @@ class WakeWord:
         if len(kept) > MAX_VARIANTS:
             raise ContractError(f"a wake word has at most {MAX_VARIANTS} variants")
         return cls(word=word, variants=tuple(kept), sensitivity=sensitivity)
+
+    def called(self, text: str) -> str:
+        """`text` from after the first word or variant said within its first `LEAD_WORDS` words, and the pause after
+        it: whoever said it called the assistant, and what came before it was heard before the call. Whole words
+        match, whatever their case and accents, so a word that only starts the same is kept ("Riche idée"); another
+        spelling is a variant to add. Empty when nothing was said after it; `text` unchanged without it."""
+        tokens = list(_TOKENS.finditer(text))
+        heard = [folded(t.group()) for t in tokens]
+        words = [[folded(t) for t in _TOKENS.findall(said)] for said in (self.word, *self.variants)]
+        for start in range(LEAD_WORDS + 1):
+            for word in words:
+                end = start + len(word)
+                if heard[start:end] == word:
+                    return _AFTER.sub("", text[tokens[end - 1].end() :])
+        return text
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -648,7 +689,7 @@ class Addition:
     """A person adding a satellite from the admin, with the method they chose. With an enrollment
     method it holds the enrollment code, by its hash only, which pairs one device; with a device code
     method it waits for the person to type the code a device presents. Either way the device is paired
-    named `name`, into `room` when set, allowed `capabilities` at most when set."""
+    named `name`, into `room` when set, without what is `withheld`."""
 
     id: str
     method: PairingMethod
@@ -658,7 +699,7 @@ class Addition:
     code_hash: str | None = None  # enrollment methods only
     name: str | None = None
     room: str | None = None
-    capabilities: frozenset[Capability] | None = None
+    withheld: frozenset[Capability] = frozenset()
     created_by: PersonId | None = None
     device_id: str | None = None  # the device it paired, once completed
 

@@ -33,7 +33,7 @@ from nestor.core import PersonId
 from nestor.core.i18n import Locale, among
 from nestor.modules.channels import Address, Assistant, InboundMessage, Reply, Sender, Signal
 from nestor.modules.identity import Heard
-from nestor.modules.satellites import Sleep, Wake
+from nestor.modules.satellites import Sleep, Wake, wire
 from nestor.testing.channels import ScriptedAssistant
 
 from .doubles import FakeLink
@@ -100,15 +100,15 @@ async def test_a_turn_says_the_household_language_most_of_its_words_were_heard_i
         UserStoppedSpeakingFrame(),
         turn("Turn it off"),
     ]
-    pipeline = Pipeline([language, bridge, played])
+    pipeline = Pipeline([gate, language, bridge, played])
     await run_test(pipeline, frames_to_send=[*first, *unsent, *then, SleepFrame(0.2)])
 
     assert [m.language for m in assistant.messages] == ["fr-FR", "en-GB"]
 
 
 async def run(bridge: AssistantBridge, frames: Sequence[Frame]) -> list[Frame]:
-    played = bridge._played  # the bridge reads what this processor saw pass behind the "speaker"
-    down, _ = await run_test(Pipeline([bridge, played]), frames_to_send=frames)
+    # the bridge reads what the played text saw pass behind the "speaker", and tells the gate before it
+    down, _ = await run_test(Pipeline([bridge._gate, bridge, bridge._played]), frames_to_send=frames)
     return list(down)
 
 
@@ -277,7 +277,7 @@ class _Going(Reply):
     async def interrupt(self, heard: str) -> None:
         self.heard = heard
 
-    async def continued(self, message: InboundMessage) -> Reply:
+    async def continued(self, message: InboundMessage) -> Reply | None:
         self._went_on.append(message.text)
         return type(self)(f"{self.text} {message.text}", went_on=self._went_on)
 
@@ -289,6 +289,13 @@ class _Talking(_Going):
         yield "Réponse"
         await asyncio.sleep(1)
         yield f" à {self.text}."
+
+
+class _Acted(_Talking):
+    """Acted on its words already: the next ones start another reply to the same turn."""
+
+    async def continued(self, message: InboundMessage) -> Reply | None:
+        return None
 
 
 class _Patient(Assistant):
@@ -454,6 +461,31 @@ async def test_an_announcement_ending_as_the_device_wakes_leaves_it_listening() 
     await wake.wake(Wake.WORD, word="hey jarvis", score=0.9)
     await gate.played(announced.id, "Ta lessive est terminée.")
     assert wake.awake
+
+
+@pytest.mark.parametrize(
+    ("reply", "heard", "turned"),
+    [(_Talking, False, False), (_Acted, False, False), (_Talking, True, True)],
+    ids=["one turn said in two goes", "the same, its first reply acted", "two turns"],
+)
+async def test_the_device_turns_to_the_conversation_on_a_second_turn_not_a_turn_said_in_two_goes(
+    reply: type[_Going], heard: bool, turned: bool
+) -> None:
+    """W8: words that go on with a reply nothing of which was heard are the same turn; once part of it was heard,
+    the next words are a second turn, which turns the device to the conversation as its answer begins."""
+    link = FakeLink()
+    await link.wake.audio(True)
+    await link.wake.wake(Wake.MANUAL)
+    gate = WakeGate(link.wake, listen_s=60, idle_s=60, question_s=60)
+    played = PlayedText(gate.played)
+    bridge = AssistantBridge(_Patient(reply), address=ROOM, device=DEVICE, played=played, gate=gate,
+                             language=HeardLanguage(lambda code: None))  # fmt: skip
+    heard_frames = [TTSTextFrame("Réponse", "word")] if heard else []  # played behind the speaker
+    frames = [turn("Allume la lumière du"), SleepFrame(0.1), *heard_frames, SleepFrame(0.05), InterruptionFrame()]
+    await run_test(Pipeline([gate, bridge, played]), frames_to_send=[*frames, turn("salon"), SleepFrame(0.3)])
+
+    attention = [m for m in link.sent if isinstance(m, wire.AttentionIntent)]
+    assert attention == ([wire.AttentionIntent()] if turned else [])
 
 
 class _Done(Reply):

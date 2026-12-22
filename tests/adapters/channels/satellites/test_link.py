@@ -56,7 +56,7 @@ CUISINE = Satellite(
     id="enceinte-cuisine",
     model="raspberry-pi-4",
     room="cuisine",
-    capabilities=ALLOWED,
+    declared=ALLOWED,
     token_hash="unused",
     paired_at=utc_now(),
     software=SOFTWARE,
@@ -461,7 +461,9 @@ class _Told(WakeListener):
 async def test_a_wake_while_a_sleep_is_being_journaled_leaves_the_device_awake_and_followed() -> None:
     """The voice session hears the state the device ends in, whatever order the journal settles them."""
     journal, listener = _HeldSleep(), _Told()
-    wake = Wakefulness(FakeLink().satellite, journal, lambda _: None, hears=True, awaits_answers=lambda: True)
+    link = FakeLink()
+    wake = Wakefulness(link.satellite, journal, lambda _: None, hears=True, awaits_answers=lambda: True,
+                       wake_word=lambda: link.wake_word)  # fmt: skip
     wake.listener = listener
     await wake.audio(True)
     await wake.wake(Wake.MANUAL)

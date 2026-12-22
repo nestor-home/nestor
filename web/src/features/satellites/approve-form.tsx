@@ -20,34 +20,32 @@ function normaliseCode(typed: string): string {
 
 /**
  * Approving needs the code the device shows: it proves the person approving can see the device.
- * The code is never displayed here. What the satellite may do can be narrowed now.
+ * The code is never displayed here. What to withhold from the satellite is decided now.
  */
 export function ApproveForm({
   request,
   onDone,
   additionId,
-  granted: allowed,
+  alreadyWithheld = [],
 }: {
   request: PairingRequest;
   onDone?: () => void;
-  /** the addition this approval completes: its name, room and capabilities apply */
+  /** the addition this approval completes: its name, room and what it withholds apply */
   additionId?: string;
-  /** what the addition allows at most; all it declares by default */
-  granted?: string[];
+  /** what the addition withholds: decided there, not here */
+  alreadyWithheld?: string[];
 }) {
   const t = useT();
   const queryClient = useQueryClient();
   const notify = useNotify();
   const [code, setCode] = useState("");
   const [invalid, setInvalid] = useState<string | null>(null);
-  const [granted, setGranted] = useState(
-    () => new Set(request.capabilities.map((c) => c.name).filter((c) => !allowed || allowed.includes(c))),
-  );
+  const [withheld, setWithheld] = useState<ReadonlySet<string>>(new Set());
   const approve = useMutation({
     mutationFn: () =>
       api.approve(request.pairing_id, {
         code: normaliseCode(code),
-        capabilities: [...granted].sort(),
+        withheld: [...withheld].sort(),
         ...(additionId ? { addition_id: additionId } : {}),
       }),
     onSuccess: (satellite) => {
@@ -96,17 +94,19 @@ export function ApproveForm({
           <ul className="grid gap-2 sm:grid-cols-2">
             {request.capabilities.map((c) => {
               const id = `${request.pairing_id}-${c.name}`;
+              const decided = alreadyWithheld.includes(c.name);
               return (
                 <li key={c.name}>
                   <label htmlFor={id} className="flex items-start gap-2.5">
                     <Checkbox
                       id={id}
-                      checked={granted.has(c.name)}
+                      checked={!decided && !withheld.has(c.name)}
+                      disabled={decided}
                       onCheckedChange={(on) =>
-                        setGranted((current) => {
+                        setWithheld((current) => {
                           const next = new Set(current);
-                          if (on) next.add(c.name);
-                          else next.delete(c.name);
+                          if (on) next.delete(c.name);
+                          else next.add(c.name);
                           return next;
                         })
                       }

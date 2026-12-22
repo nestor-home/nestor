@@ -3,8 +3,8 @@
 `ProtocolProbe` plays the core on one link of the satellite under test, once the gateway accepted its
 `hello`: it answers `welcome`, sends one intent of each kind the device may receive
 (`intent.identify` only to a device allowed `device.identify`, `intent.acknowledge` of each meaning only to one
-allowed `device.acknowledge`, `intent.text` only to one allowed `text.display`, `intent.update` for a version it never
-reported only to one allowed `device.update`)
+allowed `device.acknowledge`, `intent.attention` only to one allowed `audio.capture`, `intent.text` only
+to one allowed `text.display`, `intent.update` for a version it never reported only to one allowed `device.update`)
 and expects each to be acknowledged in time, and checks that every message it receives, observations
 and typed text included, follows the contract and what the device was allowed. A device allowed
 `device.update` must also report where its software stands, and never install a version it did not
@@ -16,7 +16,7 @@ with the gateway (`nestor.adapters.channels.satellites.conformance`).
 import asyncio
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -138,9 +138,8 @@ class ProtocolProbe:
             sent = wire.encode(intent)
             session.send(sent)
             ack = await reader.ack_of(sent["id"], self.ack_deadline_s)
-            named = f"{intent.message_type} {intent.meaning}" if isinstance(intent, wire.AcknowledgeIntent) else None
             findings.add(
-                Message.of("conformance-acknowledges", connection=connection, intent=named or intent.message_type,
+                Message.of("conformance-acknowledges", connection=connection, intent=_named(intent),
                            seconds=self.ack_deadline_s),
                 ack,
                 Message.of("conformance-no-ack"),
@@ -165,12 +164,21 @@ def _intents_for(capabilities: frozenset[Capability]) -> list[wire.Message]:
         intents.append(wire.IdentifyIntent())
     if ACKNOWLEDGE in capabilities:
         intents += [wire.AcknowledgeIntent(meaning=meaning) for meaning in Meaning]
+    if AUDIO_CAPTURE in capabilities:
+        intents.append(wire.AttentionIntent())
     if TEXT_DISPLAY in capabilities:
         intents.append(wire.TextIntent(text="Hello."))
     if UPDATE in capabilities:
         intents.append(wire.UpdateIntent(version=UNREPORTED))
     intents.append(wire.BehaviorIntent(behavior=Behavior.IDLE))
     return intents
+
+
+def _named(intent: wire.Message) -> str:
+    """The intent as a check names it: with the value it shows, when there are several."""
+    if isinstance(intent, wire.AcknowledgeIntent):
+        return f"{intent.message_type} {intent.meaning}"
+    return intent.message_type
 
 
 class _Reader:
@@ -231,11 +239,13 @@ class _Reader:
             self._invalid.append(f"{message.message_type} needs the {needed} capability")
 
 
-async def pair_by_code(pairing: Pairing, manifest: Manifest, *, by: PersonId | None = None) -> Satellite:
+async def pair_by_code(
+    pairing: Pairing, manifest: Manifest, *, by: PersonId | None = None, withheld: Iterable[Capability] = ()
+) -> Satellite:
     """Pair `manifest`'s device the way a person does with its device code: it asks, they type the code."""
     ticket = await pairing.request(manifest)
     assert ticket.device_code is not None
-    return await pairing.approve(ticket.device_code, pairing_id=ticket.id, by=by)
+    return await pairing.approve(ticket.device_code, pairing_id=ticket.id, by=by, withheld=withheld)
 
 
 class FilmingRelay(MediaRelay):

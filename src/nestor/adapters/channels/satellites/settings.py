@@ -50,6 +50,10 @@ class VoiceSettings(BaseModel):
     # after any other answer and after a wordless acknowledgement.
     idle_s: float = Field(default=IDLE_S, gt=0)
     question_s: float = Field(default=QUESTION_S, gt=0)
+    # Once woken, the conversation follows the first voice it answers, when voices are recognised (`voices`): speech
+    # the voice model tells surely another voice's (its calibrated `other_below`) neither opens a turn nor cuts the
+    # answer off. Speech too short or not told counts as theirs. Off: whoever speaks near the device is heard.
+    follow_voice: bool = True
 
 
 class SatellitesSettings(ChannelSettings):
@@ -82,7 +86,11 @@ def build(settings: SatellitesSettings, name: str, services: Services) -> Compon
             name,
             speech=ModelSpeech(transcription, speech),
             settings=SessionSettings(
-                quiet_s=said.quiet_s, listen_s=said.listen_s, idle_s=said.idle_s, question_s=said.question_s
+                quiet_s=said.quiet_s,
+                listen_s=said.listen_s,
+                idle_s=said.idle_s,
+                question_s=said.question_s,
+                follow_voice=said.follow_voice,
             ),
         )
     return SatellitesChannel(

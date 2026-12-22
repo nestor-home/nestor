@@ -31,7 +31,7 @@ from nestor.core.i18n import Locale, among
 from nestor.modules.channels import Address, Answer, Assistant, InboundMessage, Reply, Sender, Signal
 from nestor.modules.identity import Heard
 from nestor.modules.journal import Journal
-from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Meaning, Satellite, Wake, wire
+from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Meaning, Satellite, Wake, WakeWord, wire
 from nestor.testing.journal import MemoryEventLog
 from nestor.testing.satellites import SOFTWARE
 
@@ -149,10 +149,13 @@ class FakeSpeech(Speech):
 
 
 class TimedReply(Reply):
-    """Streams `text` word by word after `ttft_s`, like a model; remembers what it was told was heard. `provisional`:
-    the model starts at once, its words held back until it is confirmed, never said if it is dropped."""
+    """Streams `text` word by word after `ttft_s`, like a model, or only shows a signal when `text` is one;
+    remembers what it was told was heard. `provisional`: the model starts at once, its words held back until it is
+    confirmed, never said if it is dropped."""
 
-    def __init__(self, text: str, *, ttft_s: float, token_interval_s: float, fail: bool, provisional: bool) -> None:
+    def __init__(
+        self, text: str | Signal, *, ttft_s: float, token_interval_s: float, fail: bool, provisional: bool
+    ) -> None:
         self.text = text
         self._ttft_s, self._token_interval_s, self._fail = ttft_s, token_interval_s, fail
         self._released = asyncio.Event()  # confirmed, or dropped
@@ -161,13 +164,16 @@ class TimedReply(Reply):
         self.confirmed = not provisional
         self.heard: str | None = None
 
-    async def __aiter__(self) -> AsyncIterator[str | Answer]:
+    async def __aiter__(self) -> AsyncIterator[str | Answer | Signal]:
         await asyncio.sleep(self._ttft_s)
         await self._released.wait()
         if self.dropped:
             return
         if self._fail:
             raise RuntimeError("the agent crashed")
+        if isinstance(self.text, Signal):
+            yield self.text
+            return
         for i, word in enumerate(self.text.split(" ")):
             if self.heard is not None:
                 return
@@ -188,22 +194,28 @@ class TimedReply(Reply):
 
 
 class FakeAssistant(Assistant):
-    """Answers with `answers` in order. With `voice`, it recognises voices: every speech it hears is that one."""
+    """Answers with `answers` in order (a signal alone: a quick action done without a word). With `voice`, it
+    recognises voices: every speech it hears is that one. With `voices` (from when, on the scenario's clock, which
+    voice speaks), each speech is the voice speaking when it is heard. `tells_apart`: it tells two recognised voices
+    apart, from a second of speech."""
 
     def __init__(
         self,
-        answers: list[str],
+        answers: list[str | Signal],
         *,
         clock: ScenarioClock | None = None,
         ttft_s: float = 0.3,
         token_interval_s: float = 0.02,
         voice: Heard | None = None,
+        voices: list[tuple[float, Heard]] | None = None,
         fail: bool = False,
+        tells_apart: bool = True,
     ) -> None:
         self._answers = list(answers)
+        self._tells_apart = tells_apart
         self._clock = clock
         self._ttft_s, self._token_interval_s = ttft_s, token_interval_s
-        self._voice = voice
+        self._voices = voices or ([(0.0, voice)] if voice else [])
         self.heard: list[bytes] = []  # every speech handed to `hear`
         self._fail = fail
         self.messages: list[InboundMessage] = []
@@ -215,11 +227,21 @@ class FakeAssistant(Assistant):
 
     @property
     def voice_wait_s(self) -> float | None:
-        return 0.5 if self._voice else None
+        return 0.5 if self._voices else None
 
     async def hear(self, address: Address, audio: bytes) -> Heard | None:
         self.heard.append(audio)
-        return self._voice
+        now = self._clock.now() if self._clock is not None else 0.0
+        return next((voice for at, voice in reversed(self._voices) if at <= now), None)
+
+    @property
+    def other_voice_after_s(self) -> float | None:
+        return 1.0 if self._voices and self._tells_apart else None
+
+    def other_voice(self, heard: Heard, followed: Heard) -> bool:
+        """Two voiceprints at a right angle or more are two voices."""
+        a, b = heard.voiceprint, followed.voiceprint
+        return a is not None and b is not None and sum(x * y for x, y in zip(a, b, strict=True)) <= 0
 
     def respond(self, message: InboundMessage, *, provisional: bool = False) -> TimedReply:
         self.messages.append(message)
@@ -251,7 +273,7 @@ class FakeLink:
             id=device_id,
             model="test",
             room=room,
-            capabilities=self.allowed,
+            declared=self.allowed,
             token_hash="x",
             paired_at=utc_now(),
             software=SOFTWARE,
@@ -264,8 +286,10 @@ class FakeLink:
         self.confirms = True
         self._confirming: set[asyncio.Task[None]] = set()
         self.journal = Journal(MemoryEventLog())
+        self.wake_word = WakeWord.checked("Richie")
         self.wake = Wakefulness(self.satellite, self.journal, self.send, hears=AUDIO_CAPTURE in self.allowed,
-                                awaits_answers=lambda: self.awaits_answers)  # fmt: skip
+                                awaits_answers=lambda: self.awaits_answers,
+                                wake_word=lambda: self.wake_word)  # fmt: skip
 
     def send(self, message: wire.Message) -> None:
         self.sent.append(message)
