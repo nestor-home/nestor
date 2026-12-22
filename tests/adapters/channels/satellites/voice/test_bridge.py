@@ -291,6 +291,13 @@ class _Talking(_Going):
         yield f" à {self.text}."
 
 
+class _Acted(_Talking):
+    """Acted on its words already: the next ones start another reply to the same turn."""
+
+    async def continued(self, message: InboundMessage) -> Reply | None:
+        return None
+
+
 class _Patient(Assistant):
     def __init__(self, reply: type[_Going] = _Going) -> None:
         self.went_on: list[str] = []
@@ -457,10 +464,12 @@ async def test_an_announcement_ending_as_the_device_wakes_leaves_it_listening() 
 
 
 @pytest.mark.parametrize(
-    ("heard", "turned"), [(False, False), (True, True)], ids=["one turn said in two goes", "two turns"]
+    ("reply", "heard", "turned"),
+    [(_Talking, False, False), (_Acted, False, False), (_Talking, True, True)],
+    ids=["one turn said in two goes", "the same, its first reply acted", "two turns"],
 )
 async def test_the_device_turns_to_the_conversation_on_a_second_turn_not_a_turn_said_in_two_goes(
-    heard: bool, turned: bool
+    reply: type[_Going], heard: bool, turned: bool
 ) -> None:
     """W8: words that go on with a reply nothing of which was heard are the same turn; once part of it was heard,
     the next words are a second turn, which turns the device to the conversation as its answer begins."""
@@ -469,7 +478,7 @@ async def test_the_device_turns_to_the_conversation_on_a_second_turn_not_a_turn_
     await link.wake.wake(Wake.MANUAL)
     gate = WakeGate(link.wake, listen_s=60, idle_s=60, question_s=60)
     played = PlayedText(gate.played)
-    bridge = AssistantBridge(_Patient(_Talking), address=ROOM, device=DEVICE, played=played, gate=gate,
+    bridge = AssistantBridge(_Patient(reply), address=ROOM, device=DEVICE, played=played, gate=gate,
                              language=HeardLanguage(lambda code: None))  # fmt: skip
     heard_frames = [TTSTextFrame("Réponse", "word")] if heard else []  # played behind the speaker
     frames = [turn("Allume la lumière du"), SleepFrame(0.1), *heard_frames, SleepFrame(0.05), InterruptionFrame()]

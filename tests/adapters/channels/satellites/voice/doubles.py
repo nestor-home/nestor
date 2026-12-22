@@ -31,7 +31,7 @@ from nestor.core.i18n import Locale, among
 from nestor.modules.channels import Address, Answer, Assistant, InboundMessage, Reply, Sender, Signal
 from nestor.modules.identity import Heard
 from nestor.modules.journal import Journal
-from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Meaning, Satellite, Wake, wire
+from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Meaning, Satellite, Wake, WakeWord, wire
 from nestor.testing.journal import MemoryEventLog
 from nestor.testing.satellites import SOFTWARE
 
@@ -271,8 +271,10 @@ class FakeLink:
         self.confirms = True
         self._confirming: set[asyncio.Task[None]] = set()
         self.journal = Journal(MemoryEventLog())
+        self.wake_word = WakeWord.checked("Richie")
         self.wake = Wakefulness(self.satellite, self.journal, self.send, hears=AUDIO_CAPTURE in self.allowed,
-                                awaits_answers=lambda: self.awaits_answers)  # fmt: skip
+                                awaits_answers=lambda: self.awaits_answers,
+                                wake_word=lambda: self.wake_word)  # fmt: skip
 
     def send(self, message: wire.Message) -> None:
         self.sent.append(message)

@@ -46,7 +46,7 @@ from nestor.modules.home import HomeContext
 from nestor.modules.household import Household
 from nestor.modules.identity import Heard
 from nestor.modules.journal import Journal
-from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Satellite, Wake
+from nestor.modules.satellites import AUDIO_CAPTURE, AUDIO_PLAYBACK, PROTOCOL, Satellite, Wake, WakeWord
 from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 from nestor.testing.satellites import SOFTWARE
 
@@ -110,7 +110,12 @@ class Replies(Suite[None, ReplyKnobs]):
             protocol=PROTOCOL,
         )
         wake = Wakefulness(
-            satellite, Journal(MemoryEventLog()), lambda _: None, hears=True, awaits_answers=lambda: False
+            satellite,
+            Journal(MemoryEventLog()),
+            lambda _: None,
+            hears=True,
+            awaits_answers=lambda: False,
+            wake_word=lambda: WakeWord.checked("Nestor"),  # woken by its button: never heard
         )
         session = VoiceSession(
             transport,

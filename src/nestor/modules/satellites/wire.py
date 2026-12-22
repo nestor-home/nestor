@@ -231,8 +231,9 @@ class SpeechActivityObservation(Message, message_type="observation.speech.activi
 
 
 class WakeObservation(Message, message_type="observation.wake", direction=Direction.TO_CORE):
-    """The device woke: its microphone goes to the core from the end of its word, at once, until `intent.sleep`
-    (W2-W4). `word` and its `score` with `by: word` only; `by: listen` confirms it took `intent.listen` (W5)."""
+    """The device woke: its microphone goes to the core at once, until `intent.sleep` (W2-W4); woken by its word, from
+    before the word, said whole (W3). `word` and its `score` with `by: word` only; `by: listen` confirms it took
+    `intent.listen` (W5)."""
 
     by: Wake
     word: Word | None = None

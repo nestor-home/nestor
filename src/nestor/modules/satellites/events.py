@@ -162,8 +162,8 @@ class SatelliteWoke(Event, event_type="satellite.woke"):
 
 
 class SatelliteSlept(Event, event_type="satellite.slept"):
-    """A device's microphone closed to the conversation; `turn`: someone spoke to the assistant while it was open (a
-    wake without one is a false wake)."""
+    """A device's microphone closed to the conversation; `turn`: a turn was said to the assistant while it was open (a
+    wake without one is a false wake, or a call nobody followed)."""
 
     device_id: str
     room: str

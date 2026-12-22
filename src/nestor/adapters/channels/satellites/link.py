@@ -110,7 +110,7 @@ class SatelliteLink(Online):
         self.ended = asyncio.Event()  # its end is journaled: asleep, disconnected
         self._revoking: asyncio.Task[None] | None = None  # its close, once its pairing was revoked
         self.wake = Wakefulness(satellite, journal, self.send, hears=voice and AUDIO_CAPTURE in self.allowed,
-                                awaits_answers=awaits_answers)  # fmt: skip
+                                awaits_answers=awaits_answers, wake_word=lambda: wake_words.current)  # fmt: skip
 
     @property
     def unacknowledged(self) -> list[str]:

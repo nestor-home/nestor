@@ -115,12 +115,13 @@ async def converse(
     link: FakeLink | None = None,
     *,
     woken_at: float | None = None,
+    by: Wake = Wake.MANUAL,
     timeout_s: float = 60,
 ) -> FakeLink:
     """Run a session of `link` (a new device by default) until the scenario's audio has been played; the device
-    wakes by hand at `woken_at`, when given. Its link."""
+    wakes `by` hand at `woken_at`, when given. Its link."""
     link = link or FakeLink(clock=transport.clock)
-    waking = asyncio.create_task(wake_at(link, transport, woken_at)) if woken_at is not None else None
+    waking = asyncio.create_task(wake_at(link, transport, woken_at, by)) if woken_at is not None else None
     session = asyncio.create_task(channel.attach(transport, link))
     try:
         async with asyncio.timeout(timeout_s):
@@ -614,6 +615,43 @@ async def test_a_quick_action_done_keeps_the_device_listening_at_a_glance() -> N
     assert not [m for m in link.sent if isinstance(m, wire.AttentionIntent)]
 
 
+@needs_say
+@pytest.mark.parametrize(
+    ("by", "first"),
+    [(Wake.WORD, "allume les lumières du salon"), (Wake.MANUAL, "Richie, allume les lumières du salon")],
+    ids=["woken by the word", "woken by hand"],
+)
+async def test_the_word_that_woke_the_device_is_not_said_to_the_assistant(by: Wake, first: str) -> None:
+    """W3: woken by its word, the device sends it whole; the first turn reaches the assistant (its quick actions
+    included) without it. A name said in a later turn, or after a wake by hand, is said to the assistant."""
+    request = say(0.3, "Richie, allume les lumières du salon.")
+    script = [request, say(request.end_s + 3.0, "Richie, et la cuisine ?")]
+    transport = ReplayTransport(script, tail_s=4)
+    stt = ScriptedSTT(transport, ["Richie, allume les lumières du salon", "Richie, et la cuisine ?"])
+    assistant = FakeAssistant(["C'est allumé.", "Aussi."])
+    async with serving(assistant, stt, ToneTTS(transport.clock)) as room:
+        await converse(room, transport, woken_at=0.2, by=by)
+
+    assert [m.text for m in assistant.messages] == [first, "Richie, et la cuisine ?"]
+
+
+@needs_say
+async def test_a_person_who_only_called_the_assistant_is_listened_to_for_their_request() -> None:
+    """W3: "Richie." then a pause is a call, not a turn: nothing goes to the assistant, and the device keeps
+    listening for the request that follows."""
+    call = say(0.3, "Richie.")
+    script = [call, say(call.end_s + 2.0, "Quelle heure est-il ?")]
+    transport = ReplayTransport(script, tail_s=3)
+    link = FakeLink(AUDIO_CAPTURE, AUDIO_PLAYBACK, clock=transport.clock)
+    stt = ScriptedSTT(transport, ["Richie.", "Quelle heure est-il ?"])
+    assistant = FakeAssistant(["Il est midi."])
+    async with serving(assistant, stt, ToneTTS(transport.clock)) as room:
+        await converse(room, transport, link, woken_at=0.2, by=Wake.WORD)
+
+    assert [m.text for m in assistant.messages] == ["Quelle heure est-il ?"]
+    assert transport.playback.first_sound_after(script[1].end_s) is not None, "the request was not answered"
+
+
 async def two_turns(answers: list[str | Signal]) -> tuple[FakeLink, ReplayTransport, list[Utterance]]:
     """A wake, a question, then another turn three seconds after it, answered with `answers`."""
     first = say(0.5, "Quelle heure est-il ?")
@@ -668,6 +706,21 @@ async def test_a_person_speaking_as_the_conversation_runs_out_still_gets_their_t
     [(told, _)] = [(t, m) for t, m in link.timed if isinstance(m, wire.SleepIntent)]
     played = transport.playback.sound_stops_after(more.end_s + 0.2, min_gap_s=0.3)
     assert played is not None and told > played, "asleep before its answer was played"
+
+
+@needs_say
+async def test_a_sentence_left_unfinished_for_a_moment_as_the_conversation_runs_out_still_gets_its_turn() -> None:
+    """C8: a turn that opened holds the window past the pauses of a sentence not yet finished."""
+    question = say(0.5, "Quelle heure est-il ?")
+    start = say(question.end_s + 2.3, "Et demain, il faudra que je")
+    end = say(start.end_s + 1.2, "prenne un parapluie ?")
+    transport = ReplayTransport([question, start, end], tail_s=5)
+    stt = ScriptedSTT(transport, ["Quelle heure est-il ?", "Et demain, il faudra que je", "prenne un parapluie ?"])
+    assistant = FakeAssistant(["Il est midi.", "Oui, prends-le."])
+    async with serving(assistant, stt, ToneTTS(transport.clock), idle_s=1.5) as room:
+        await converse(room, transport, woken_at=0.3)
+
+    assert assistant.messages[-1].text.endswith("prenne un parapluie ?"), "asleep in the middle of the sentence"
 
 
 @needs_say

@@ -7,6 +7,7 @@ itself; what it may do is decided when a household member approves the pairing.
 
 import json
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
@@ -464,6 +465,16 @@ def same_word(a: str, b: str) -> bool:
     return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
 
 
+_TOKENS = re.compile(r"[\w'\u2019-]+")
+_CALLS = frozenset({"hey", "he", "dis", "ok", "okay"})  # said before a name to call someone
+_AFTER = re.compile(r"^[\s,.;:!?…]+")  # what follows a name said alone: a pause, written as punctuation
+
+
+def _spelling(token: str) -> str:
+    """A word as spelt, whatever its case and accents."""
+    return "".join(c for c in unicodedata.normalize("NFD", token.casefold()) if not unicodedata.combining(c))
+
+
 def _tidy(word: str) -> str:
     tidy = " ".join(word.split())
     if not 0 < len(tidy) <= MAX_WAKE_WORD:
@@ -532,6 +543,22 @@ class WakeWord:
         if len(kept) > MAX_VARIANTS:
             raise ContractError(f"a wake word has at most {MAX_VARIANTS} variants")
         return cls(word=word, variants=tuple(kept), sensitivity=sensitivity)
+
+    def called(self, text: str) -> str:
+        """`text` without the word or one of its variants said at its very start, with what follows it to the next
+        word, and a call before it ("hey", "dis", "ok"): whoever said it called the assistant. Whole words match,
+        whatever their case and accents, so a word that only starts the same is kept ("Riche idée"); another spelling
+        is a variant to add. Empty when the word was all that was said; `text` unchanged when it does not start with
+        the word."""
+        tokens = list(_TOKENS.finditer(text))
+        heard = [_spelling(t.group()) for t in tokens]
+        starts = (0, 1) if heard and heard[0] in _CALLS else (0,)
+        for word in ([_spelling(t) for t in _TOKENS.findall(said)] for said in (self.word, *self.variants)):
+            for start in starts:
+                end = start + len(word)
+                if heard[start:end] == word:
+                    return _AFTER.sub("", text[tokens[end - 1].end() :])
+        return text
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

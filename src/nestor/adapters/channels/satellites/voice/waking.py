@@ -8,7 +8,9 @@ interruptions included. The gate also decides when the conversation ends, and ho
   the wake (`listen_s` plus `REACH_S` from the wake when none comes), and the window does not close while the device
   says someone speaks near it, for at most one more `listen_s` (a television keeps talking); otherwise it sleeps again
   (`intent.sleep {no_speech}`), without a turn or a call to the model. The first turn after a wake is said to the
-  assistant: the window waits for it to end and be answered;
+  assistant: the window waits for it to end and be answered. After a wake by the word, the audio starts with the word,
+  whole (W3): the word said at the start of that turn is not said to the assistant (`said`), and a turn that only
+  called it opens nothing: the window goes on;
 - a wake starts at a glance. The device turns to the conversation (`intent.attention {conversation}`, once) as soon as
   the answer to a second turn begins (`replying`): its first words or the sign of a quick action done. A turn the
   assistant keeps silent on never turns it;
@@ -64,7 +66,8 @@ class WakeGate(FrameProcessor, WakeListener):
         self._wordless: int | None = None  # a reply that answered with a sign, not words: an answer all the same
         self._ending: int | None = None  # the conversation was closed by the reply starting with this frame's id
         self._questions: set[int] = set()  # the announcements whose answer may be heard, by their start frame's id
-        self._replied: set[int] = set()  # the turns answered since the wake (`replying`)
+        self._in_turn = False  # a user turn opened and has not ended
+        self._first: int | None = None  # the first turn answered since the wake (`replying`)
         self._bot_speaking = False
         self._spoke_at = -math.inf  # when the core last heard someone stop speaking, on the loop's clock (inf: speaks)
 
@@ -103,13 +106,17 @@ class WakeGate(FrameProcessor, WakeListener):
                 self._first_audio = False
                 await self._run(self._listen_s)
         elif direction is FrameDirection.UPSTREAM:
-            # the voice activity is heard before the turn opens, which may wait to know whose voice it is
-            if isinstance(frame, VADUserStartedSpeakingFrame | UserStartedSpeakingFrame):
-                self._spoke_at = math.inf
-            elif isinstance(frame, VADUserStoppedSpeakingFrame | UserStoppedSpeakingFrame):
-                self._spoke_at = self._now()
+            # the voice activity is heard before the turn opens, which may wait to know whose voice it is; once open,
+            # the turn holds until it ends, past the pauses of a sentence left unfinished
+            match frame:
+                case VADUserStartedSpeakingFrame() | UserStartedSpeakingFrame():
+                    self._spoke_at = math.inf
+                    self._in_turn = self._in_turn or isinstance(frame, UserStartedSpeakingFrame)
+                case UserStoppedSpeakingFrame():
+                    self._spoke_at, self._in_turn = self._now(), False
+                case VADUserStoppedSpeakingFrame() if not self._in_turn:
+                    self._spoke_at = self._now()
             if isinstance(frame, UserStartedSpeakingFrame) and self._wake.awake:
-                self._wake.opened()
                 cut = self._reply is not None
                 self._reply = self._ending = None  # a new turn: the reply to the previous one, if any, is cut
                 if not self._answered:
@@ -125,8 +132,13 @@ class WakeGate(FrameProcessor, WakeListener):
                 self._bot_speaking = isinstance(frame, BotStartedSpeakingFrame)
         await self.push_frame(frame, direction)
 
+    def said(self, text: str) -> str:
+        """What a turn transcribed as `text` says to the assistant (`Wakefulness.said`)."""
+        return self._wake.said(text)
+
     async def answering(self, response: int) -> None:
         """A turn's reply, starting with the frame `response`, is on its way: the window waits for it to be played."""
+        self._wake.opened()
         self._reply = response
         await self._pause()
 
@@ -134,10 +146,9 @@ class WakeGate(FrameProcessor, WakeListener):
         """A reply gives its first words, or the sign of a quick action done: its turn (the start frame's id of its
         first reply) is answered. The answer to a second turn since the wake turns the device to the conversation
         (W8)."""
-        if turn in self._replied:
-            return
-        self._replied.add(turn)
-        if len(self._replied) == 2:
+        if self._first is None:
+            self._first = turn
+        elif turn != self._first:
             self._wake.converse()
 
     def acknowledged(self, response: int) -> None:
@@ -181,7 +192,7 @@ class WakeGate(FrameProcessor, WakeListener):
         if by is not Wake.LISTEN and self._bot_speaking:
             await self.broadcast_interruption()  # the word said over the assistant cuts it, as speech would
         self._first_audio, self._answered, self._ending, self._spoke_at = True, False, None, -math.inf
-        self._replied.clear()
+        self._first = None
         await self.push_frame(WakeFrame(awake=True))
         await self._run(self._listen_s + REACH_S)  # until its first audio, which starts the window anew
 

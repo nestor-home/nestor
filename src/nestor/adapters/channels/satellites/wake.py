@@ -32,6 +32,7 @@ from nestor.modules.satellites import (
     Sleep,
     SleepReason,
     Wake,
+    WakeWord,
     wire,
 )
 
@@ -56,7 +57,8 @@ class WakeListener(ABC):
 
 class Wakefulness:
     """The wake state of one linked device. `send` reaches the device; `awaits_answers` tells, when asked, whether the
-    household lets the core listen there for the answer to a question it said unprompted."""
+    household lets the core listen there for the answer to a question it said unprompted; `wake_word`, the household's
+    word as it is now."""
 
     def __init__(
         self,
@@ -66,14 +68,16 @@ class Wakefulness:
         *,
         hears: bool,
         awaits_answers: Callable[[], bool],
+        wake_word: Callable[[], WakeWord],
     ) -> None:
         """`hears`: the device was allowed `audio.capture` and the core talks with it."""
         self._satellite, self._journal, self._send = satellite, journal, send
         self._hears = hears
-        self._awaits_answers = awaits_answers
+        self._awaits_answers, self._wake_word = awaits_answers, wake_word
         self.awake = False
         self._conversing = False  # turned to the conversation since its wake (W8)
         self.talking = False  # someone speaks near it, as it reports (`observation.speech.activity`, W6)
+        self._called: WakeWord | None = None  # the word it woke on, until a first turn: its audio starts with it (W3)
         self.listener: WakeListener | None = None
         self._turn = False  # someone spoke to the assistant since it woke
         self._confirm_by: float | None = None  # until when a device may confirm the `intent.listen` sent (monotonic)
@@ -104,6 +108,7 @@ class Wakefulness:
             return
         self.awake, self._turn, self._conversing = True, False, False
         self.talking = False  # what it reported before its wake is stale: it reports anew (W6)
+        self._called = self._wake_word() if by is Wake.WORD else None
         satellite = self._satellite
         await self._journal.publish(SatelliteWoke(source=SOURCE, device_id=satellite.id, room=satellite.room, by=by,
                                                   word=word, score=score))  # fmt: skip
@@ -159,6 +164,11 @@ class Wakefulness:
             SatelliteAudioDisconnected(source=SOURCE, device_id=device, room=room, reason=AudioEnd.UNREACHABLE)
         )
 
+    def said(self, text: str) -> str:
+        """What a turn heard as `text` says to the assistant: before the first one after a wake by the word, the word
+        said at its start is the person calling (W3). Empty when that is all they said."""
+        return self._called.called(text) if self._called is not None else text
+
     def opened(self) -> None:
-        """Someone started speaking to the assistant while the microphone is open."""
-        self._turn = True
+        """A turn was said to the assistant while the microphone is open: a name said later is said to it."""
+        self._turn, self._called = True, None

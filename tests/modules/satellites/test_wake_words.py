@@ -184,3 +184,24 @@ async def test_a_model_that_cannot_serve_is_refused(data: bytes, format: str) ->
         await words.add_model(data, format)
     assert words.current.model is None
     assert blobs.blobs == {}
+
+
+@pytest.mark.parametrize(
+    ("said", "to_the_assistant"),
+    [
+        ("Richie, allume les lumières du salon", "allume les lumières du salon"),
+        ("Richie.", ""),
+        ("richie !", ""),
+        ("ritchie, éteins la télé.", "éteins la télé."),  # a variant
+        ("Richy, éteins la télé.", "Richy, éteins la télé."),  # another spelling: not a variant
+        ("Hey Richie quelle heure est-il ?", "quelle heure est-il ?"),
+        ("Dis Richie, la météo", "la météo"),
+        ("Hé Richie, la météo", "la météo"),
+        ("Riche idée, ça.", "Riche idée, ça."),  # only starts the same
+        ("Richies et compagnie", "Richies et compagnie"),
+        ("Allume la lumière, Richie.", "Allume la lumière, Richie."),  # only at the very start
+        ("Dis-moi Richie, quelle heure ?", "Dis-moi Richie, quelle heure ?"),
+    ],
+)
+def test_a_call_said_at_the_start_is_not_said_to_the_assistant(said: str, to_the_assistant: str) -> None:
+    assert WakeWord.checked("Richie", ["Ritchie"]).called(said) == to_the_assistant
