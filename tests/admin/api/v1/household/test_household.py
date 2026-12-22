@@ -9,7 +9,7 @@ from nestor.modules.channels import Address
 from nestor.modules.cognition import TaskState
 from nestor.modules.initiative import Alert, Frequency, RingCause
 from nestor.modules.memory import Place, Retirement
-from nestor.testing.satellites import SOFTWARE, RecordingDevice, pair_by_code
+from nestor.testing.satellites import SOFTWARE, RecordingDevice, link_up, pair_by_code
 
 from ....harness import Harness
 
@@ -171,7 +171,7 @@ async def test_resources_say_where_they_come_from_and_what_became_of_them(tmp_pa
         )
         mic = Manifest(Device("mic", "esp32", "bureau"), software=SOFTWARE)
         await pair_by_code(nestor.pairing, mic)
-        with nestor.pairing.online("mic", RecordingDevice(), mic):
+        with link_up(nestor.pairing, RecordingDevice(), mic):
             pass  # it connected, then left
 
         api = await admin.api()

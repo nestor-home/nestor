@@ -34,7 +34,7 @@ from nestor.modules.satellites import (
     WakeWords,
 )
 from nestor.testing.channels import InMemoryChannel
-from nestor.testing.satellites import SOFTWARE, RecordingDevice, pair_by_code
+from nestor.testing.satellites import SOFTWARE, RecordingDevice, link_up, pair_by_code
 
 from ....harness import Harness
 
@@ -323,7 +323,7 @@ async def test_identify_says_why_a_device_cannot(tmp_path: Path) -> None:
             answer = await api.post(path, {})
             assert (answer.status_code, answer.json()["error"]["code"]) == (status, error), path
         device = RecordingDevice()
-        with pairing.online("reachy-salon", device, REACHY):
+        with link_up(pairing, device, REACHY):
             assert (await api.post("/api/v1/satellites/reachy-salon/identify", {})).status_code == 204
         assert device.identified == 1
         assert (await api.get("/api/v1/satellites/reachy-salon")).json()["can_identify"] is True
@@ -351,7 +351,7 @@ async def test_a_connected_satellite_shows_its_software_and_installs_the_newer_v
             assert (answer.status_code, answer.json()["error"]["code"]) == (status, error), path
 
         device = RecordingDevice()
-        with pairing.online("reachy-salon", device, REACHY):
+        with link_up(pairing, device, REACHY):
             await pairing.reported("reachy-salon", UpdateStatus(UpdateState.CURRENT))
             current = await api.post("/api/v1/satellites/reachy-salon/update", {})
             assert current.json()["error"]["code"] == "update_unavailable"
@@ -377,13 +377,13 @@ async def test_a_satellite_shows_the_tools_it_declares_on_connecting_even_paired
         pairing = admin.nestor.pairing
         await pair_by_code(pairing, before)
         api = await admin.api()
-        with pairing.online("robot-salon", RecordingDevice(), updated):
+        with link_up(pairing, RecordingDevice(), updated):
             shown = (await api.get("/api/v1/satellites/robot-salon")).json()
             assert shown["tools"] == [{"name": "nod", "description": "Nod once.", "risk": "write"}]
         assert (await api.get("/api/v1/satellites/robot-salon")).json()["tools"] == []  # offline: offers none
 
         await pair_by_code(pairing, updated, withheld=[TOOLS])
-        with pairing.online("robot-salon", RecordingDevice(), updated):
+        with link_up(pairing, RecordingDevice(), updated):
             assert (await api.get("/api/v1/satellites/robot-salon")).json()["tools"] == []  # withheld: offers none
 
 

@@ -17,6 +17,7 @@ import asyncio
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -30,6 +31,7 @@ from nestor.modules.satellites import (
     TEXT_DISPLAY,
     UPDATE,
     VIDEO_CAPTURE,
+    LinkEnd,
     Manifest,
     Meaning,
     MediaRelay,
@@ -53,7 +55,7 @@ class RecordingDevice(Online):
     def __init__(self) -> None:
         self.identified = 0
         self.updates: list[str] = []  # the versions it was asked to install
-        self.revoked = False  # its link was ended for a revoked pairing
+        self.revoked: LinkEnd | None = None  # why its pairing was over, when its link was ended for it
 
     def identify(self) -> None:
         self.identified += 1
@@ -61,8 +63,15 @@ class RecordingDevice(Online):
     def update(self, version: str) -> None:
         self.updates.append(version)
 
-    def revoke(self) -> None:
-        self.revoked = True
+    def revoke(self, why: LinkEnd) -> None:
+        self.revoked = why
+
+
+def link_up(pairing: Pairing, device: Online, manifest: Manifest) -> AbstractContextManager[None]:
+    """The link of a paired device, up as `device` once it said hello with `manifest`."""
+    satellite = pairing.satellite(manifest.device.id)
+    assert satellite is not None, "pair it first"
+    return pairing.online(satellite, device, manifest)
 
 
 UNREPORTED = "0.0.0"  # the version `intent.update` asks for: never reported, older than any (U2)

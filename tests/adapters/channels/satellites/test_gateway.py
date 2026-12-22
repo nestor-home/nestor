@@ -5,7 +5,7 @@ import asyncio
 import hashlib
 import json
 import socket
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from typing import Any
@@ -398,16 +398,29 @@ async def test_a_device_s_update_applies_as_it_links_but_what_a_person_withheld_
     assert declared == {("raspberry-pi-5", updated.names)}, "what it declares, for a restart"
 
 
-async def test_revoking_a_linked_device_ends_its_link_at_once_and_with_it_its_tools() -> None:
+async def _revoked(pairing: Pairing) -> None:
+    await pairing.revoke(ROBOT.device.id)
+
+
+async def _paired_again(pairing: Pairing) -> None:
+    await paired(pairing, ROBOT)
+
+
+@pytest.mark.parametrize(
+    ("over", "why"), [(_revoked, LinkEnd.REVOKED), (_paired_again, LinkEnd.PAIRED_AGAIN)], ids=["revoked", "again"]
+)
+async def test_a_link_ends_with_its_pairing_at_once_and_with_it_its_tools(
+    over: Callable[[Pairing], Awaitable[None]], why: LinkEnd
+) -> None:
     async with home() as (channel, pairing, journal, url):
         token = await paired(pairing, ROBOT)
         async with websockets.connect(link_url(url, ROBOT.device.id)) as link:
             await link.send(hello(ROBOT, token))
             await received(link)
-            await pairing.revoke(ROBOT.device.id)
+            await over(pairing)
             with pytest.raises(websockets.ConnectionClosed) as closed:
                 await asyncio.wait_for(link.recv(), 10)
-        assert await ended(journal) == [LinkEnd.REVOKED]
+        assert await ended(journal) == [why]
         offered = [t.spec.name for p in channel.tool_providers() for t in p.tools_for(ToolContext(address=KITCHEN))]
 
     assert closed.value.rcvd is not None and closed.value.rcvd.code == Close.TOKEN_REFUSED

@@ -595,6 +595,7 @@ class LinkEnd(StrEnum):
     LOST = "lost"  # it stopped answering, or the connection broke
     REPLACED = "replaced"  # a newer link of the same device took over
     REVOKED = "revoked"  # its pairing was revoked
+    PAIRED_AGAIN = "paired_again"  # the device was paired again: what the earlier pairing allowed ended with it
     STOPPED = "stopped"  # the core stopped
 
 

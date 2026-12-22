@@ -269,6 +269,7 @@ journal-satellite-disconnected = Satellite { $device } déconnecté ({ $room }) 
     [left] il a fermé sa liaison
     [replaced] une liaison plus récente a pris le relais
     [revoked] son appairage a été révoqué
+    [paired_again] il a été appairé de nouveau
     [stopped] le cœur s'est arrêté
    *[lost] la connexion a été perdue
 }

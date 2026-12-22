@@ -79,6 +79,7 @@ from nestor.modules.satellites import (
     AttemptLimiter,
     Device,
     IceServers,
+    LinkEnd,
     Manifest,
     Online,
     Pairing,
@@ -265,7 +266,7 @@ class _Link(SatelliteSession, Online):
     def update(self, version: str) -> None:
         pass
 
-    def revoke(self) -> None:
+    def revoke(self, why: LinkEnd) -> None:
         pass
 
 
@@ -450,7 +451,7 @@ class _Core:
         link = _Link(connection.socket, satellite, connection.allowed, manifest)
         writer, reader = asyncio.create_task(link.write()), asyncio.create_task(link.pump())
         try:
-            with self.pairing.online(satellite.id, link, manifest):
+            with self.pairing.online(satellite, link, manifest):
                 self.links.put_nowait(link)
                 await link.ended.wait()
         finally:

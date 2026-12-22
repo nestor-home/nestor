@@ -278,13 +278,14 @@ class SatellitesChannel(Channel, SatelliteHost):
         self._links[satellite.id] = link
         end = LinkEnd.LOST
         try:
-            with pairing.online(satellite.id, link, manifest):
+            with pairing.online(satellite, link, manifest):
                 end = await link.run(self._typed)
         finally:
             if self._links.get(satellite.id) is link:
                 del self._links[satellite.id]
                 if self._media is not None:
-                    why = MediaEnd.ACCESS_CHANGED if end is LinkEnd.REVOKED else MediaEnd.DEVICE_LEFT
+                    unpaired = end in (LinkEnd.REVOKED, LinkEnd.PAIRED_AGAIN)
+                    why = MediaEnd.ACCESS_CHANGED if unpaired else MediaEnd.DEVICE_LEFT
                     await self._media.left(satellite.id, why)
             if self._voice is not None:  # replaced too: its session follows this link's wake, asleep for good
                 await self._voice.hang_up(link)

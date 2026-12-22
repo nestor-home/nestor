@@ -63,6 +63,7 @@ from nestor.modules.satellites.types import (
     DeclaredCapability,
     Device,
     DeviceTool,
+    LinkEnd,
     Manifest,
     MediaAccess,
     PairingMethod,
@@ -98,9 +99,9 @@ class Online(ABC):
         """Ask it to install `version` of its software and start again on it."""
 
     @abstractmethod
-    def revoke(self) -> None:
-        """Its pairing was revoked or replaced: end its link now, telling it to forget its token. Returns before the
-        device answered the close."""
+    def revoke(self, why: LinkEnd) -> None:
+        """Its pairing is over (`why`: revoked, or paired again): end its link now, telling it to forget its token.
+        Returns before the device answered the close."""
 
 
 class PairingRefused(ContractError):
@@ -565,12 +566,17 @@ class Pairing(Component):
         return self._seen.get(device_id)
 
     @contextlib.contextmanager
-    def online(self, device_id: str, online: Online, manifest: Manifest) -> Generator[None]:
-        """While a host holds a paired device's link: how to reach it. What it declared in `manifest` (its model, what
-        it can do, its software) becomes what is known of it (its `SatelliteConnected` keeps it across restarts). A
-        link that comes up once its pairing was revoked (its token checked just before) is ended at once."""
-        if device_id not in self._satellites:
-            online.revoke()
+    def online(self, satellite: Satellite, online: Online, manifest: Manifest) -> Generator[None]:
+        """While a host holds the link of a paired device (`satellite`, as authenticated): how to reach it. What it
+        declared in `manifest` (its model, what it can do, its software) becomes what is known of it (its
+        `SatelliteConnected` keeps it across restarts). A link that comes up once the pairing it was authenticated with
+        is over is ended at once, and stands for nothing."""
+        device_id = satellite.id
+        current = self._satellites.get(device_id)
+        if current is None or current.token_hash != satellite.token_hash:
+            online.revoke(LinkEnd.REVOKED if current is None else LinkEnd.PAIRED_AGAIN)
+            yield
+            return
         self._online[device_id] = online
         self._tools[device_id] = manifest.tools
         self._declared(device_id, manifest)
@@ -598,7 +604,7 @@ class Pairing(Component):
         del self._satellites[device_id]
         self._wakes.pop(device_id, None)
         if (online := self._online.get(device_id)) is not None:  # its tools, its voice, its calls end with its link
-            online.revoke()
+            online.revoke(LinkEnd.REVOKED)
 
     # Inside.
 
@@ -697,7 +703,7 @@ class Pairing(Component):
         satellite = self._satellites[device.id] = _satellite(event)
         request.token, request.satellite = token, satellite
         if (online := self._online.get(device.id)) is not None:  # linked by the replaced pairing, as that one allowed
-            online.revoke()
+            online.revoke(LinkEnd.PAIRED_AGAIN)
         return satellite
 
     def _claim(self, addition: Addition, device_id: str) -> Addition:

@@ -51,10 +51,9 @@ from nestor.modules.satellites import (
 
 logger = logging.getLogger(__name__)
 
-CLOSED = {  # why the core closed a link
+CLOSED = {  # why the core closed a link, unless its pairing is over (`SatelliteLink.revoke` says why)
     Close.REPLACED: LinkEnd.REPLACED,
     Close.STOPPING: LinkEnd.STOPPED,
-    Close.TOKEN_REFUSED: LinkEnd.REVOKED,
 }
 LEFT = frozenset({1000, 1001})  # close codes of a device that closed its link itself
 LOST = {  # why a link was lost, by its close code, for whoever reads the logs
@@ -108,7 +107,8 @@ class SatelliteLink(Online):
         self._calls: dict[str, asyncio.Future[str]] = {}  # tool calls waiting for their result, by call id
         self._closed = asyncio.Event()
         self.ended = asyncio.Event()  # its end is journaled: asleep, disconnected
-        self._revoking: asyncio.Task[None] | None = None  # its close, once its pairing was revoked
+        self._revoked = LinkEnd.REVOKED  # why its pairing is over, once it is
+        self._revoking: asyncio.Task[None] | None = None  # its close, once its pairing is over
         self.wake = Wakefulness(satellite, journal, self.send, hears=voice and AUDIO_CAPTURE in self.allowed,
                                 awaits_answers=awaits_answers)  # fmt: skip
 
@@ -125,7 +125,8 @@ class SatelliteLink(Online):
         """Show a signal of the turn without a word (it declared and was allowed `device.acknowledge`)."""
         self.send(wire.AcknowledgeIntent(meaning=Meaning(signal.value)))
 
-    def revoke(self) -> None:
+    def revoke(self, why: LinkEnd) -> None:
+        self._revoked = why
         self._revoking = asyncio.create_task(self._connection.close(Close.TOKEN_REFUSED), name="satellite revoked")
 
     def update(self, version: str) -> None:
@@ -240,10 +241,10 @@ class SatelliteLink(Online):
             try:
                 received = await self._connection.socket.receive()
             except RuntimeError:  # closed under it from the core's side
-                return CLOSED[closer] if (closer := self._connection.closed_by) else LinkEnd.LOST
+                return CLOSED.get(closer, self._revoked) if (closer := self._connection.closed_by) else LinkEnd.LOST
             if received["type"] == "websocket.disconnect":
                 if (closer := self._connection.closed_by) is not None:
-                    return CLOSED[closer]
+                    return CLOSED.get(closer, self._revoked)
                 if (code := received.get("code", 1000)) in LEFT:
                     return LinkEnd.LEFT
                 logger.warning("satellite %s: link lost (%d: %s)", self.satellite.id, code, LOST.get(code, "unknown"))

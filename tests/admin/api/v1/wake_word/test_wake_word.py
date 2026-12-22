@@ -6,7 +6,7 @@ from nestor.core import Capability
 from nestor.modules.accounts import Role
 from nestor.modules.satellites import DeclaredCapability, Device, Manifest, WakeEngine, WakeWordReport
 from nestor.modules.satellites.wake_words import MODEL_MAX
-from nestor.testing.satellites import SOFTWARE, RecordingDevice, pair_by_code
+from nestor.testing.satellites import SOFTWARE, RecordingDevice, link_up, pair_by_code
 
 from ....harness import Api, Harness
 
@@ -71,7 +71,7 @@ async def test_each_satellite_says_how_it_listens_for_the_household_word(tmp_pat
         assert silent["wake"] is None, "it has not said yet"
 
         report = WakeWordReport(word="richie", engine=WakeEngine.KEYWORDS, error="no engine for livekit-v2")
-        with pairing.online(SPEAKER.device.id, RecordingDevice(), SPEAKER):
+        with link_up(pairing, RecordingDevice(), SPEAKER):
             await pairing.reported(SPEAKER.device.id, report)
         said = (await api.get(f"/api/v1/satellites/{SPEAKER.device.id}")).json()["wake"]
         assert said == {"engine": "keywords", "word": "richie", "same_word": True, "error": "no engine for livekit-v2"}
