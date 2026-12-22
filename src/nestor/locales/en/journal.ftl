@@ -286,7 +286,7 @@ journal-satellite-slept = { $device } stopped listening ({ $room }): { $reason -
     [ended] the conversation was closed
     [no_speech] { $turn ->
         [yes] nothing more was said
-       *[no] nobody spoke
+       *[no] nothing was said to the assistant
     }
     [cancelled] cut on the device
    *[lost] connection lost

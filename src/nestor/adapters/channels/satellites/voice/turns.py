@@ -12,6 +12,9 @@ Pipecat speculation, as LiveKit's preemptive generation), held back until the tu
 if the person speaks again, says more, or the turn does not end in time. It waits for the committed words, which come
 0.19 s after the pause (the `replies` bench): the transcription's partial words, there before them, were wrong two
 times in five, and answering them gained nothing for half again as many calls to the model.
+
+A device falling asleep (`WakeFrame`) ends the turn open, and no turn opens until it wakes: what was heard is said to
+nobody, so none of it reaches the first turn of the next wake.
 """
 
 import asyncio
@@ -41,6 +44,7 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.utils.string import TextPartForConcatenation, concatenate_aggregated_text
 
 from nestor.adapters.channels.satellites.settings import TurnSettings
+from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame
 from nestor.modules.channels.acknowledgements import is_acknowledgement
 
 
@@ -51,12 +55,14 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
     - Assistant speaking: it waits for a word that is not an acknowledgement, or for `long_speech_s`
       of continuous speech; an acknowledgement that ends is forgotten so it does not leak into the
       next message.
+    - Device asleep: no turn starts, and the words heard before are forgotten.
     """
 
     def __init__(self, *, long_speech_s: float = 1.2) -> None:
         super().__init__()
         self._long_speech_s = long_speech_s
         self._bot_speaking = False
+        self._asleep = False
         self._timer: asyncio.Task[None] | None = None
 
     async def handle_user_turn_started(self) -> None:
@@ -67,6 +73,13 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
         await super().cleanup()
 
     async def process_frame(self, frame: Frame) -> ProcessFrameResult:
+        if isinstance(frame, WakeFrame):
+            self._asleep = not frame.awake
+        if self._asleep:
+            self._cancel_timer()
+            if isinstance(frame, WakeFrame | TranscriptionFrame):
+                await self.trigger_reset_aggregation()
+            return ProcessFrameResult.CONTINUE
         if isinstance(frame, BotStartedSpeakingFrame):
             self._bot_speaking = True
         elif isinstance(frame, BotStoppedSpeakingFrame):
@@ -100,7 +113,17 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
             timer.cancel()
 
 
-class AnticipatedTurnStop(TurnAnalyzerUserTurnStopStrategy):
+class TurnStop(TurnAnalyzerUserTurnStopStrategy):
+    """Smart Turn ends the turn, and so does the device falling asleep."""
+
+    async def process_frame(self, frame: Frame) -> ProcessFrameResult | None:
+        result = await super().process_frame(frame)
+        if isinstance(frame, WakeFrame) and not frame.awake:
+            await self.report_user_turn_stopped()
+        return result
+
+
+class AnticipatedTurnStop(TurnStop):
     """Smart Turn ends the turn, but the answer starts at the pause before it decides.
 
     At each pause with words heard in the turn, it starts a speculation on them: the user aggregator sends a
@@ -210,7 +233,7 @@ def user_turns(settings: TurnSettings) -> LLMUserAggregator:
     stop = (
         AnticipatedTurnStop(turn_analyzer=analyzer, timeout_s=settings.speculation_s)
         if settings.anticipate
-        else TurnAnalyzerUserTurnStopStrategy(turn_analyzer=analyzer)
+        else TurnStop(turn_analyzer=analyzer)
     )
     return LLMUserAggregator(
         LLMContext(),

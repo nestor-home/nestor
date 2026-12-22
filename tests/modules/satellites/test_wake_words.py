@@ -59,8 +59,8 @@ async def test_setting_the_word_as_it_is_journals_nothing_and_changing_only_its_
 
 @pytest.mark.parametrize(
     ("word", "variants"),
-    [("   ", []), ("x" * 65, []), ("Richie", [f"Richie {n}" for n in range(11)])],
-    ids=["empty", "too long", "eleven variants"],
+    [("   ", []), ("x" * 65, []), ("Richie", [f"Richie {n}" for n in range(11)]), ("Richie", ["!!!"])],
+    ids=["empty", "too long", "eleven variants", "no word in a variant"],
 )
 async def test_a_word_off_limits_is_refused_and_changes_nothing(word: str, variants: list[str]) -> None:
     log = MemoryEventLog()
@@ -198,6 +198,11 @@ async def test_a_model_that_cannot_serve_is_refused(data: bytes, format: str) ->
         ("Dis Richie, la météo", "la météo"),
         ("demain. Richie, allume la lampe", "allume la lampe"),  # heard before the call
         ("demain. Richie.", ""),
+        ("Richie-", ""),  # a dash or quotes written around the call
+        ("Richie- allume la cuisine", "allume la cuisine"),
+        ("Richie —", ""),
+        ('"Richie."', ""),
+        ("...", "..."),
         ("Riche idée, ça.", "Riche idée, ça."),  # only starts the same
         ("Richies et compagnie", "Richies et compagnie"),
         (

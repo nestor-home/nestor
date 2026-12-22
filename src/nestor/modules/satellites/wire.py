@@ -435,6 +435,7 @@ NEEDS: dict[type[Message], Capability] = {
     WakeWordIntent: AUDIO_CAPTURE,
     ListenIntent: AUDIO_CAPTURE,
     SleepIntent: AUDIO_CAPTURE,
+    AttentionIntent: AUDIO_CAPTURE,
     PersonObservation: PERSON_DETECTION,
     SpeechActivityObservation: SPEECH_ACTIVITY,
     TextInput: TEXT_INPUT,

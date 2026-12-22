@@ -6,6 +6,8 @@ from typing import Any
 
 import pytest
 from pipecat.frames.frames import (
+    BotStartedSpeakingFrame,
+    BotStoppedSpeakingFrame,
     Frame,
     InputAudioRawFrame,
     InterruptionFrame,
@@ -465,14 +467,20 @@ async def test_an_announcement_ending_as_the_device_wakes_leaves_it_listening() 
 
 @pytest.mark.parametrize(
     ("reply", "heard", "turned"),
-    [(_Talking, False, False), (_Acted, False, False), (_Talking, True, True)],
-    ids=["one turn said in two goes", "the same, its first reply acted", "two turns"],
+    [
+        (_Talking, [], False),
+        (_Acted, [], False),
+        (_Talking, [BotStartedSpeakingFrame(), TTSTextFrame("Réponse", "word")], True),
+        (_Talking, [BotStartedSpeakingFrame(), TTSTextFrame("Réponse.", "word"), BotStoppedSpeakingFrame()], True),
+    ],
+    ids=["one turn said in two goes", "the same, its first reply acted", "two turns", "two turns, cut in a pause"],
 )
 async def test_the_device_turns_to_the_conversation_on_a_second_turn_not_a_turn_said_in_two_goes(
-    reply: type[_Going], heard: bool, turned: bool
+    reply: type[_Going], heard: list[Frame], turned: bool
 ) -> None:
     """W8: words that go on with a reply nothing of which was heard are the same turn; once part of it was heard,
-    the next words are a second turn, which turns the device to the conversation as its answer begins."""
+    even cut in a pause of it, the next words are a second turn, which turns the device to the conversation as its
+    answer begins."""
     link = FakeLink()
     await link.wake.audio(True)
     await link.wake.wake(Wake.MANUAL)
@@ -480,8 +488,7 @@ async def test_the_device_turns_to_the_conversation_on_a_second_turn_not_a_turn_
     played = PlayedText(gate.played)
     bridge = AssistantBridge(_Patient(reply), address=ROOM, device=DEVICE, played=played, gate=gate,
                              language=HeardLanguage(lambda code: None))  # fmt: skip
-    heard_frames = [TTSTextFrame("Réponse", "word")] if heard else []  # played behind the speaker
-    frames = [turn("Allume la lumière du"), SleepFrame(0.1), *heard_frames, SleepFrame(0.05), InterruptionFrame()]
+    frames = [turn("Allume la lumière du"), SleepFrame(0.1), *heard, SleepFrame(0.05), InterruptionFrame()]
     await run_test(Pipeline([gate, bridge, played]), frames_to_send=[*frames, turn("salon"), SleepFrame(0.3)])
 
     attention = [m for m in link.sent if isinstance(m, wire.AttentionIntent)]

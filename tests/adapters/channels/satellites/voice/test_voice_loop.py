@@ -597,6 +597,39 @@ async def test_talk_not_said_to_the_assistant_does_not_keep_the_conversation_ope
 
 
 @needs_say
+async def test_an_answer_nobody_heard_is_no_answer() -> None:
+    """Its speech failed: the next turn is still said to the assistant, not heard aside."""
+    question = say(0.5, "Quelle heure est-il ?")
+    script = [question, say(question.end_s + 2.0, "Allume la lumière.")]
+    transport = ReplayTransport(script, tail_s=3)
+    stt = ScriptedSTT(transport, ["Quelle heure est-il ?", "Allume la lumière."])
+    assistant = FakeAssistant(["Il est midi.", "C'est allumé."])
+    async with serving(assistant, stt, ToneTTS(transport.clock, down=True)) as room:
+        await converse(room, transport, woken_at=0.3)
+
+    assert [m.aside for m in assistant.messages] == [False, False]
+
+
+@needs_say
+async def test_speaking_while_a_slow_answer_is_on_its_way_does_not_put_the_device_to_sleep() -> None:
+    """C8: the window waits while a reply is on its way, and runs on with the time it had left: a person adding a
+    word to a question the assistant takes long to answer, past where the window stood, is still answered."""
+    question = say(0.5, "Quelle heure est-il ?")
+    weather = say(question.end_s + 9.0, "Et la météo ?")
+    more = say(weather.end_s + 4.5, "Et demain ?")
+    transport = ReplayTransport([question, weather, more], tail_s=8)
+    stt = ScriptedSTT(transport, ["Quelle heure est-il ?", "Et la météo ?", "Et demain ?"])
+    assistant = FakeAssistant(["Il est midi.", "Il fera beau.", "Beau aussi."], ttft_s=6.0)
+    async with serving(assistant, stt, ToneTTS(transport.clock), listen_s=1.5, idle_s=4.0) as room:
+        link = await converse(room, transport, woken_at=0.3, timeout_s=90)
+
+    assert [m.text for m in assistant.messages] == ["Quelle heure est-il ?", "Et la météo ?", "Et demain ?"]
+    answered = transport.playback.first_sound_after(more.end_s)
+    assert answered is not None, "the last words were not answered"
+    assert all(t > answered for t, m in link.timed if isinstance(m, wire.SleepIntent)), "asleep before the answer"
+
+
+@needs_say
 async def test_a_quick_action_done_keeps_the_device_listening() -> None:
     """W8: done without a word, the request is answered: the device listens on for `idle_s`, without full attention,
     then sleeps with nothing more said (`no_speech`)."""
@@ -616,18 +649,22 @@ async def test_a_quick_action_done_keeps_the_device_listening() -> None:
 
 @needs_say
 @pytest.mark.parametrize(
-    ("by", "first"),
-    [(Wake.WORD, "allume les lumières du salon"), (Wake.MANUAL, "Demain. Richie, allume les lumières du salon")],
-    ids=["woken by the word", "woken by hand"],
+    ("by", "heard", "first"),
+    [
+        (Wake.WORD, "Demain. Richie, allume les lumières du salon", "allume les lumières du salon"),
+        (Wake.WORD, "Demain. Hey Jarvis, allume les lumières du salon", "allume les lumières du salon"),
+        (Wake.MANUAL, "Demain. Richie, allume les lumières du salon", "Demain. Richie, allume les lumières du salon"),
+    ],
+    ids=["woken by the word", "woken by the word it still listens for", "woken by hand"],
 )
-async def test_the_word_that_woke_the_device_is_not_said_to_the_assistant(by: Wake, first: str) -> None:
+async def test_the_word_that_woke_the_device_is_not_said_to_the_assistant(by: Wake, heard: str, first: str) -> None:
     """W3: woken by its word, the device sends it whole, with what was heard just before; the first turn reaches the
-    assistant (its quick actions included) from after the word. A name said in a later turn, or after a wake by hand,
-    is said to the assistant."""
-    request = say(0.3, "Demain. Richie, allume les lumières du salon.")
+    assistant (its quick actions included) from after the word, the household's or the one the device says it woke on.
+    A name said in a later turn, or after a wake by hand, is said to the assistant."""
+    request = say(0.3, f"{heard}.")
     script = [request, say(request.end_s + 3.0, "Richie, et la cuisine ?")]
     transport = ReplayTransport(script, tail_s=4)
-    stt = ScriptedSTT(transport, ["Demain. Richie, allume les lumières du salon", "Richie, et la cuisine ?"])
+    stt = ScriptedSTT(transport, [heard, "Richie, et la cuisine ?"])
     assistant = FakeAssistant(["C'est allumé.", "Aussi."])
     async with serving(assistant, stt, ToneTTS(transport.clock)) as room:
         await converse(room, transport, woken_at=0.2, by=by)
@@ -638,17 +675,19 @@ async def test_the_word_that_woke_the_device_is_not_said_to_the_assistant(by: Wa
 @needs_say
 async def test_a_person_who_only_called_the_assistant_is_listened_to_for_their_request() -> None:
     """W3: "Richie." then a pause, after words heard just before it, is a call, not a turn: nothing goes to the
-    assistant, and the device keeps listening for the request that follows."""
+    assistant, the body shows it listens again, and the request that follows is said whole, the name in it too."""
     call = say(0.3, "Demain. Richie.")
-    script = [call, say(call.end_s + 2.0, "Quelle heure est-il ?")]
+    script = [call, say(call.end_s + 2.0, "Quelle heure est-il, Richie ?")]
     transport = ReplayTransport(script, tail_s=3)
     link = FakeLink(AUDIO_CAPTURE, AUDIO_PLAYBACK, clock=transport.clock)
-    stt = ScriptedSTT(transport, ["Demain. Richie.", "Quelle heure est-il ?"])
+    stt = ScriptedSTT(transport, ["Demain. Richie.", "Quelle heure est-il, Richie ?"])
     assistant = FakeAssistant(["Il est midi."])
     async with serving(assistant, stt, ToneTTS(transport.clock)) as room:
         await converse(room, transport, link, woken_at=0.2, by=Wake.WORD)
 
-    assert [m.text for m in assistant.messages] == ["Quelle heure est-il ?"]
+    assert [m.text for m in assistant.messages] == ["Quelle heure est-il, Richie ?"]
+    before = [m.behavior for t, m in link.timed if isinstance(m, wire.BehaviorIntent) and t < script[1].at_s]
+    assert before == [Behavior.LISTENING, Behavior.THINKING, Behavior.LISTENING], "thinking about nothing"
     assert transport.playback.first_sound_after(script[1].end_s) is not None, "the request was not answered"
 
 

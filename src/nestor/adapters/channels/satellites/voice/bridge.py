@@ -148,7 +148,7 @@ class AssistantBridge(FrameProcessor):
       before its end is interrupted with the text played so far; one cut before a word of it was heard is `held`
       until the next turn, which continues it (`Reply.continued`).
     - The first turn after a wake by the word opens with it, said whole (W3): it is said to the assistant from after
-      the word, and a turn that only called it is not (`WakeGate.said`).
+      the word, and a turn that only called it is not (`WakeGate.said`): the body listens for the request.
     - What a turn will look things up with starts while its voice is recognised (`Assistant.anticipate`).
     - A turn is answered from its first pause, provisionally: the reply goes out once the turn ends on the same words,
       and is dropped when the person speaks again or says more.
@@ -156,7 +156,8 @@ class AssistantBridge(FrameProcessor):
       and nothing playing, for `quiet_s`.
     - The reply's signals (`Signal`) are shown by `signal`, on the device: heard, done, failed. A quick action done
       without a word (`Signal.DONE`) keeps the conversation open as an answer does.
-    - A reply's first words, or the sign of a quick action done, tell the gate its turn is answered (`replying`).
+    - A reply's first words, or the sign of a quick action done, tell the gate (`replying`): the answer to a second
+      turn turns the device to the conversation.
     - `shown`, when given, receives the words of each reply and announcement as they go to the
       synthesis (a satellite with a screen shows what it says).
     """
@@ -247,14 +248,16 @@ class AssistantBridge(FrameProcessor):
             previous = self._release()
         else:
             await self._tell_heard(self._release())
-        text = self._gate.said(text)
+        text = self._gate.said(text, ended=True)
         if not text or not self._gate.awake:  # only a call, or asleep: the person cut the listening before its end
             await self._tell_heard(previous)
+            if self._gate.awake:
+                await self.push_frame(WakeFrame(awake=True))  # only a call: the body listens for the request
             return
         start = LLMFullResponseStartFrame()
-        await self._gate.answering(start.id)
-        message = await self._message(text)
         turn = previous.turn if previous is not None else start.id  # unheard: the same turn, said in two goes
+        await self._gate.answering(start.id, turn)
+        message = await self._message(text)
         reply = await previous.reply.continued(message) if previous is not None else None
         if reply is None:
             await self._tell_heard(previous)
@@ -265,7 +268,7 @@ class AssistantBridge(FrameProcessor):
         """Answer a turn heard to a pause, provisionally, unless it goes on with an earlier reply."""
         await self._forget()
         self._speculation = speculation = _Speculation()
-        text = self._gate.said(text)
+        text = self._gate.said(text, ended=False)
         if not text or not self._gate.awake:  # its end tells (`_on_turn`)
             return
         if self._held is not None or (self._answer is not None and self._unheard(self._answer)):
@@ -292,7 +295,7 @@ class AssistantBridge(FrameProcessor):
         if not self._gate.awake:
             await self._drop_provisional(answer)
             return
-        await self._gate.answering(answer.start.id)
+        await self._gate.answering(answer.start.id, answer.turn)
         self._answer = answer
         await answer.reply.confirm()
         logger.info("voice: the turn in %s was answered ahead, from its first pause", self._address)
@@ -332,9 +335,9 @@ class AssistantBridge(FrameProcessor):
         return message
 
     def _answering(self, reply: Reply, start: LLMFullResponseStartFrame, turn: int) -> _Answer:
-        return _Answer(reply, start, self.create_task(self._stream(reply, start, turn)), turn)
+        return _Answer(reply, start, self.create_task(self._stream(reply, start)), turn)
 
-    async def _stream(self, reply: Reply, start: LLMFullResponseStartFrame, turn: int) -> None:
+    async def _stream(self, reply: Reply, start: LLMFullResponseStartFrame) -> None:
         """Speak `reply` as one response, from its first words or signal to its end: a provisional reply gives none
         before it is confirmed, so nothing of it goes out before. One that gives nothing at all is still one response,
         empty: the device hears that it ended."""
@@ -353,7 +356,7 @@ class AssistantBridge(FrameProcessor):
                 async for chunk in reply.speech():
                     await begin()
                     if chunk is Signal.DONE or (isinstance(chunk, str) and chunk.strip()):
-                        self._gate.replying(start.id, turn)  # answered: `heard` alone may end in silence
+                        self._gate.replying(start.id, done=chunk is Signal.DONE)
                     if isinstance(chunk, Signal):
                         self._signalled(chunk)
                     else:

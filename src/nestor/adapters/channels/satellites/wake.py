@@ -77,7 +77,7 @@ class Wakefulness:
         self.awake = False
         self._conversing = False  # turned to the conversation since its wake (W8)
         self.talking = False  # someone speaks near it, as it reports (`observation.speech.activity`, W6)
-        self._called: WakeWord | None = None  # the word it woke on, until a first turn ends: its audio starts with it (W3)
+        self._called: WakeWord | None = None  # its word, until the first turn ends: its audio starts with it (W3)
         self.listener: WakeListener | None = None
         self._turn = False  # someone spoke to the assistant since it woke
         self._confirm_by: float | None = None  # until when a device may confirm the `intent.listen` sent (monotonic)
