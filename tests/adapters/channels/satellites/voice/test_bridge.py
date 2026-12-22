@@ -277,7 +277,7 @@ class _Going(Reply):
     async def interrupt(self, heard: str) -> None:
         self.heard = heard
 
-    async def continued(self, message: InboundMessage) -> Reply:
+    async def continued(self, message: InboundMessage) -> Reply | None:
         self._went_on.append(message.text)
         return type(self)(f"{self.text} {message.text}", went_on=self._went_on)
 
