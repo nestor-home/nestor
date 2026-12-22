@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from nestor.core import Capability, ContractError, PersonId, utc_now
+from nestor.core import Capability, ContractError, Event, PersonId, utc_now
 from nestor.modules.behavior import EXPRESSION
 from nestor.modules.journal import Journal, LogQuery
 from nestor.modules.satellites import (
@@ -17,6 +17,7 @@ from nestor.modules.satellites import (
     DeviceUnavailable,
     EnrollmentRefused,
     Manifest,
+    MediaAccess,
     NotPending,
     Pairing,
     PairingMethod,
@@ -43,7 +44,7 @@ from nestor.modules.satellites import (
 )
 from nestor.modules.satellites.types import DeclaredCapability
 from nestor.testing.journal import MemoryEventLog
-from nestor.testing.satellites import SOFTWARE, RecordingDevice
+from nestor.testing.satellites import SOFTWARE, RecordingDevice, pair_by_code
 
 REACHY = Manifest(
     Device("reachy-salon", "reachy-mini", "salon"),
@@ -478,6 +479,49 @@ async def test_revoking_ends_a_device_s_link_even_one_coming_up_as_it_is_revoked
         assert linked.revoked
     with pairing.online("reachy-salon", reconnecting, REACHY):  # its token was checked before the revoke
         assert reconnecting.revoked
+
+
+async def test_pairing_a_linked_device_again_ends_the_link_the_replaced_pairing_allowed(pairing: Pairing) -> None:
+    await _paired(pairing)
+    linked = RecordingDevice()
+    with pairing.online("reachy-salon", linked, REACHY):
+        await pair_by_code(pairing, REACHY, withheld=[IDENTIFY])
+        assert linked.revoked
+
+
+@pytest.mark.parametrize("setting", ["access", "answers"])
+async def test_a_setting_saved_as_a_device_links_or_is_revoked_undoes_neither(
+    pairing: Pairing, journal: Journal, monkeypatch: pytest.MonkeyPatch, setting: str
+) -> None:
+    async def save() -> None:
+        if setting == "access":
+            await pairing.set_access("reachy-salon", MediaAccess(camera=False))
+        else:
+            await pairing.set_answers("reachy-salon", False)
+
+    await _paired(pairing)
+    updated = replace(REACHY, capabilities=(*REACHY.capabilities, DeclaredCapability(TOOLS)))
+    publish = journal.publish
+
+    async def as_it_links(event: Event) -> None:
+        with pairing.online("reachy-salon", RecordingDevice(), updated):
+            await publish(event)
+
+    monkeypatch.setattr(journal, "publish", as_it_links)
+    await save()
+    [satellite] = pairing.satellites()
+    assert satellite.capabilities == updated.names
+    assert (satellite.access.camera, satellite.awaits_answers) == (setting != "access", setting != "answers")
+
+    async def as_it_is_revoked(event: Event) -> None:
+        monkeypatch.setattr(journal, "publish", publish)
+        await pairing.revoke("reachy-salon")
+        await publish(event)
+
+    monkeypatch.setattr(journal, "publish", as_it_is_revoked)
+    with pytest.raises(KeyError):
+        await save()
+    assert pairing.satellites() == []
 
 
 async def test_identify_is_refused_to_a_satellite_not_allowed_it_or_unknown(pairing: Pairing) -> None:

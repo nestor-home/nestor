@@ -101,8 +101,10 @@ async def test_the_code_typed_on_a_request_pairs_that_device_with_what_was_check
         assert crossed.status_code == 400 and crossed.json()["error"]["code"] == "pairing_refused"
         invalid = await api.post("/api/v1/satellites/approvals", {"code": "12ab", "pairing_id": reachy.id})
         assert invalid.json()["error"]["code"] == "invalid_code"
-        typo = {"code": code(reachy), "pairing_id": reachy.id, "withheld": ["camera"]}
+        typo = {"code": code(reachy), "pairing_id": reachy.id, "withheld": ["audio.captur"]}
         assert (await api.post("/api/v1/satellites/approvals", typo)).status_code == 400, "never ignored in silence"
+        early = {"method": "enrollment.qr", "withheld": ["video.camera"]}
+        assert (await api.post("/api/v1/satellites/additions", early)).status_code == 400
 
         response = await api.post(
             "/api/v1/satellites/approvals",

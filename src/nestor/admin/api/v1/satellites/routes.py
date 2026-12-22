@@ -35,7 +35,7 @@ from nestor.admin.api.v1.satellites.schemas import (
 from nestor.admin.api.v1.security import Caller, allowed
 from nestor.admin.api.v1.shared import People
 from nestor.admin.state import state
-from nestor.core import ContractError, utc_now
+from nestor.core import Capability, ContractError, utc_now
 from nestor.modules.accounts import Scope
 from nestor.modules.satellites import (
     RECOMMENDED,
@@ -46,7 +46,7 @@ from nestor.modules.satellites import (
     recommended,
 )
 from nestor.modules.satellites.codes import DEVICE_CODE
-from nestor.modules.satellites.types import check_capability, check_room
+from nestor.modules.satellites.types import check_room
 
 router = APIRouter(tags=["satellites"])
 Pairer = Annotated[Caller, Depends(allowed(Scope.SATELLITES_MANAGE, local=True))]
@@ -87,7 +87,7 @@ async def start_addition(request: Request, caller: Pairer, body: AdditionIn) -> 
             by=caller.person,
             name=body.name,
             room=check_room(body.room) if body.room is not None else None,
-            withheld=[check_capability(c) for c in body.withheld],
+            withheld=[Capability(c) for c in body.withheld],
             ttl_s=body.ttl_s,
         )
     except PairingRefused:
@@ -191,7 +191,7 @@ async def approve_satellite(request: Request, caller: Pairer, body: ApprovalIn) 
         satellite = await admin.nestor.pairing.approve(
             code,
             by=caller.person,
-            withheld=[check_capability(c) for c in body.withheld],
+            withheld=[Capability(c) for c in body.withheld],
             pairing_id=body.pairing_id,
             method=body.method,
             addition_id=body.addition_id,

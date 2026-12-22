@@ -77,6 +77,7 @@ from nestor.modules.satellites.types import (
     UpdateStatus,
     WakeWordReport,
     check_room,
+    check_withheld,
 )
 
 TOKEN_PREFIX = "nst1_"
@@ -98,8 +99,8 @@ class Online(ABC):
 
     @abstractmethod
     def revoke(self) -> None:
-        """Its pairing was revoked: end its link now, telling it to forget its token. Returns before the device
-        answered the close."""
+        """Its pairing was revoked or replaced: end its link now, telling it to forget its token. Returns before the
+        device answered the close."""
 
 
 class PairingRefused(ContractError):
@@ -274,7 +275,8 @@ class Pairing(Component):
     async def set_access(self, device_id: str, access: MediaAccess, *, by: PersonId | None = None) -> Satellite:
         """Who of the household may watch the device or call through it, besides those whose role lets them on
         every device, and whether its camera may film; `KeyError` for an unknown device."""
-        satellite = replace(self._satellites[device_id], access=access)
+        if device_id not in self._satellites:
+            raise KeyError(device_id)
         await self.journal.publish(
             SatelliteMediaAccessSet(
                 source=self.name,
@@ -286,15 +288,17 @@ class Pairing(Component):
                 by=by,
             )
         )
-        self._satellites[device_id] = satellite
+        # as it is now: it may have linked, been paired again or revoked (`KeyError`) meanwhile
+        satellite = self._satellites[device_id] = replace(self._satellites[device_id], access=access)
         return satellite
 
     async def set_answers(self, device_id: str, awaits: bool, *, by: PersonId | None = None) -> None:
         """Whether the core may listen on the device for the answer to a question it says there unprompted;
         `KeyError` for an unknown device."""
-        satellite = replace(self._satellites[device_id], awaits_answers=awaits)
+        if device_id not in self._satellites:
+            raise KeyError(device_id)
         await self.journal.publish(SatelliteAnswersSet(source=self.name, device_id=device_id, awaits=awaits, by=by))
-        self._satellites[device_id] = satellite
+        self._satellites[device_id] = replace(self._satellites[device_id], awaits_answers=awaits)  # as it is now
 
     def pending(self) -> list[PendingPairing]:
         self._expire()
@@ -411,12 +415,11 @@ class Pairing(Component):
             request = None
         if request is None:
             raise PairingRefused("no device is waiting with this code (wrong or expired)", reason="wrong_code")
+        refused = check_withheld(withheld, request.manifest.names)
         if addition is not None:
             addition = self._claim(addition, request.manifest.device.id)
         request.status = PairingStatus.APPROVED  # taken now: an enrollment code sent meanwhile is refused
-        return await self._pair(
-            request, Proof.DEVICE_CODE, method, by=by, addition=addition, withheld=frozenset(withheld)
-        )
+        return await self._pair(request, Proof.DEVICE_CODE, method, by=by, addition=addition, withheld=refused)
 
     async def start_addition(
         self,
@@ -438,6 +441,7 @@ class Pairing(Component):
             raise ContractError(f"a name is 1 to {MAX_NAME} characters")
         if len(self.additions()) >= self._max_additions:
             raise PairingRefused("too many additions are in progress: cancel one", reason="too_many_additions")
+        refused = check_withheld(withheld, (c for p in self.pending() for c in p.capabilities))
         code = None
         if method.proof is Proof.ENROLLMENT_CODE:
             hashes = {a.code_hash for a in self._additions.values()}
@@ -450,7 +454,7 @@ class Pairing(Component):
             code_hash=hash_code(code) if code is not None else None,
             name=name,
             room=check_room(room) if room is not None else None,
-            withheld=tuple(sorted(set(withheld))),
+            withheld=tuple(sorted(refused)),
             created_by=by,
         )
         await self.journal.publish(event)
@@ -692,6 +696,8 @@ class Pairing(Component):
         await self.journal.publish(event)
         satellite = self._satellites[device.id] = _satellite(event)
         request.token, request.satellite = token, satellite
+        if (online := self._online.get(device.id)) is not None:  # linked by the replaced pairing, as that one allowed
+            online.revoke()
         return satellite
 
     def _claim(self, addition: Addition, device_id: str) -> Addition:
