@@ -43,7 +43,7 @@ sat-revoke-hint = Il est déconnecté aussitôt et devra être appairé à nouve
 sat-revoke-title = Révoquer { $id } ?
 sat-revoke-description = { $assistant } ne pourra plus entendre ni parler dans « { $room } » par cet appareil.
 sat-revoked-notice = Satellite { $id } révoqué.
-sat-capabilities-empty = Aucune capacité autorisée.
+sat-capabilities-empty = Il ne peut rien faire.
 sat-activity-empty = Aucune activité pour l'instant.
 
 sat-means-text-input = Recevoir ce qu'on tape.
@@ -57,6 +57,7 @@ sat-means-expression-emotion = Montrer des expressions : attention, joie, réfl
 sat-means-motion-head = Tourner la tête vers la personne qui parle.
 sat-means-device-update = Se mettre à jour quand vous le demandez.
 sat-means-device-tools = Offrir à l'assistant ses propres outils, dans sa pièce : un geste, un capteur.
+sat-means-device-acknowledge = Montrer qu'une demande est entendue, faite ou en échec, sans parler.
 
 sat-update-button = Mise à jour disponible
 sat-update-button-installing = Mise à jour…
@@ -97,6 +98,7 @@ sat-cap-text-display = afficher ses réponses
 sat-cap-audio-capture = entendre la pièce
 sat-cap-audio-playback = parler dans la pièce
 sat-cap-audio-speech-activity = savoir que quelqu'un parle
+sat-cap-video-capture = filmer
 sat-cap-vision-person-detection = compter les personnes présentes
 sat-cap-expression-emotion = montrer des expressions
 sat-cap-motion-head = tourner la tête

@@ -77,7 +77,8 @@ def main(argv: list[str] | None = None) -> int:
                      help="how the device gets the code (default: enrollment.provisioning)")  # fmt: skip
     approve = satellites.add_parser("approve", help="approve the device presenting this 6-digit code")
     approve.add_argument("code")
-    approve.add_argument("--only", help="capabilities to grant, comma-separated (default: all it declared)")
+    approve.add_argument("--without", metavar="CAPABILITIES", default="",
+                         help="capabilities to withhold, comma-separated, even from its later versions")  # fmt: skip
     satellites.add_parser("revoke", help="unpair a satellite").add_argument("device_id")
     schemas = satellites.add_parser("schemas", help="write the wire protocol's JSON Schemas")
     schemas.add_argument("--out", type=Path, default=None, help="folder (default: the package's schemas)")
@@ -327,9 +328,7 @@ def _satellites(args: argparse.Namespace, environ: dict[str, str]) -> int:
             print(f"pairing URI: {started['uri']}  (NESTOR_PAIRING_URI on the device)")
         return 0
     if args.action == "approve":
-        body: dict[str, object] = {"code": args.code}
-        if args.only is not None:
-            body["capabilities"] = [c.strip() for c in args.only.split(",") if c.strip()]
+        body = {"code": args.code, "withheld": [c.strip() for c in args.without.split(",") if c.strip()]}
         answer = _call(config, "POST", "/api/v1/satellites/approvals", body)
         granted = ", ".join(c["name"] for c in answer["capabilities"]) or "nothing"
         print(f"paired {answer['id']} ({answer['model']}) in {answer['room']}: may use {granted}")

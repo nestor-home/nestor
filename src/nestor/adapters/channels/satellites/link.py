@@ -93,7 +93,7 @@ class SatelliteLink(Online):
         the household lets the core listen on the device for the answer to a question it said there unprompted."""
         self.satellite = satellite
         self.manifest = manifest
-        self.allowed = connection.allowed  # what `welcome` grants: the pairing's capabilities the core serves
+        self.allowed = connection.allowed  # what `welcome` grants: declared, not withheld, and served by the core
         self.voice = voice  # the core talks with it (`welcome`): it offers its voice when allowed audio
         self._reported = reported
         self._ice = ice if self.allowed & WEBRTC else DIRECT  # only for whoever opens WebRTC
@@ -192,9 +192,16 @@ class SatelliteLink(Online):
         wake = wire.WakeSettings.of(self._wake_words.current) if AUDIO_CAPTURE in self.allowed else None
         self.send(wire.Welcome(device_id=satellite.id, room=satellite.room, capabilities=allowed, voice=self.voice,
                                wake=wake, ice=self._ice.servers(satellite.id) or None))  # fmt: skip
-        software, protocol = self.manifest.software, self.manifest.protocol
-        await self._journal.publish(SatelliteConnected(source=SOURCE, device_id=satellite.id, room=satellite.room,
-                                                       software=software, protocol=protocol))  # fmt: skip
+        await self._journal.publish(
+            SatelliteConnected(
+                source=SOURCE,
+                device_id=satellite.id,
+                room=satellite.room,
+                capabilities=tuple(sorted(self.manifest.names)),
+                software=self.manifest.software,
+                protocol=self.manifest.protocol,
+            )
+        )
         writer = asyncio.create_task(self._write(), name=f"satellite {satellite.id} out")
         tasks = [asyncio.create_task(self._answer(typed), name=f"satellite {satellite.id} text")]
         if (every := self._ice.renew_s) is not None:

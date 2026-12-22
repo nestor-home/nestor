@@ -36,7 +36,6 @@ from nestor.http import file_response
 from nestor.modules.satellites import (
     AUDIO,
     AUDIO_CAPTURE,
-    DECLARED,
     VIDEO_CAPTURE,
     EnrollmentRefused,
     Manifest,
@@ -165,7 +164,7 @@ class SatelliteGateway:
         if greeted is None:
             return
         satellite, manifest = greeted
-        allowed = self._allowed(satellite) | (manifest.names & DECLARED)
+        allowed = self._allowed(satellite)
         if VIDEO_CAPTURE in allowed and not secure(socket.scope):  # M7: its token would travel in the clear
             logger.warning("satellites: %s links without TLS: it may not film", device_id)
             allowed -= {VIDEO_CAPTURE}
@@ -179,8 +178,8 @@ class SatelliteGateway:
                 del self._links[device_id]
 
     async def _greet(self, socket: WebSocket, device_id: str) -> tuple[Satellite, Manifest] | None:
-        """The paired device behind the link's `hello` and its manifest, or `None` once the link is
-        closed (L1, L2)."""
+        """The paired device behind the link's `hello`, as it now declares itself, and its manifest, or `None` once
+        the link is closed (L1, L2)."""
         try:
             received = await asyncio.wait_for(socket.receive_text(), self._hello_deadline_s)
             hello = wire.decode(json.loads(received)).message
@@ -200,7 +199,8 @@ class SatelliteGateway:
         satellite = self._pairing.authenticate(device_id, hello.token)
         if satellite is None:
             return await self._turn_away(socket, device_id, Close.TOKEN_REFUSED, "token refused")
-        return satellite, hello.manifest
+        said = hello.manifest
+        return satellite.declaring(said.names, said.software, said.protocol), said
 
     async def _turn_away(self, socket: WebSocket, device_id: str, code: Close, why: str) -> None:
         logger.warning("satellite %s: link closed (%d, %s)", device_id, code, why)

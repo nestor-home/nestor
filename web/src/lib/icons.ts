@@ -10,6 +10,7 @@ import {
   BookMarked,
   Bot,
   Box,
+  Check,
   CircleAlert,
   CircleArrowUp,
   CircleCheck,
@@ -109,6 +110,7 @@ export const CAPABILITY_ICON: Record<string, LucideIcon> = {
   "device.identify": Lightbulb,
   "device.update": CircleArrowUp,
   "device.tools": Wrench,
+  "device.acknowledge": Check,
 };
 
 /**

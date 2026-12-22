@@ -2,13 +2,13 @@
 
 A satellite never holds a second brain: it streams audio, reports observations made on the device
 and carries out the intents the core sends it. Its manifest is the only thing it claims about
-itself; what it may do is decided when a household member approves the pairing.
+itself, again each time it connects; a household member only decides what to withhold from it.
 """
 
 import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from enum import StrEnum
 from typing import Any
@@ -37,9 +37,6 @@ VIDEO_CAPTURE = Capability("video.capture")  # it films, only in a session a per
 MEDIA_INDICATOR = Capability("media.indicator")  # it shows that a session is open (a light, a screen)
 # it offers the model tools of its own (`Manifest.tools`): a gesture, a sensor
 TOOLS = Capability("device.tools")
-# what a link has whenever its `hello` declares it, whatever the pairing granted: it opens nothing to the core nor to
-# anyone, so nobody has to approve it, and an update of the device brings it
-DECLARED = frozenset({ACKNOWLEDGE, TOOLS})
 WEBRTC = AUDIO | {VIDEO_CAPTURE}  # what a device opens WebRTC connections for: it gathers with the core's servers (R1)
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # device ids and rooms end up in addresses (`satellites:salon`)
@@ -431,12 +428,14 @@ class Purpose(StrEnum):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Satellite:
-    """A paired device: where it is and what it was allowed to do. Only its token's hash is kept."""
+    """A paired device: where it is, what it last declared it can do and what a person withheld from it. Only its
+    token's hash is kept."""
 
     id: str
     model: str
     room: str
-    capabilities: frozenset[Capability]
+    declared: frozenset[Capability]  # what it can do: declared at pairing, then at each connection
+    withheld: frozenset[Capability] = frozenset()  # what a person refused it, declared or not (yet)
     token_hash: str
     paired_at: datetime
     software: Software  # what it runs: declared at pairing, then at each connection
@@ -445,6 +444,15 @@ class Satellite:
     name: str | None = None  # what the household calls it, given when it was added
     access: MediaAccess = field(default_factory=MediaAccess)
     awaits_answers: bool = True  # after a question said unprompted, the core may listen for the answer here (C9)
+
+    @property
+    def capabilities(self) -> frozenset[Capability]:
+        """What it may do: an update of the device brings what it adds, never what was withheld."""
+        return self.declared - self.withheld
+
+    def declaring(self, capabilities: Iterable[Capability], software: Software, protocol: str) -> "Satellite":
+        """The same pairing, with what the device says of itself now."""
+        return replace(self, declared=frozenset(capabilities), software=software, protocol=protocol)
 
 
 class Wake(StrEnum):
@@ -650,7 +658,7 @@ class Addition:
     """A person adding a satellite from the admin, with the method they chose. With an enrollment
     method it holds the enrollment code, by its hash only, which pairs one device; with a device code
     method it waits for the person to type the code a device presents. Either way the device is paired
-    named `name`, into `room` when set, allowed `capabilities` at most when set."""
+    named `name`, into `room` when set, without what is `withheld`."""
 
     id: str
     method: PairingMethod
@@ -660,7 +668,7 @@ class Addition:
     code_hash: str | None = None  # enrollment methods only
     name: str | None = None
     room: str | None = None
-    capabilities: frozenset[Capability] | None = None
+    withheld: frozenset[Capability] = frozenset()
     created_by: PersonId | None = None
     device_id: str | None = None  # the device it paired, once completed
 
