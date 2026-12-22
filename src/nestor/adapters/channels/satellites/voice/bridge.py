@@ -25,6 +25,7 @@ from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
     Frame,
+    InterimTranscriptionFrame,
     InterruptionFrame,
     LLMContextFrame,
     LLMContextUserTurnFrame,
@@ -89,18 +90,24 @@ class PlayedText(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-class HeardLanguage(FrameProcessor):
-    """Placed after the transcription: of the household's languages, the one a turn was heard in, as its transcriptions
-    say (`recognised`): the one most of its words were heard in.
+class HeardTurn(FrameProcessor):
+    """Placed after the transcription: what the turn was heard to say so far, from its transcriptions (committed, then
+    the partial one, when the transcription gives partial ones).
+
+    - Its language, of the household's (`recognised`): the one most of its words were heard in.
+    - Its words, as they come, tell the gate whether the turn calls the assistant (`WakeGate.said`): a call said
+      without a pause holds the window from its first words, not from its first pause. The words so far decide: a
+      partial transcription written otherwise later no longer calls it, as the turn's end will not.
 
     A turn's words are counted from the first transcription after the last turn ended (`UserStoppedSpeakingFrame`,
     which the user aggregator sends back upstream), and stay until the next one: the turn is answered after it ended.
     Not from when a turn starts: while the device speaks, a turn starts on a transcription that already went by."""
 
-    def __init__(self, recognised: Callable[[str | None], Locale | None]) -> None:
+    def __init__(self, recognised: Callable[[str | None], Locale | None], gate: WakeGate) -> None:
         super().__init__()
-        self._recognised = recognised
+        self._recognised, self._gate = recognised, gate
         self._words: Counter[Locale] = Counter()
+        self._committed: list[str] = []  # the turn's committed transcriptions
         self._ended = False  # the turn counted ended: the next transcription starts another
 
     def heard(self) -> Locale | None:
@@ -111,11 +118,15 @@ class HeardLanguage(FrameProcessor):
         await super().process_frame(frame, direction)
         if isinstance(frame, UserStoppedSpeakingFrame):
             self._ended = True
-        elif isinstance(frame, TranscriptionFrame):
+        elif isinstance(frame, TranscriptionFrame | InterimTranscriptionFrame):
             if self._ended:
-                self._words, self._ended = Counter(), False
-            if language := self._recognised(frame.language):
-                self._words[language] += words_in(frame.text)
+                self._words, self._committed, self._ended = Counter(), [], False
+            so_far = [*self._committed, frame.text]
+            if isinstance(frame, TranscriptionFrame):
+                self._committed = so_far
+                if language := self._recognised(frame.language):
+                    self._words[language] += words_in(frame.text)
+            await self._gate.said(" ".join(so_far), ended=False)
         await self.push_frame(frame, direction)
 
 
@@ -144,7 +155,7 @@ class AssistantBridge(FrameProcessor):
     """Turns each user turn into a message for the assistant and streams its reply to the synthesis.
 
     - Whoever speaks to the awake device is answered: a satellite is a place. Each turn names the device that heard it
-      (`device`), its surface, and the language it was heard in (`language`). `listener`, when voices are recognised,
+      (`device`), its surface, and the language it was heard in (`heard`). `listener`, when voices are recognised,
       says who it was.
     - One reply at a time: a new turn or the user cutting in drops the current one, and a reply cut
       before its end is interrupted with the text played so far; one cut before a word of it was heard is `held`
@@ -173,7 +184,7 @@ class AssistantBridge(FrameProcessor):
         device: str,
         played: PlayedText,
         gate: WakeGate,
-        language: HeardLanguage,
+        heard: HeardTurn,
         listener: VoiceListener | None = None,
         quiet_s: float = 0.5,
         shown: Callable[[str], None] | None = None,
@@ -186,7 +197,7 @@ class AssistantBridge(FrameProcessor):
         self._shown = shown
         self._played = played
         self._gate = gate
-        self._language = language
+        self._heard = heard
         self._quiet_s = quiet_s
         self._answer: _Answer | None = None
         self._held: _Answer | None = None  # cut before a word of it was heard: the next turn may go on with it
@@ -338,7 +349,7 @@ class AssistantBridge(FrameProcessor):
             medium=Medium.SPOKEN,
             aside=aside,
             device=self._device,
-            language=self._language.heard(),
+            language=self._heard.heard(),
         )
         self._assistant.anticipate(message)
         wait_s = self._assistant.voice_wait_s

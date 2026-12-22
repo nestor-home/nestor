@@ -10,6 +10,7 @@ interruptions included. The gate also decides when the conversation ends, and ho
   (`intent.sleep {no_speech}`), without a turn or a call to the model. After a wake by the word, the audio starts
   before the word, whole (W3), and the device may have woken on another sound: until a turn opens with the word,
   the others are heard aside (`said`), the assistant may keep silent on them, and they never hold the window. A turn
+  holds it as soon as its words so far open with the word (`HeardTurn`), without waiting for a pause. A turn
   that only called it opens nothing: the window goes on, and the next turn is said to the assistant;
 - the window waits for a turn said to the assistant for certain (`said`): while it is open before an answer, while
   its reply is on its way or played (`_Exchange`), and while a turn that cut that reply before anything of it was
@@ -146,14 +147,14 @@ class WakeGate(FrameProcessor, WakeListener):
         await self.push_frame(frame, direction)
 
     async def said(self, text: str, *, ended: bool) -> Said:
-        """What a turn transcribed as `text` says to the assistant (`Wakefulness.said`), heard aside once the
-        assistant answered (`answered`); `ended`, the turn ended. The turn open, found said to the assistant for
-        certain, holds the window."""
+        """What a turn transcribed as `text`, whole or so far, says to the assistant (`Wakefulness.said`), heard aside
+        once the assistant answered (`answered`); `ended`, the turn ended. Until then, the turn open holds the window
+        while what it says so far is said to the assistant for certain, and lets it run again once heard otherwise."""
         said = self._wake.said(text, ended=ended)
         if self.answered:
             return replace(said, aside=True)
-        if not said.aside and self._state is _Exchange.TURN:
-            await self._pause()
+        if self._state is _Exchange.TURN:
+            await (self._resume() if said.aside else self._pause())
         return said
 
     async def answering(self, response: int, turn: int, *, aside: bool) -> None:
