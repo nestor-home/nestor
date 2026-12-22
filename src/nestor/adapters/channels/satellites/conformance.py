@@ -20,7 +20,7 @@ proves; checks and what was seen instead are `Message`s of the `conformance.ftl`
    after the core's voice ended, and silence again once told to sleep (W4, W5). Allowed `audio.capture`, it says how it
    listens for the household's wake word once welcomed, acknowledges a new word with its variants and listens for it,
    and given a model in a format no device reads, never fetches it and names the format in its error (W7);
-2. enrollment code (P3, P4, A1): configured with a pairing URI that grants no audio, it pairs at once,
+2. enrollment code (P3, P4, A1): configured with a pairing URI whose addition withholds audio, it pairs at once,
    with no code typed, and offers no audio;
 3. refused codes, wrong, expired and already used (P5): it presents a refused code once, never
    again, and falls back to a device code so a person can still pair it;

@@ -99,8 +99,8 @@ type Refused = Callable[[str, Close, str], None]
 
 class SatelliteGateway:
     """`on_link` holds the link of a device whose `hello` was accepted (its connection, the paired device, the manifest
-    it said hello with) until it ends; `allowed` says what a paired
-    device is granted (the voice may be missing); `refused` hears why a link was turned away."""
+    it said hello with) until it ends; `allowed` says what a paired device may do of what it declared (the voice may be
+    missing); `refused` hears why a link was turned away."""
 
     def __init__(
         self,
@@ -199,8 +199,7 @@ class SatelliteGateway:
         satellite = self._pairing.authenticate(device_id, hello.token)
         if satellite is None:
             return await self._turn_away(socket, device_id, Close.TOKEN_REFUSED, "token refused")
-        said = hello.manifest
-        return satellite.declaring(said.names, said.software, said.protocol), said
+        return satellite.declaring(hello.manifest), hello.manifest
 
     async def _turn_away(self, socket: WebSocket, device_id: str, code: Close, why: str) -> None:
         logger.warning("satellite %s: link closed (%d, %s)", device_id, code, why)

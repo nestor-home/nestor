@@ -60,6 +60,7 @@ from nestor.modules.satellites.types import (
     UPDATE,
     Addition,
     AdditionStatus,
+    DeclaredCapability,
     Device,
     DeviceTool,
     Manifest,
@@ -71,7 +72,6 @@ from nestor.modules.satellites.types import (
     PendingPairing,
     Proof,
     Satellite,
-    Software,
     StartedAddition,
     UpdateState,
     UpdateStatus,
@@ -250,7 +250,7 @@ class Pairing(Component):
                     satellite = self._satellites[event.device_id]
                     self._satellites[event.device_id] = replace(satellite, awaits_answers=event.awaits)
                 case SatelliteConnected():
-                    self._declared(event.device_id, event.capabilities, event.software, event.protocol)
+                    self._declared(event.device_id, _manifest(event))
                     self._seen[event.device_id] = event.at
                 case SatelliteDisconnected():
                     self._seen[event.device_id] = event.at
@@ -566,14 +566,14 @@ class Pairing(Component):
 
     @contextlib.contextmanager
     def online(self, device_id: str, online: Online, manifest: Manifest) -> Generator[None]:
-        """While a host holds a paired device's link: how to reach it. What it declared in `manifest` (what it can do,
-        its software) becomes what is known of it (its `SatelliteConnected` keeps it across restarts). A link that
-        comes up once its pairing was revoked (its token checked just before) is ended at once."""
+        """While a host holds a paired device's link: how to reach it. What it declared in `manifest` (its model, what
+        it can do, its software) becomes what is known of it (its `SatelliteConnected` keeps it across restarts). A
+        link that comes up once its pairing was revoked (its token checked just before) is ended at once."""
         if device_id not in self._satellites:
             online.revoke()
         self._online[device_id] = online
         self._tools[device_id] = manifest.tools
-        self._declared(device_id, manifest.names, manifest.software, manifest.protocol)
+        self._declared(device_id, manifest)
         self._seen[device_id] = self._clock()
         try:
             yield
@@ -613,9 +613,9 @@ class Pairing(Component):
             raise DeviceUnavailable("this satellite is not connected", reason="offline")
         return online
 
-    def _declared(self, device_id: str, capabilities: Iterable[Capability], software: Software, protocol: str) -> None:
+    def _declared(self, device_id: str, manifest: Manifest) -> None:
         if (satellite := self._satellites.get(device_id)) is not None:
-            self._satellites[device_id] = satellite.declaring(capabilities, software, protocol)
+            self._satellites[device_id] = satellite.declaring(manifest)
 
     async def _redeem(
         self,
@@ -749,6 +749,16 @@ def _satellite(event: SatellitePaired) -> Satellite:
         software=event.software,
         protocol=event.protocol,
         name=event.name,
+    )
+
+
+def _manifest(event: SatelliteConnected) -> Manifest:
+    """What the device declared as it connected."""
+    return Manifest(
+        Device(event.device_id, event.model, event.room, event.brand),
+        tuple(DeclaredCapability(c) for c in event.capabilities),
+        protocol=event.protocol,
+        software=event.software,
     )
 
 

@@ -397,6 +397,7 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
                 source="voice",
                 device_id="reachy-salon",
                 room="salon",
+                model="reachy-mini",
                 capabilities=(),
                 software=SOFTWARE,
                 protocol=PROTOCOL,

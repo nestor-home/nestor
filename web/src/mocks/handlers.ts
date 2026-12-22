@@ -24,6 +24,7 @@ import {
   SCOPES,
   services as servicesOf,
   tools as toolsOf,
+  WITHHOLDABLE,
 } from "./fixtures";
 import { inFrench } from "./french";
 import { brought } from "./instance";
@@ -1228,7 +1229,11 @@ export const handlers = [
   http.get(`${API}/satellites/pairing-methods`, ({ request }) => {
     const refused = guard(request);
     if (refused) return refused;
-    return json({ methods: METHODS, recommended: "device_code.display" } satisfies In<"MethodsOut">);
+    return json({
+      methods: METHODS,
+      recommended: "device_code.display",
+      withholdable: WITHHOLDABLE,
+    } satisfies In<"MethodsOut">);
   }),
 
   http.post(`${API}/satellites/additions`, async ({ request }) => {

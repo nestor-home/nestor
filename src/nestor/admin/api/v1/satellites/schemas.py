@@ -12,11 +12,9 @@ from nestor.core import Capability, utc_now
 from nestor.core.i18n import Message
 from nestor.modules.cognition.tools import Risk
 from nestor.modules.satellites import (
-    ACKNOWLEDGE,
     AUDIO,
     IDENTIFY,
     RECOMMENDED,
-    TOOLS,
     UPDATE,
     VIDEO_CAPTURE,
     Addition,
@@ -35,9 +33,7 @@ from nestor.modules.satellites import (
     same_word,
 )
 from nestor.modules.satellites.service import MAX_ADDITION_TTL_S, MIN_ADDITION_TTL_S
-from nestor.modules.satellites.types import MAX_NAME
-
-UNASKED = frozenset({ACKNOWLEDGE, TOOLS})  # opens nothing to anyone: nobody is asked whether to withhold it
+from nestor.modules.satellites.types import KNOWN, MAX_NAME, UNASKED
 
 
 class CapabilityOut(BaseModel):
@@ -71,6 +67,15 @@ class MethodOut(BaseModel):
 class MethodsOut(BaseModel):
     methods: list[MethodOut]  # every method, the recommended order
     recommended: PairingMethod  # for a device that has not contacted Nestor yet
+    withholdable: list[CapabilityOut]  # what a person may withhold before the device says what it can do
+
+    @classmethod
+    def of(cls, words: Phrasebook) -> "MethodsOut":
+        return cls(
+            methods=[MethodOut.of(m, words) for m in RECOMMENDED],
+            recommended=recommended(RECOMMENDED),
+            withholdable=CapabilityOut.all(KNOWN - UNASKED, words),
+        )
 
 
 class DeviceOut(BaseModel):

@@ -195,17 +195,21 @@ async def test_an_update_brings_what_it_adds_never_what_was_withheld_even_after_
     assert satellite.capabilities == {EXPRESSION, IDENTIFY}, "the camera it does not have yet is withheld too"
 
     updated = ("audio.capture", EXPRESSION, VIDEO_CAPTURE, TOOLS)  # it no longer identifies itself
-    newer = replace(REACHY, capabilities=tuple(DeclaredCapability(Capability(c)) for c in updated))
+    device = Device("reachy-salon", "reachy-mini-2", "cuisine", brand="pollen-robotics")
+    newer = replace(REACHY, device=device, capabilities=tuple(DeclaredCapability(Capability(c)) for c in updated))
     with pairing.online("reachy-salon", RecordingDevice(), newer):
         [linked] = pairing.satellites()
     [offline] = pairing.satellites()
     await journal.publish(SatelliteConnected(source="satellites", device_id="reachy-salon", room="salon",
+                                             model=device.model, brand=device.brand,
                                              capabilities=tuple(sorted(newer.names)), software=SOFTWARE,
                                              protocol=PROTOCOL))  # fmt: skip
     restarted = Pairing(journal)
     await restarted.start()
     [rebuilt] = restarted.satellites()
     assert linked.capabilities == offline.capabilities == rebuilt.capabilities == {EXPRESSION, TOOLS}
+    for known in (linked, offline, rebuilt):
+        assert (known.model, known.brand, known.room) == (device.model, device.brand, "salon"), "its room is ours"
 
 
 async def test_asking_again_replaces_the_earlier_code(pairing: Pairing) -> None:
@@ -555,8 +559,8 @@ async def test_the_software_a_device_connects_with_becomes_the_one_known_and_sur
         assert satellite.software.version == "0.6.0"
         assert pairing.last_seen("enceinte-salon") is not None
     connected = SatelliteConnected(source="satellites", device_id="enceinte-salon", room="salon",
-                                   capabilities=(UPDATE,), software=Software("nestor-satellite", "0.6.1"),
-                                   protocol=PROTOCOL)  # fmt: skip
+                                   model="raspberry-pi-4", capabilities=(UPDATE,),
+                                   software=Software("nestor-satellite", "0.6.1"), protocol=PROTOCOL)  # fmt: skip
     await journal.publish(connected)
 
     restarted = Pairing(journal)

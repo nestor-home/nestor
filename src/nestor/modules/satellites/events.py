@@ -102,6 +102,8 @@ class SatelliteEnrollmentRefused(Event, event_type="satellite.enrollment.refused
 class SatelliteConnected(Event, event_type="satellite.connected"):
     device_id: str
     room: str
+    model: str
+    brand: str | None = None
     capabilities: tuple[Capability, ...]  # what it declares now: an update may add some
     software: Software  # what it runs now: its version changes here after an update
     protocol: str

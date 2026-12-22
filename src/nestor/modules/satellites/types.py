@@ -43,6 +43,7 @@ KNOWN = AUDIO | {
     TEXT_INPUT, TEXT_DISPLAY, PERSON_DETECTION, SPEECH_ACTIVITY, ACKNOWLEDGE, IDENTIFY, UPDATE, VIDEO_CAPTURE,
     MEDIA_INDICATOR, TOOLS, EXPRESSION, HEAD_MOTION,
 }  # fmt: skip
+UNASKED = frozenset({ACKNOWLEDGE, TOOLS, MEDIA_INDICATOR})  # opens nothing to anyone: nobody is asked to withhold it
 WEBRTC = AUDIO | {VIDEO_CAPTURE}  # what a device opens WebRTC connections for: it gathers with the core's servers (R1)
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # device ids and rooms end up in addresses (`satellites:salon`)
@@ -441,7 +442,7 @@ class Satellite:
     token's hash is kept."""
 
     id: str
-    model: str
+    model: str  # as last declared
     room: str
     declared: frozenset[Capability]  # what it can do: declared at pairing, then at each connection
     withheld: frozenset[Capability] = frozenset()  # what a person refused it, declared or not (yet)
@@ -449,7 +450,7 @@ class Satellite:
     paired_at: datetime
     software: Software  # what it runs: declared at pairing, then at each connection
     protocol: str  # the protocol version it speaks, as last declared
-    brand: str | None = None
+    brand: str | None = None  # as last declared
     name: str | None = None  # what the household calls it, given when it was added
     access: MediaAccess = field(default_factory=MediaAccess)
     awaits_answers: bool = True  # after a question said unprompted, the core may listen for the answer here (C9)
@@ -459,9 +460,10 @@ class Satellite:
         """What it may do: an update of the device brings what it adds, never what was withheld."""
         return self.declared - self.withheld
 
-    def declaring(self, capabilities: Iterable[Capability], software: Software, protocol: str) -> "Satellite":
-        """The same pairing, with what the device says of itself now."""
-        return replace(self, declared=frozenset(capabilities), software=software, protocol=protocol)
+    def declaring(self, manifest: Manifest) -> "Satellite":
+        """The same pairing, with what the device says of itself now; its room stays the one it was paired in."""
+        return replace(self, model=manifest.device.model, brand=manifest.device.brand, declared=manifest.names,
+                       software=manifest.software, protocol=manifest.protocol)  # fmt: skip
 
 
 class Wake(StrEnum):

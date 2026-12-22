@@ -378,7 +378,11 @@ async def test_the_agent_sees_the_room_s_linked_devices_by_name_what_they_may_do
 async def test_a_device_s_update_applies_as_it_links_but_what_a_person_withheld_stays_withheld() -> None:
     """Paired as a plain speaker, it now also offers a tool, shows signals and films."""
     added = (TOOLS, ACKNOWLEDGE, VIDEO_CAPTURE)
-    updated = replace(ROBOT, capabilities=(*SPEAKER.capabilities, *map(DeclaredCapability, added)))
+    updated = replace(
+        ROBOT,
+        device=replace(SPEAKER.device, model="raspberry-pi-5"),
+        capabilities=(*SPEAKER.capabilities, *map(DeclaredCapability, added)),
+    )
     async with home() as (channel, pairing, journal, url):
         token = await paired(pairing, SPEAKER, withheld=[VIDEO_CAPTURE, HEAD_MOTION])
         for _ in range(2):  # at every link
@@ -390,7 +394,8 @@ async def test_a_device_s_update_applies_as_it_links_but_what_a_person_withheld_
                 surface = channel.surface(KITCHEN, Medium.SPOKEN, SPEAKER.device.id)
                 assert (surface.tools, surface.signals) == (("device_nod",), frozenset(Signal))
         connected = await journal.history(SatelliteConnected)
-    assert {frozenset(e.capabilities) for e in connected} == {updated.names}, "what it declares, for a restart"
+    declared = {(e.model, frozenset(e.capabilities)) for e in connected}
+    assert declared == {("raspberry-pi-5", updated.names)}, "what it declares, for a restart"
 
 
 async def test_revoking_a_linked_device_ends_its_link_at_once_and_with_it_its_tools() -> None:

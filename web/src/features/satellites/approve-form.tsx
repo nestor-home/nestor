@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/i18n";
 import { CAPABILITY_ICON } from "@/lib/icons";
+import { withMember } from "@/lib/utils";
 
 const CODE = /^\d{6}$/;
 
@@ -102,14 +103,7 @@ export function ApproveForm({
                       id={id}
                       checked={!decided && !withheld.has(c.name)}
                       disabled={decided}
-                      onCheckedChange={(on) =>
-                        setWithheld((current) => {
-                          const next = new Set(current);
-                          if (on) next.delete(c.name);
-                          else next.add(c.name);
-                          return next;
-                        })
-                      }
+                      onCheckedChange={(on) => setWithheld((current) => withMember(current, c.name, !on))}
                       className="mt-0.5"
                     />
                     <span className="flex items-start gap-2 text-meta">

@@ -783,7 +783,7 @@ export interface paths {
         };
         /**
          * Pairing Methods
-         * @description Every pairing method, for a device that has not contacted Nestor yet.
+         * @description Every pairing method and what may be withheld, for a device that has not contacted Nestor yet.
          */
         get: operations["pairingMethods"];
         put?: never;
@@ -3651,6 +3651,8 @@ export interface components {
             /** Methods */
             methods: components["schemas"]["MethodOut"][];
             recommended: components["schemas"]["PairingMethod"];
+            /** Withholdable */
+            withholdable: components["schemas"]["CapabilityOut"][];
         };
         /**
          * ModelType

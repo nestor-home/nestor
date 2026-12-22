@@ -85,8 +85,8 @@ describe("adding a satellite", () => {
     const { user, sheet } = await openAdd();
     const limit = within(sheet).getByRole("button", { name: "Limit what it may do" });
     await user.click(limit);
-    await user.click(await within(sheet).findByRole("checkbox", { name: /^film/ }));
-    await user.click(within(sheet).getByRole("checkbox", { name: /^turn its head/ }));
+    await user.click(await within(sheet).findByRole("checkbox", { name: /^camera/ }));
+    await user.click(within(sheet).getByRole("checkbox", { name: /^head movements/ }));
     await user.click(limit);
     await user.click(within(sheet).getByRole("button", { name: /^Code said aloud/ }));
     await user.click(within(sheet).getByRole("button", { name: "Start" }));

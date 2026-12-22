@@ -52,23 +52,8 @@ import { useNow } from "@/hooks/use-now";
 import { useT } from "@/i18n";
 import { remaining } from "@/lib/dates";
 import { oneOf } from "@/lib/enums";
-import { cn } from "@/lib/utils";
+import { cn, withMember } from "@/lib/utils";
 import { ApproveForm } from "./approve-form";
-
-/** What a person may withhold from a satellite before the device is known. */
-export const KNOWN_CAPABILITIES = [
-  "text.input",
-  "text.display",
-  "audio.capture",
-  "audio.playback",
-  "audio.speech_activity",
-  "video.capture",
-  "vision.person_detection",
-  "expression.emotion",
-  "motion.head",
-  "device.identify",
-  "device.update",
-] as const;
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -243,24 +228,17 @@ function Choose({ onStarted }: { onStarted: (started: StartedAddition) => void }
         </CollapsibleTrigger>
         <CollapsibleContent>
           <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-            {KNOWN_CAPABILITIES.map((name) => (
+            {methods.data.withholdable.map(({ name, label }) => (
               <li key={name}>
                 <label htmlFor={`cap-${name}`} className="flex items-start gap-2.5 text-body">
                   <Checkbox
                     id={`cap-${name}`}
                     checked={!withheld.has(name)}
-                    onCheckedChange={(on) =>
-                      setWithheld((current) => {
-                        const next = new Set(current);
-                        if (on) next.delete(name);
-                        else next.add(name);
-                        return next;
-                      })
-                    }
+                    onCheckedChange={(on) => setWithheld((current) => withMember(current, name, !on))}
                     className="mt-0.5"
                   />
                   <span>
-                    {t(`sat-cap-${name.replace(/[._]/g, "-")}`)}
+                    {label}
                     <code className="block text-micro text-ink-faint">{name}</code>
                   </span>
                 </label>

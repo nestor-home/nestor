@@ -675,7 +675,12 @@ const IDENTIFY = cap(
   fr("identify (light, motion or sound)", "se signaler (lumière, mouvement ou son)"),
 );
 const UPDATE = cap("device.update", fr("update itself", "se mettre à jour"));
+const KEYBOARD = cap("text.input", fr("keyboard", "clavier"));
+const SCREEN = cap("text.display", fr("text on screen", "texte à l’écran"));
 const TOOLS = cap("device.tools", fr("tools of its own", "outils à lui"));
+
+/** What may be withheld before a device says what it can do. */
+export const WITHHOLDABLE = [MIC, SPEAKER, VAD, IDENTIFY, UPDATE, FACE, HEAD, SCREEN, KEYBOARD, CAMERA, PEOPLE];
 
 /** The tools the living room's Reachy offers the model, as the robot words them (in English, for the model). */
 const REACHY_TOOLS: Satellite["tools"] = [

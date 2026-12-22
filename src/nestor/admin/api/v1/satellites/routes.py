@@ -24,7 +24,6 @@ from nestor.admin.api.v1.satellites.schemas import (
     AdditionsOut,
     AnswersIn,
     ApprovalIn,
-    MethodOut,
     MethodsOut,
     PendingOut,
     SatelliteOut,
@@ -38,12 +37,10 @@ from nestor.admin.state import state
 from nestor.core import Capability, ContractError, utc_now
 from nestor.modules.accounts import Scope
 from nestor.modules.satellites import (
-    RECOMMENDED,
     DeviceUnavailable,
     PairingRefused,
     group,
     pairing_uri,
-    recommended,
 )
 from nestor.modules.satellites.codes import DEVICE_CODE
 from nestor.modules.satellites.types import check_room
@@ -71,10 +68,8 @@ async def list_satellites(request: Request, caller: Pairer) -> SatellitesOut:
 
 @router.get("/satellites/pairing-methods")
 async def pairing_methods(caller: Pairer) -> MethodsOut:
-    """Every pairing method, for a device that has not contacted Nestor yet."""
-    return MethodsOut(
-        methods=[MethodOut.of(m, caller.phrasebook) for m in RECOMMENDED], recommended=recommended(RECOMMENDED)
-    )
+    """Every pairing method and what may be withheld, for a device that has not contacted Nestor yet."""
+    return MethodsOut.of(caller.phrasebook)
 
 
 @router.post("/satellites/additions", status_code=201)

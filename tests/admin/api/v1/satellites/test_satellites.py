@@ -177,6 +177,9 @@ async def test_every_pairing_method_is_offered_for_a_device_not_seen_yet(tmp_pat
     assert answer["recommended"] == "device_code.display"
     assert {m["proof"] for m in answer["methods"]} == {"device_code", "enrollment_code"}
     assert all(m["label"] and m["hint"] for m in answer["methods"])
+    withholdable = {c["name"]: c["label"] for c in answer["withholdable"]}
+    assert "video.capture" in withholdable and not withholdable.keys() & {"device.tools", "media.indicator"}
+    assert all(label != name for name, label in withholdable.items()), "each named for the reader"
 
 
 async def test_an_enrollment_addition_gives_its_code_and_uri_once_then_pairs_its_device(tmp_path: Path) -> None:
