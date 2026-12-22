@@ -13,6 +13,7 @@ from nestor.core.i18n import Message
 from nestor.modules.cognition.tools import Risk
 from nestor.modules.satellites import (
     AUDIO,
+    DECLARED,
     IDENTIFY,
     RECOMMENDED,
     UPDATE,
