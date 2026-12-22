@@ -19,6 +19,7 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from dataclasses import replace
 
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
@@ -76,7 +77,7 @@ class Wakefulness:
         self.awake = False
         self._conversing = False  # turned to the conversation since its wake (W8)
         self.talking = False  # someone speaks near it, as it reports (`observation.speech.activity`, W6)
-        self._called: WakeWord | None = None  # the word it woke on, until a first turn: its audio starts with it (W3)
+        self._called: WakeWord | None = None  # the word it woke on, until a first turn ends: its audio starts with it (W3)
         self.listener: WakeListener | None = None
         self._turn = False  # someone spoke to the assistant since it woke
         self._confirm_by: float | None = None  # until when a device may confirm the `intent.listen` sent (monotonic)
@@ -107,12 +108,17 @@ class Wakefulness:
             return
         self.awake, self._turn, self._conversing = True, False, False
         self.talking = False  # what it reported before its wake is stale: it reports anew (W6)
-        self._called = self._wake_word() if by is Wake.WORD else None
+        self._called = self._calls(word) if by is Wake.WORD else None
         satellite = self._satellite
         await self._journal.publish(SatelliteWoke(source=SOURCE, device_id=satellite.id, room=satellite.room, by=by,
                                                   word=word, score=score))  # fmt: skip
         if self.listener is not None and self.awake:  # not put back to sleep meanwhile
             await self.listener.woke(by)
+
+    def _calls(self, word: str | None) -> WakeWord:
+        """The household's word, and the one the device says it woke on: it may still listen for an earlier one."""
+        household = self._wake_word()
+        return household if word is None else replace(household, variants=(*household.variants, word))
 
     async def sleep(self, reason: Sleep) -> None:
         """The microphone closes; the device is told when the core decided it (closed, nothing said to it)."""
@@ -163,12 +169,15 @@ class Wakefulness:
             SatelliteAudioDisconnected(source=SOURCE, device_id=device, room=room, reason=AudioEnd.UNREACHABLE)
         )
 
-    def said(self, text: str) -> str:
-        """What a turn heard as `text` says to the assistant: before the first one after a wake by the word, the word
-        heard at its opening is the person calling, and what came before it was not said to the assistant (W3,
-        `WakeWord.called`). Empty when they only called."""
-        return self._called.called(text) if self._called is not None else text
+    def said(self, text: str, *, ended: bool) -> str:
+        """What a turn heard as `text` says to the assistant: in the first one to end after a wake by the word, the
+        word heard at its opening is the person calling, and what came before it was not said to the assistant (W3,
+        `WakeWord.called`). Empty when they only called. `ended`: the turn ended, and the call with it."""
+        called = self._called
+        if ended:
+            self._called = None
+        return called.called(text) if called is not None else text
 
     def opened(self) -> None:
-        """A turn was said to the assistant while the microphone is open: a name said later is said to it."""
-        self._turn, self._called = True, None
+        """A turn was said to the assistant while the microphone is open."""
+        self._turn = True

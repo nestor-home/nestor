@@ -30,6 +30,7 @@ would. Each change goes down the pipeline as a `WakeFrame`, so the body shows it
 
 import asyncio
 import math
+from enum import Enum, auto
 
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
@@ -52,22 +53,32 @@ TURN_S = 1.0  # after speech, how long its turn may take to come (transcribed, t
 _TALKING_POLL_S = 0.1
 
 
+class _Exchange(Enum):
+    """Where the exchange with the device stands, while it is awake."""
+
+    LISTENING = auto()  # the window runs
+    TURN = auto()  # someone's turn is open: before an answer, the window waits for it
+    PENDING = auto()  # a reply to a turn is on its way: the window waits for it
+    PLAYING = auto()  # and it started to be played
+
+
 class WakeGate(FrameProcessor, WakeListener):
     """Follows the device's `wake` for as long as its voice session runs."""
 
     def __init__(self, wake: Wakefulness, *, listen_s: float, idle_s: float, question_s: float) -> None:
         super().__init__()
         self._wake, self._listen_s, self._idle_s, self._question_s = wake, listen_s, idle_s, question_s
+        self._state = _Exchange.LISTENING
         self._timer: asyncio.Task[None] | None = None
-        self._closes_at: float | None = None  # when the window runs out, on the loop's clock, paused or not
+        self._left_s = 0.0  # what is left of the window while it waits; past its end, how long it was held
+        self._closes_at = 0.0  # while it runs: when it runs out, on the loop's clock
         self._first_audio = False  # the window starts with the device's first audio after its wake
-        self._answered = False  # a reply was played since the wake: the device's own speech report no longer holds
-        self._reply: int | None = None  # the start frame's id of the reply on its way to the current turn
-        self._replied: int | None = None  # the last reply that gave words or the sign of a quick action done
+        self._reply: int | None = None  # pending or playing: the reply's start frame id
+        self._turn: int | None = None  # and the turn it answers (the start frame id of the turn's first reply)
+        self._done = False  # and it gave the sign of a quick action done
+        self._first: int | None = None  # the first turn answered since the wake
         self._ending: int | None = None  # the conversation was closed by the reply starting with this frame's id
         self._questions: set[int] = set()  # the announcements whose answer may be heard, by their start frame's id
-        self._in_turn = False  # a user turn opened and has not ended
-        self._first: int | None = None  # the first turn answered since the wake (`replying`)
         self._bot_speaking = False
         self._spoke_at = -math.inf  # when the core last heard someone stop speaking, on the loop's clock (inf: speaks)
 
@@ -78,7 +89,7 @@ class WakeGate(FrameProcessor, WakeListener):
     @property
     def answered(self) -> bool:
         """The assistant answered since the wake: what is heard now may be people talking to each other."""
-        return self._answered
+        return self._first is not None
 
     @property
     def quiet(self) -> bool:
@@ -105,53 +116,47 @@ class WakeGate(FrameProcessor, WakeListener):
             if self._first_audio:
                 self._first_audio = False
                 await self._run(self._listen_s)
-        elif direction is FrameDirection.UPSTREAM:
+        elif isinstance(frame, BotStartedSpeakingFrame | BotStoppedSpeakingFrame):
+            self._bot_speaking = isinstance(frame, BotStartedSpeakingFrame)
+            if self._bot_speaking and self._state is _Exchange.PENDING:
+                self._state = _Exchange.PLAYING
+        elif direction is FrameDirection.UPSTREAM and self._wake.awake:
             # the voice activity is heard before the turn opens, which may wait to know whose voice it is; once open,
             # the turn holds until it ends, past the pauses of a sentence left unfinished
             match frame:
-                case VADUserStartedSpeakingFrame() | UserStartedSpeakingFrame():
+                case UserStartedSpeakingFrame():
                     self._spoke_at = math.inf
-                    self._in_turn = self._in_turn or isinstance(frame, UserStartedSpeakingFrame)
+                    await self._opened()
+                case VADUserStartedSpeakingFrame():
+                    self._spoke_at = math.inf
                 case UserStoppedSpeakingFrame():
-                    self._spoke_at, self._in_turn = self._now(), False
-                case VADUserStoppedSpeakingFrame() if not self._in_turn:
                     self._spoke_at = self._now()
-            if isinstance(frame, UserStartedSpeakingFrame) and self._wake.awake:
-                cut = self._reply is not None
-                heard = cut and self._bot_speaking  # its reply, heard in part, answered: the window opens again
-                self._answered = self._answered or heard
-                self._reply = self._ending = None  # a new turn: the reply to the previous one, if any, is cut
-                if not self._answered:
-                    await self._pause()  # the first turn is said to the assistant: the window waits for it
-                elif heard:
-                    await self._run(self._idle_s)
-                elif cut:  # the reply it cut, nothing of it heard, held the window: it runs on as it was
-                    await self._resume()
-            elif isinstance(frame, UserStoppedSpeakingFrame) and self._wake.awake:
-                if self._reply is None and not self._answered:
-                    await self._resume(at_least_s=TURN_S)  # its turn, if any, comes next (`answering`)
-            elif isinstance(frame, BotStartedSpeakingFrame | BotStoppedSpeakingFrame):
-                self._bot_speaking = isinstance(frame, BotStartedSpeakingFrame)
+                    if self._state is _Exchange.TURN:  # not answered yet (`answering`)
+                        self._state = _Exchange.LISTENING
+                        if not self.answered:
+                            await self._resume(at_least_s=TURN_S)  # its turn, if any, comes next
+                case VADUserStoppedSpeakingFrame() if self._state is not _Exchange.TURN:
+                    self._spoke_at = self._now()
         await self.push_frame(frame, direction)
 
-    def said(self, text: str) -> str:
-        """What a turn transcribed as `text` says to the assistant (`Wakefulness.said`)."""
-        return self._wake.said(text)
+    def said(self, text: str, *, ended: bool) -> str:
+        """What a turn transcribed as `text` says to the assistant (`Wakefulness.said`); `ended`, the turn ended."""
+        return self._wake.said(text, ended=ended)
 
-    async def answering(self, response: int) -> None:
-        """A turn's reply, starting with the frame `response`, is on its way: the window waits for it to be played."""
+    async def answering(self, response: int, turn: int) -> None:
+        """The reply to `turn` (the start frame id of the turn's first reply), starting with the frame `response`, is
+        on its way: the window waits for it to be played."""
         self._wake.opened()
-        self._reply = response
+        self._state, self._reply, self._turn, self._done = _Exchange.PENDING, response, turn, False
         await self._pause()
 
-    def replying(self, response: int, turn: int) -> None:
-        """The reply starting with the frame `response` gives its first words, or the sign of a quick action done: it
-        answers its turn (the start frame's id of the turn's first reply). The answer to a second turn since the wake
-        asks the device for its full attention (W8)."""
-        self._replied = response
-        if self._first is None:
-            self._first = turn
-        elif turn != self._first:
+    def replying(self, response: int, *, done: bool) -> None:
+        """The reply starting with the frame `response` gives its first words, or the sign of a quick action done
+        (`done`). The answer to a second turn since the wake asks the device for its full attention (W8)."""
+        if response != self._reply:
+            return
+        self._done = self._done or done
+        if self.answered and self._turn != self._first:
             self._wake.converse()
 
     def hear_answer_to(self, response: int) -> None:
@@ -167,62 +172,80 @@ class WakeGate(FrameProcessor, WakeListener):
             await self._wake.sleep(Sleep.ENDED)
 
     async def played(self, response: int, text: str) -> None:
-        """The response starting with the frame `response` was played to its end. The reply to the turn opens the
-        window again, longer when it asks the person something, unless it said nothing (the turn was not said to the
-        assistant: the window runs on as it was) or the conversation was closed. An announcement asking a question of
-        the person known to be there opens the microphone. Any other announcement leaves it as it is (one may end just
-        as the device wakes)."""
+        """The response starting with the frame `response` was played to its end. The reply to the turn that gave
+        words, or the sign of a quick action done, answered it: the window opens again, longer when it asks the person
+        something, unless the conversation was closed. One that gave nothing (the turn was not said to the assistant,
+        or its speech failed) lets the window run on as it was. An announcement asking a question of the person known
+        to be there opens the microphone. Any other announcement leaves it as it is (one may end just as the device
+        wakes)."""
         answerable = response in self._questions
         self._questions.clear()  # one at a time: an earlier one cut before its end is forgotten
-        if response == self._reply:
-            self._reply = None
-            if self._ending == response:
-                await self._wake.sleep(Sleep.ENDED)
-            elif response == self._replied:
-                self._answered = True
-                await self.push_frame(WakeFrame(awake=True))
-                await self._run(self._question_s if asks(text) else self._idle_s)
-            else:
-                await self._resume()
-        elif answerable and asks(text):
-            self._wake.listen()
+        if response != self._reply:
+            if answerable and asks(text):
+                self._wake.listen()
+            return
+        self._state, self._reply = _Exchange.LISTENING, None
+        if self._ending == response:
+            await self._wake.sleep(Sleep.ENDED)
+            return
+        await self.push_frame(WakeFrame(awake=True))  # the body listens again
+        if text.strip() or self._done:
+            self._answer()
+            await self._run(self._question_s if asks(text) else self._idle_s)
+        else:
+            await self._resume()
 
     async def woke(self, by: Wake) -> None:
         if by is not Wake.LISTEN and self._bot_speaking:
             await self.broadcast_interruption()  # the word said over the assistant cuts it, as speech would
-        self._first_audio, self._answered, self._ending, self._spoke_at = True, False, None, -math.inf
-        self._first = None
+        self._state, self._reply, self._first, self._ending = _Exchange.LISTENING, None, None, None
+        self._first_audio, self._spoke_at = True, -math.inf
         await self.push_frame(WakeFrame(awake=True))
         await self._run(self._listen_s + REACH_S)  # until its first audio, which starts the window anew
 
     async def slept(self, reason: Sleep) -> None:
         await self._pause()
-        self._closes_at, self._first_audio, self._reply = None, False, None
+        self._state, self._reply, self._first_audio = _Exchange.LISTENING, None, False
         if reason in (Sleep.CANCELLED, Sleep.LOST):
             await self.broadcast_interruption()  # the person cut it: a reply on its way stops
-        await self.push_frame(WakeFrame(awake=False))
+        await self.push_frame(WakeFrame(awake=False))  # the turn open, if any, ends: said to nobody
+
+    async def _opened(self) -> None:
+        """Someone's turn opens, cutting the reply on its way, if any: heard in part, it answered."""
+        cut, self._state, self._reply, self._ending = self._state, _Exchange.TURN, None, None
+        if cut is _Exchange.PLAYING:
+            self._answer()
+            await self._run(self._idle_s)
+        elif not self.answered:
+            await self._pause()  # the first turn is said to the assistant: the window waits for it
+        elif cut is _Exchange.PENDING:
+            await self._resume()  # nothing of it heard: the window runs on from where it stood
+
+    def _answer(self) -> None:
+        if self._first is None:
+            self._first = self._turn
 
     async def _run(self, window_s: float) -> None:
         """A new window of `window_s` from now."""
         await self._pause()
-        self._closes_at = self._now() + window_s
+        self._left_s = window_s
         await self._resume()
 
     async def _resume(self, *, at_least_s: float = 0.0) -> None:
-        """The window runs again, to where it stood (`at_least_s` from now at least)."""
-        if self._closes_at is None or not self._wake.awake:
+        """The window runs again from where it stood (`at_least_s` from now at least), unless it already runs."""
+        if self._timer is not None or not self._wake.awake:
             return
-        await self._pause()
-        self._closes_at = max(self._closes_at, self._now() + at_least_s)
+        self._closes_at = self._now() + max(self._left_s, at_least_s)
         self._timer = self.create_task(self._close(), name="no speech")
 
     async def _pause(self) -> None:
+        """The window waits, keeping what is left of it."""
         timer, self._timer = self._timer, None
         if timer is not None:
+            self._left_s = self._closes_at - self._now()
             await self.cancel_task(timer)
 
     async def _close(self) -> None:
-        assert self._closes_at is not None
         await asyncio.sleep(max(0.0, self._closes_at - self._now()))
         held_until = self._closes_at + self._listen_s
         # someone speaks, whose turn may be said to the assistant; not for ever: a television talks on
@@ -234,7 +257,7 @@ class WakeGate(FrameProcessor, WakeListener):
     def _heard(self) -> bool:
         """Before an answer, the device hears someone the core does not hear yet; after one, the core hears someone
         speak, or did a moment ago: their turn may still open and end."""
-        if not self._answered:
+        if not self.answered:
             return self._wake.talking
         return self._now() - self._spoke_at < TURN_S
 
