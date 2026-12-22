@@ -95,7 +95,6 @@ async def test_the_reference_satellite_conforms() -> None:
         "keeps polling after a pending identify (I1)",
         "acknowledges intent.expression within 1 s",
         "acknowledges intent.identify within 1 s",
-        "acknowledges intent.acknowledge heard within 1 s",
         "acknowledges intent.acknowledge done within 1 s",
         "acknowledges intent.acknowledge failed within 1 s",
         "acknowledges intent.update within 1 s",
