@@ -168,7 +168,7 @@ class AssistantBridge(FrameProcessor):
       and is dropped when the person speaks again or says more.
     - `announce` speaks an unprompted message once the device has been asleep, with nobody speaking near it
       and nothing playing, for `quiet_s`.
-    - The reply's signals (`Signal`) are shown by `signal`, on the device: heard, done, failed. A quick action done
+    - The reply's signals (`Signal`) are shown by `signal`, on the device: done, failed. A quick action done
       without a word (`Signal.DONE`) keeps the conversation open as an answer does.
     - A reply's first words, or the sign of a quick action done, tell the gate (`replying`): the answer to a second
       turn turns the device to the conversation.

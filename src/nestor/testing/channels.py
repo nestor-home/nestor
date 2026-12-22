@@ -31,10 +31,10 @@ OGG = b"OggS"  # how an OGG recording starts
 
 
 class ScriptedReply(Reply):
-    """Signals the message heard, then gives `text` word by word, as a spoken reply does, then whole as one message,
-    with `attachments`; stops as soon as it is interrupted. `ending`: what it signals then, as the agent does
-    (`Signal.DONE`: done without a word, `Signal.FAILED`: no answer could be written). `provisional`: nothing comes
-    out of it until it is confirmed."""
+    """Signals the message heard where its surface shows it (`heard`), then gives `text` word by word, as a spoken
+    reply does, then whole as one message, with `attachments`; stops as soon as it is interrupted. `ending`: what it
+    signals then, as the agent does (`Signal.DONE`: done without a word, `Signal.FAILED`: no answer could be written).
+    `provisional`: nothing comes out of it until it is confirmed."""
 
     def __init__(
         self,
@@ -44,7 +44,9 @@ class ScriptedReply(Reply):
         attachments: tuple[Attachment, ...] = (),
         ending: Signal | None = None,
         provisional: bool = False,
+        heard: bool = True,
     ) -> None:
+        self._shows_heard = heard
         self._words = text.split()
         self._word_delay_s = word_delay_s
         self._attachments = attachments
@@ -60,7 +62,8 @@ class ScriptedReply(Reply):
         await self._released.wait()
         if self.dropped:
             return
-        yield Signal.HEARD
+        if self._shows_heard:
+            yield Signal.HEARD
         for i, word in enumerate(self._words):
             if self.heard is not None:
                 return
@@ -104,10 +107,13 @@ class ScriptedAssistant(Assistant):
         voice: Heard | None = None,
         speaks: bool = False,
         files: tuple[Attachment, ...] = (),
+        heard: bool = True,
     ) -> None:
         """`speaks`: it answers a voice message with one, its text recorded as `OGG` followed by it. `files` (a
-        picture, a document) go with every answer."""
+        picture, a document) go with every answer. `heard`: the surface shows a message heard (a messaging app's
+        "typing…"; a satellite does not)."""
         self._answer = answer
+        self._shows_heard = heard
         self._files = files
         self._voice = voice
         self._speaks = speaks
@@ -137,7 +143,12 @@ class ScriptedAssistant(Assistant):
         voice = Attachment(kind=AttachmentKind.VOICE, data=OGG + text.encode(), media_type="audio/ogg")
         attachments = ((voice,) if voiced else ()) + self._files
         reply = ScriptedReply(
-            text, word_delay_s=self._word_delay_s, attachments=attachments, ending=ending, provisional=provisional
+            text,
+            word_delay_s=self._word_delay_s,
+            attachments=attachments,
+            ending=ending,
+            provisional=provisional,
+            heard=self._shows_heard,
         )
         self.replies.append(reply)
         return reply

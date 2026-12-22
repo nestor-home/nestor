@@ -147,7 +147,6 @@ class AgentSettings:
     # (`Compaction`); below `history_events` by more than a turn, so that a summary that keeps up leaves nothing out
     compact_after_events: int = 40
     compact_keeps_events: int = 16  # what stays word for word: the latest turns, a person's first, this many events
-    slow_after_s: float = 4.0  # the surface shows again that the turn was heard when the first words take longer
     # how long a turn waits for a tool before it goes on in the background: a voice cannot stay silent long
     spoken_tool_wait_s: float = 3.0
     written_tool_wait_s: float = 20.0
@@ -454,10 +453,10 @@ class AgentReply(Reply):
     to its end, and no other round of the model starts, nor an action the home recognised. The next answer reads all
     of it in the conversation.
 
-    The answer to a message signals (`Signal`): heard as soon as it starts, and again when its first words are slow;
-    done for a quick action the home did without a word; failed when no model could answer, which the journal keeps
-    with why (`AnswerFailed`). What is heard aside (`InboundMessage.aside`) is not signalled heard: it may not be said
-    to the assistant.
+    The answer to a message signals (`Signal`), where its surface shows the signal (`Surface.signals`): heard as soon
+    as it starts; done for a quick action the home did without a word; failed when no model could answer, which the
+    journal keeps with why (`AnswerFailed`). What is heard aside (`InboundMessage.aside`) is not signalled heard: it
+    may not be said to the assistant.
 
     Every answer to a message is written ahead: it starts the model with the message after the conversation, while
     the home system's own assistant tries to recognise an action. Recognised by the home, the model stops, and the
@@ -1053,15 +1052,10 @@ class AgentReply(Reply):
         self._attribute()
         with attributed(prompt=_shape(request)):  # what the ledger shows of the request
             stream = model.stream(request)
-            slow = self._slow() if self._heard and not self._ended else None  # once words came, nothing more to show
 
             async def read() -> None:
-                nonlocal slow
                 async for output in stream:
                     if isinstance(output, TextDelta) and output.text:
-                        if slow:
-                            slow.cancel()
-                            slow = None
                         text.append(output.text)
                         self._pass(output.text)
                     elif isinstance(output, ToolCallRequested):
@@ -1077,8 +1071,6 @@ class AgentReply(Reply):
                 raise _Superseded from None
             finally:
                 self._streaming = None
-                if slow:
-                    slow.cancel()
                 await stream.aclose()
         return "".join(text), tuple(calls)
 
@@ -1103,17 +1095,6 @@ class AgentReply(Reply):
             self._say(waiting)
         self._waiting = ""
 
-    def _slow(self) -> asyncio.Task[None]:
-        """Once the first words are slow to come, from when the message is known complete, the surface shows again
-        that the turn was heard."""
-
-        async def wait_then_signal() -> None:
-            await self._until(lambda: self.confirmed)
-            await asyncio.sleep(self._agent.settings.slow_after_s)
-            self._signal(Signal.HEARD)
-
-        return asyncio.create_task(wait_then_signal())
-
     async def _failed(self, error: ProviderError) -> None:
         """No model could answer (nor any of its fallbacks): what was written so far stays as said, the surface shows
         the failure (not for what was heard aside: it may not have been said to the assistant), and the journal keeps
@@ -1124,9 +1105,10 @@ class AgentReply(Reply):
             await self._turn.failed(str(error))
 
     def _signal(self, signal: Signal) -> None:
-        """Show `signal` on the surface: only for a message said to the assistant (`_heard`). Never before it is known
-        complete: heard is shown then (`_begun`), what fails or is done only happens after (`_until_released`)."""
-        if self._heard:
+        """Show `signal` on the surface, when it shows it (`Surface.signals`): only for a message said to the assistant
+        (`_heard`). Never before it is known complete: heard is shown then (`_begun`), what fails or is done only
+        happens after (`_until_released`)."""
+        if self._heard and signal in self._surface.signals:
             self._chunks.put_nowait(signal)
 
     def _working(self, call: ToolCall, context: ToolContext) -> None:
