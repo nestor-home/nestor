@@ -58,7 +58,13 @@ async def test_the_command_line_pairs_and_revokes_through_the_running_admin(
             path = token_path(tmp_path)
             assert stat.S_IMODE(path.stat().st_mode) == 0o600 and read_token(path)
             assert ticket.device_code is not None
-            approve = ("satellites", "approve", ticket.device_code, "--only", "audio.capture")
+            approve = (
+                "satellites",
+                "approve",
+                ticket.device_code,
+                "--without",
+                "audio.playback, vision.person_detection",
+            )
             assert await run("-c", str(config), *approve) == 0
             assert "paired reachy-salon (reachy-mini) in salon: may use audio.capture" in capsys.readouterr().out
             (satellite,) = admin.nestor.pairing.satellites()

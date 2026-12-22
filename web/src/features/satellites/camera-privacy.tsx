@@ -12,6 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useT } from "@/i18n";
 import { activeLocale, tr } from "@/i18n/runtime";
 import { weekdayLabel } from "@/lib/labels";
+import { withMember } from "@/lib/utils";
 
 /** A day's short name in the admin's language, which `weekdayLabel` (full names) does not give: 1 January 2024
  *  was a Monday. */
@@ -103,12 +104,8 @@ export function PrivacyFields({
       quiet: [...draft.quiet, { key: nextKey++, days: [...dayValues], start: "22:00", end: "07:00" }],
     });
   const remove = (key: number) => onChange({ ...draft, quiet: draft.quiet.filter((q) => q.key !== key) });
-  const tick = (person: string) => (on: boolean) => {
-    const people = new Set(draft.people);
-    if (on) people.add(person);
-    else people.delete(person);
-    onChange({ ...draft, people });
-  };
+  const tick = (person: string) => (on: boolean) =>
+    onChange({ ...draft, people: withMember(draft.people, person, on) });
 
   return (
     <fieldset className="grid gap-4" disabled={disabled}>

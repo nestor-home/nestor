@@ -783,7 +783,7 @@ export interface paths {
         };
         /**
          * Pairing Methods
-         * @description Every pairing method, for a device that has not contacted Nestor yet.
+         * @description Every pairing method and what may be withheld, for a device that has not contacted Nestor yet.
          */
         get: operations["pairingMethods"];
         put?: never;
@@ -2129,8 +2129,8 @@ export interface components {
             name?: string | null;
             /** Room */
             room?: string | null;
-            /** Capabilities */
-            capabilities?: string[] | null;
+            /** Withheld */
+            withheld?: string[];
             /** Ttl S */
             ttl_s?: number | null;
         };
@@ -2144,8 +2144,8 @@ export interface components {
             name: string | null;
             /** Room */
             room: string | null;
-            /** Capabilities */
-            capabilities: components["schemas"]["CapabilityOut"][] | null;
+            /** Withheld */
+            withheld: components["schemas"]["CapabilityOut"][];
             /** Candidates */
             candidates: string[];
             /** Device Id */
@@ -2268,8 +2268,8 @@ export interface components {
             /** Addition Id */
             addition_id?: string | null;
             method?: components["schemas"]["PairingMethod"] | null;
-            /** Capabilities */
-            capabilities?: string[] | null;
+            /** Withheld */
+            withheld?: string[];
         };
         /**
          * AttachmentKind
@@ -3651,6 +3651,8 @@ export interface components {
             /** Methods */
             methods: components["schemas"]["MethodOut"][];
             recommended: components["schemas"]["PairingMethod"];
+            /** Withholdable */
+            withholdable: components["schemas"]["CapabilityOut"][];
         };
         /**
          * ModelType

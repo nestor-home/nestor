@@ -23,3 +23,11 @@ export function randomId(): string {
 export function capital(s: string): string {
   return s.charAt(0).toLocaleUpperCase() + s.slice(1);
 }
+
+/** The set with `value` in it, or without it: what ticking a box changes. */
+export function withMember<T>(set: ReadonlySet<T>, value: T, on: boolean): Set<T> {
+  const next = new Set(set);
+  if (on) next.add(value);
+  else next.delete(value);
+  return next;
+}

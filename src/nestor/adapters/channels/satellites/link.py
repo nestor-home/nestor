@@ -51,10 +51,9 @@ from nestor.modules.satellites import (
 
 logger = logging.getLogger(__name__)
 
-CLOSED = {  # why the core closed a link
+CLOSED = {  # why the core closed a link, unless its pairing is over (`SatelliteLink.revoke` says why)
     Close.REPLACED: LinkEnd.REPLACED,
     Close.STOPPING: LinkEnd.STOPPED,
-    Close.TOKEN_REFUSED: LinkEnd.REVOKED,
 }
 LEFT = frozenset({1000, 1001})  # close codes of a device that closed its link itself
 LOST = {  # why a link was lost, by its close code, for whoever reads the logs
@@ -93,7 +92,7 @@ class SatelliteLink(Online):
         the household lets the core listen on the device for the answer to a question it said there unprompted."""
         self.satellite = satellite
         self.manifest = manifest
-        self.allowed = connection.allowed  # what `welcome` grants: the pairing's capabilities the core serves
+        self.allowed = connection.allowed  # what `welcome` says it may do: declared, not withheld, served by the core
         self.voice = voice  # the core talks with it (`welcome`): it offers its voice when allowed audio
         self._reported = reported
         self._ice = ice if self.allowed & WEBRTC else DIRECT  # only for whoever opens WebRTC
@@ -108,7 +107,8 @@ class SatelliteLink(Online):
         self._calls: dict[str, asyncio.Future[str]] = {}  # tool calls waiting for their result, by call id
         self._closed = asyncio.Event()
         self.ended = asyncio.Event()  # its end is journaled: asleep, disconnected
-        self._revoking: asyncio.Task[None] | None = None  # its close, once its pairing was revoked
+        self._revoked = LinkEnd.REVOKED  # why its pairing is over, once it is
+        self._revoking: asyncio.Task[None] | None = None  # its close, once its pairing is over
         self.wake = Wakefulness(satellite, journal, self.send, hears=voice and AUDIO_CAPTURE in self.allowed,
                                 awaits_answers=awaits_answers)  # fmt: skip
 
@@ -125,7 +125,8 @@ class SatelliteLink(Online):
         """Show a signal of the turn without a word (it declared and was allowed `device.acknowledge`)."""
         self.send(wire.AcknowledgeIntent(meaning=Meaning(signal.value)))
 
-    def revoke(self) -> None:
+    def revoke(self, why: LinkEnd) -> None:
+        self._revoked = why
         self._revoking = asyncio.create_task(self._connection.close(Close.TOKEN_REFUSED), name="satellite revoked")
 
     def update(self, version: str) -> None:
@@ -192,9 +193,19 @@ class SatelliteLink(Online):
         wake = wire.WakeSettings.of(self._wake_words.current) if AUDIO_CAPTURE in self.allowed else None
         self.send(wire.Welcome(device_id=satellite.id, room=satellite.room, capabilities=allowed, voice=self.voice,
                                wake=wake, ice=self._ice.servers(satellite.id) or None))  # fmt: skip
-        software, protocol = self.manifest.software, self.manifest.protocol
-        await self._journal.publish(SatelliteConnected(source=SOURCE, device_id=satellite.id, room=satellite.room,
-                                                       software=software, protocol=protocol))  # fmt: skip
+        said = self.manifest
+        await self._journal.publish(
+            SatelliteConnected(
+                source=SOURCE,
+                device_id=satellite.id,
+                room=satellite.room,
+                model=said.device.model,
+                brand=said.device.brand,
+                capabilities=tuple(sorted(said.names)),
+                software=said.software,
+                protocol=said.protocol,
+            )
+        )
         writer = asyncio.create_task(self._write(), name=f"satellite {satellite.id} out")
         tasks = [asyncio.create_task(self._answer(typed), name=f"satellite {satellite.id} text")]
         if (every := self._ice.renew_s) is not None:
@@ -230,10 +241,10 @@ class SatelliteLink(Online):
             try:
                 received = await self._connection.socket.receive()
             except RuntimeError:  # closed under it from the core's side
-                return CLOSED[closer] if (closer := self._connection.closed_by) else LinkEnd.LOST
+                return CLOSED.get(closer, self._revoked) if (closer := self._connection.closed_by) else LinkEnd.LOST
             if received["type"] == "websocket.disconnect":
                 if (closer := self._connection.closed_by) is not None:
-                    return CLOSED[closer]
+                    return CLOSED.get(closer, self._revoked)
                 if (code := received.get("code", 1000)) in LEFT:
                     return LinkEnd.LEFT
                 logger.warning("satellite %s: link lost (%d: %s)", self.satellite.id, code, LOST.get(code, "unknown"))

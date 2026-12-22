@@ -305,7 +305,7 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
             tuple(DeclaredCapability(Capability(c)) for c in ("audio.capture", "audio.playback")),
             software=SOFTWARE,
         )
-        await pair_by_code(pairing, reachy, by=mathis)
+        await pair_by_code(pairing, reachy, by=mathis, withheld=[Capability("video.capture")])
         await pairing.revoke("reachy-salon", by=mathis)
         for event in (
             AssistantTurn(source="agent", address=MATHIS_CHAT, text="Je surveille.", interrupted=True),
@@ -394,7 +394,13 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
                 reason=Message.of("connection-refresh-refused"),
             ),
             SatelliteConnected(
-                source="voice", device_id="reachy-salon", room="salon", software=SOFTWARE, protocol=PROTOCOL
+                source="voice",
+                device_id="reachy-salon",
+                room="salon",
+                model="reachy-mini",
+                capabilities=(),
+                software=SOFTWARE,
+                protocol=PROTOCOL,
             ),
             SatelliteDisconnected(source="voice", device_id="reachy-salon", room="salon", reason=LinkEnd.LEFT),
             SatelliteAudioConnected(source="voice", device_id="reachy-salon", room="salon"),
@@ -447,7 +453,7 @@ async def test_the_important_events_are_told_in_the_readers_language(tmp_path: P
             ),
             ("journal-detail-declares", {"count": 2}),
             ("journal-satellite-paired", {"device": "reachy-salon", "proof": "device_code"}),
-            ("journal-detail-allowed", {"count": 2}),
+            ("journal-detail-withheld", {"count": 1, "capabilities": "caméra"}),
             ("journal-satellite-revoked", {"device": "reachy-salon"}),
             ("journal-satellite-connected", {"device": "reachy-salon"}),
             ("journal-satellite-disconnected", {"device": "reachy-salon", "reason": "left"}),

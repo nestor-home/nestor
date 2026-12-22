@@ -1,18 +1,24 @@
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
 
-from nestor.core import Capability, ContractError, PersonId, utc_now
+from nestor.core import Capability, ContractError, Event, PersonId, utc_now
+from nestor.modules.behavior import EXPRESSION
 from nestor.modules.journal import Journal, LogQuery
 from nestor.modules.satellites import (
     IDENTIFY,
     PROTOCOL,
+    TOOLS,
     UPDATE,
+    VIDEO_CAPTURE,
     AttemptLimiter,
     Device,
     DeviceUnavailable,
     EnrollmentRefused,
+    LinkEnd,
     Manifest,
+    MediaAccess,
     NotPending,
     Pairing,
     PairingMethod,
@@ -39,13 +45,13 @@ from nestor.modules.satellites import (
 )
 from nestor.modules.satellites.types import DeclaredCapability
 from nestor.testing.journal import MemoryEventLog
-from nestor.testing.satellites import SOFTWARE, RecordingDevice
+from nestor.testing.satellites import SOFTWARE, RecordingDevice, link_up, pair_by_code
 
 REACHY = Manifest(
     Device("reachy-salon", "reachy-mini", "salon"),
     (
         DeclaredCapability(Capability("audio.capture")),
-        DeclaredCapability(Capability("expression.emotion")),
+        DeclaredCapability(EXPRESSION),
         DeclaredCapability(IDENTIFY),
     ),
     (PairingMethod.SPEECH, PairingMethod.PROVISIONING),
@@ -183,14 +189,28 @@ async def test_a_replaced_or_borrowed_token_is_refused(pairing: Pairing) -> None
     assert pairing.authenticate("reachy-salon", "nst1_guessed") is None
 
 
-async def test_the_approver_can_allow_less_than_the_device_declares(pairing: Pairing, journal: Journal) -> None:
+async def test_an_update_brings_what_it_adds_never_what_was_withheld_even_after_a_restart(journal: Journal) -> None:
+    pairing = Pairing(journal)
     ticket = await pairing.request(REACHY)
-    satellite = await pairing.approve(
-        code_of(ticket), capabilities=[Capability("audio.capture"), Capability("motion.arm")]
-    )
-    assert satellite.capabilities == {Capability("audio.capture")}
-    [paired] = await journal.history(SatellitePaired)
-    assert paired.capabilities == ("audio.capture",)
+    satellite = await pairing.approve(code_of(ticket), withheld=[Capability("audio.capture"), VIDEO_CAPTURE])
+    assert satellite.capabilities == {EXPRESSION, IDENTIFY}, "the camera it does not have yet is withheld too"
+
+    updated = ("audio.capture", EXPRESSION, VIDEO_CAPTURE, TOOLS)  # it no longer identifies itself
+    device = Device("reachy-salon", "reachy-mini-2", "cuisine", brand="pollen-robotics")
+    newer = replace(REACHY, device=device, capabilities=tuple(DeclaredCapability(Capability(c)) for c in updated))
+    with link_up(pairing, RecordingDevice(), newer):
+        [linked] = pairing.satellites()
+    [offline] = pairing.satellites()
+    await journal.publish(SatelliteConnected(source="satellites", device_id="reachy-salon", room="salon",
+                                             model=device.model, brand=device.brand,
+                                             capabilities=tuple(sorted(newer.names)), software=SOFTWARE,
+                                             protocol=PROTOCOL))  # fmt: skip
+    restarted = Pairing(journal)
+    await restarted.start()
+    [rebuilt] = restarted.satellites()
+    assert linked.capabilities == offline.capabilities == rebuilt.capabilities == {EXPRESSION, TOOLS}
+    for known in (linked, offline, rebuilt):
+        assert (known.model, known.brand, known.room) == (device.model, device.brand, "salon"), "its room is ours"
 
 
 async def test_asking_again_replaces_the_earlier_code(pairing: Pairing) -> None:
@@ -221,17 +241,22 @@ async def test_a_device_with_an_enrollment_code_is_paired_at_once_where_the_addi
     pairing: Pairing, journal: Journal
 ) -> None:
     started = await pairing.start_addition(
-        PROVISIONED, by=MATHIS, name="Capteur de l'entrée", room="couloir", capabilities=[IDENTIFY]
+        PROVISIONED, by=MATHIS, name="Capteur de l'entrée", room="couloir", withheld=[IDENTIFY]
     )
     assert started.code is not None and len(started.code) == 8
-    ticket = await pairing.request(SENSOR, enrollment_code=group(started.code).lower(), method=PROVISIONED)
+    blinking = replace(SENSOR, capabilities=REACHY.capabilities)
+    ticket = await pairing.request(blinking, enrollment_code=group(started.code).lower(), method=PROVISIONED)
     assert (ticket.status, ticket.device_code) == (PairingStatus.APPROVED, None), "no device code to present"
 
     state = pairing.poll(ticket.id)
     assert state.status is PairingStatus.APPROVED and state.token
     satellite = pairing.authenticate("capteur-entree", state.token)
     assert satellite is not None
-    assert (satellite.room, satellite.name, satellite.capabilities) == ("couloir", "Capteur de l'entrée", frozenset())
+    assert (satellite.room, satellite.name, satellite.capabilities) == (
+        "couloir",
+        "Capteur de l'entrée",
+        {Capability("audio.capture"), EXPRESSION},
+    )
     [paired] = await journal.history(SatellitePaired)
     assert (paired.proof, paired.method, paired.approved_by) == (Proof.ENROLLMENT_CODE, PROVISIONED, MATHIS)
     assert paired.addition_id == started.addition.id
@@ -373,10 +398,10 @@ async def test_typing_a_device_code_for_an_addition_applies_it_and_completes_it(
     assert over.value.reason == "addition_over"
 
 
-async def test_an_addition_narrows_what_the_approver_grants(pairing: Pairing) -> None:
-    started = await pairing.start_addition(PairingMethod.SPEECH, capabilities=[Capability("audio.capture")])
+async def test_what_the_addition_withholds_adds_to_what_the_approver_does(pairing: Pairing) -> None:
+    started = await pairing.start_addition(PairingMethod.SPEECH, withheld=[EXPRESSION])
     ticket = await pairing.request(REACHY)
-    satellite = await pairing.approve(code_of(ticket), addition_id=started.addition.id)
+    satellite = await pairing.approve(code_of(ticket), addition_id=started.addition.id, withheld=[IDENTIFY])
     assert satellite.capabilities == {Capability("audio.capture")}
 
 
@@ -444,7 +469,7 @@ async def test_a_paired_device_is_asked_to_identify_through_its_link_while_conne
         await pairing.identify("reachy-salon")
     assert offline.value.reason == "offline"
     device = RecordingDevice()
-    with pairing.online("reachy-salon", device, REACHY):
+    with link_up(pairing, device, REACHY):
         await pairing.identify("reachy-salon", by=MATHIS)
     assert device.identified == 1
     with pytest.raises(DeviceUnavailable):
@@ -452,19 +477,77 @@ async def test_a_paired_device_is_asked_to_identify_through_its_link_while_conne
 
 
 async def test_revoking_ends_a_device_s_link_even_one_coming_up_as_it_is_revoked(pairing: Pairing) -> None:
-    await _paired(pairing)
+    known = pairing.authenticate("reachy-salon", await _paired(pairing))
+    assert known is not None
     linked, reconnecting = RecordingDevice(), RecordingDevice()
-    with pairing.online("reachy-salon", linked, REACHY):
+    with link_up(pairing, linked, REACHY):
         await pairing.revoke("reachy-salon")
-        assert linked.revoked
-    with pairing.online("reachy-salon", reconnecting, REACHY):  # its token was checked before the revoke
-        assert reconnecting.revoked
+        assert linked.revoked is LinkEnd.REVOKED
+    with pairing.online(known, reconnecting, REACHY):  # its token was checked before the revoke
+        assert reconnecting.revoked is LinkEnd.REVOKED
+
+
+async def test_pairing_a_linked_device_again_ends_the_link_the_replaced_pairing_allowed(pairing: Pairing) -> None:
+    await _paired(pairing)
+    linked = RecordingDevice()
+    with link_up(pairing, linked, REACHY):
+        await pair_by_code(pairing, REACHY, withheld=[IDENTIFY])
+        assert linked.revoked is LinkEnd.PAIRED_AGAIN
+
+
+async def test_a_link_authenticated_before_its_device_was_paired_again_never_stands_for_it(pairing: Pairing) -> None:
+    earlier = pairing.authenticate("reachy-salon", await _paired(pairing))
+    assert earlier is not None
+    await pair_by_code(pairing, REACHY, withheld=[IDENTIFY])
+    stale, current = RecordingDevice(), RecordingDevice()
+    with link_up(pairing, current, REACHY):
+        with pairing.online(earlier, stale, replace(REACHY, software=Software("nestor-reachy", "0.0.1"))):
+            assert stale.revoked is LinkEnd.PAIRED_AGAIN
+            [satellite] = pairing.satellites()
+            assert satellite.software == REACHY.software, "what it says is not taken for the device's"
+        await pairing.revoke("reachy-salon")
+        assert current.revoked is LinkEnd.REVOKED, "the link of the current pairing is still the one reached"
+
+
+@pytest.mark.parametrize("setting", ["access", "answers"])
+async def test_a_setting_saved_as_a_device_links_or_is_revoked_undoes_neither(
+    pairing: Pairing, journal: Journal, monkeypatch: pytest.MonkeyPatch, setting: str
+) -> None:
+    async def save() -> None:
+        if setting == "access":
+            await pairing.set_access("reachy-salon", MediaAccess(camera=False))
+        else:
+            await pairing.set_answers("reachy-salon", False)
+
+    await _paired(pairing)
+    updated = replace(REACHY, capabilities=(*REACHY.capabilities, DeclaredCapability(TOOLS)))
+    publish = journal.publish
+
+    async def as_it_links(event: Event) -> None:
+        with link_up(pairing, RecordingDevice(), updated):
+            await publish(event)
+
+    monkeypatch.setattr(journal, "publish", as_it_links)
+    await save()
+    [satellite] = pairing.satellites()
+    assert satellite.capabilities == updated.names
+    assert (satellite.access.camera, satellite.awaits_answers) == (setting != "access", setting != "answers")
+
+    async def as_it_is_revoked(event: Event) -> None:
+        monkeypatch.setattr(journal, "publish", publish)
+        await pairing.revoke("reachy-salon")
+        await publish(event)
+
+    monkeypatch.setattr(journal, "publish", as_it_is_revoked)
+    with pytest.raises(KeyError):
+        await save()
+    assert pairing.satellites() == []
 
 
 async def test_identify_is_refused_to_a_satellite_not_allowed_it_or_unknown(pairing: Pairing) -> None:
     ticket = await pairing.request(REACHY)
-    await pairing.approve(code_of(ticket), capabilities=[Capability("audio.capture")])
-    with pairing.online("reachy-salon", RecordingDevice(), REACHY), pytest.raises(DeviceUnavailable) as unsupported:
+    await pairing.approve(code_of(ticket), withheld=[IDENTIFY])
+    with link_up(pairing, RecordingDevice(), REACHY), pytest.raises(DeviceUnavailable) as unsupported:
         await pairing.identify("reachy-salon")
     with pytest.raises(DeviceUnavailable) as unknown:
         await pairing.identify("nope")
@@ -487,11 +570,12 @@ async def test_the_software_a_device_connects_with_becomes_the_one_known_and_sur
     await _paired(pairing, UPDATABLE)
     newer = Manifest(UPDATABLE.device, UPDATABLE.capabilities, software=Software("nestor-satellite", "0.6.0"))
     assert pairing.last_seen("enceinte-salon") is None
-    with pairing.online("enceinte-salon", RecordingDevice(), newer):
+    with link_up(pairing, RecordingDevice(), newer):
         [satellite] = pairing.satellites()
         assert satellite.software.version == "0.6.0"
         assert pairing.last_seen("enceinte-salon") is not None
     connected = SatelliteConnected(source="satellites", device_id="enceinte-salon", room="salon",
+                                   model="raspberry-pi-4", capabilities=(UPDATE,),
                                    software=Software("nestor-satellite", "0.6.1"), protocol=PROTOCOL)  # fmt: skip
     await journal.publish(connected)
 
@@ -507,7 +591,7 @@ async def test_a_device_is_asked_to_install_only_the_newer_version_it_reported(
 ) -> None:
     await _paired(pairing, UPDATABLE)
     device = RecordingDevice()
-    with pairing.online("enceinte-salon", device, UPDATABLE):
+    with link_up(pairing, device, UPDATABLE):
         with pytest.raises(DeviceUnavailable) as silent:
             await pairing.update("enceinte-salon")
         await pairing.reported("enceinte-salon", UpdateStatus(UpdateState.CURRENT))
@@ -553,7 +637,7 @@ async def test_what_an_online_device_reports_is_kept_while_linked_and_journaled_
     available = UpdateStatus(UpdateState.AVAILABLE, "0.6.0", "https://x.org/0.6.0")
     await pairing.reported("enceinte-salon", available)
     assert pairing.update_status("enceinte-salon") is None, "not while offline"
-    with pairing.online("enceinte-salon", RecordingDevice(), UPDATABLE):
+    with link_up(pairing, RecordingDevice(), UPDATABLE):
         await pairing.reported("enceinte-salon", available)
         await pairing.reported("enceinte-salon", available)
         assert pairing.update_status("enceinte-salon") == available
@@ -574,7 +658,7 @@ async def test_how_a_device_listens_for_the_wake_word_is_journaled_when_it_chang
     refused = WakeWordReport(word="Richie", engine=WakeEngine.KEYWORDS, error="no engine for the format livekit-v2")
     await pairing.reported("reachy-salon", keywords)
     assert pairing.wake_report("reachy-salon") is None, "not while offline"
-    with pairing.online("reachy-salon", RecordingDevice(), REACHY):
+    with link_up(pairing, RecordingDevice(), REACHY):
         await pairing.reported("reachy-salon", keywords)
         await pairing.reported("reachy-salon", keywords)  # after a reconnection: nothing new
         await pairing.reported("reachy-salon", refused)

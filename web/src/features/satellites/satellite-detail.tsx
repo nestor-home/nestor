@@ -42,6 +42,7 @@ const MEANS: Record<string, string> = {
   "motion.head": "sat-means-motion-head",
   "device.update": "sat-means-device-update",
   "device.tools": "sat-means-device-tools",
+  "device.acknowledge": "sat-means-device-acknowledge",
 };
 
 function means(capability: string): string | null {
@@ -178,7 +179,7 @@ export function SatelliteOverview({ satellite: s }: { satellite: Satellite }) {
   );
 }
 
-/** What the device was granted, one card each: what it is called and what it lets the assistant do; then the tools
+/** What the device may do, one card each: what it is called and what it lets the assistant do; then the tools
  * it offers while connected. */
 export function SatelliteCapabilities({ satellite: s }: { satellite: Satellite }) {
   const t = useT();
