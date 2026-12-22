@@ -8072,7 +8072,7 @@
                     "suggest_values": null,
                     "variants": null,
                     "title": "Follow the voice answered",
-                    "help": "Once woken, the conversation follows the first voice it answers, when voices are recognised: another voice opens no turn and does not cut the answer off. Off: whoever speaks near the satellite is heard."
+                    "help": "Once woken, the conversation follows the first voice it answers, when voices are recognised by a model calibrated for it (every one in the catalogue): another voice opens no turn and does not cut the answer off. Off: whoever speaks near the satellite is heard."
                   }
                 }
               },

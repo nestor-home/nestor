@@ -74,18 +74,23 @@ async def test_nobody_is_recognised_before_anyone_records_their_voice() -> None:
     assert heard.person is None and heard.voiceprint is not None
 
 
-@pytest.mark.parametrize("other_below", [0.3, None], ids=["calibrated", "not calibrated"])
-async def test_another_voice_is_told_from_a_followed_one_only_by_a_calibrated_model(other_below: float | None) -> None:
-    """Nobody need have recorded their voice; a model without `other_below` tells no voice apart."""
+async def test_another_voice_is_told_from_a_followed_one_by_a_calibrated_model() -> None:
+    """Nobody need have recorded their voice."""
     journal = Journal(MemoryEventLog())
-    found = Voices(TaggedVoices(other_below=other_below), MemoryVoiceprintStore(), journal)
+    found = Voices(TaggedVoices(other_below=0.3), MemoryVoiceprintStore(), journal)
     async with found:
         followed = await found.hear(tagged("lea", take=1))
         again, other = await found.hear(tagged("lea", take=2)), await found.hear(tagged("hugo"))
         short = await found.hear(tagged("hugo", seconds=0.5))
+    assert found.other_after_s == 1.0
     assert not found.other(again, followed)
-    assert found.other(other, followed) is (other_below is not None)
+    assert found.other(other, followed)
     assert not found.other(short, followed), "too short to tell"
+
+
+def test_a_model_not_calibrated_tells_no_voices_apart() -> None:
+    found = Voices(TaggedVoices(other_below=None), MemoryVoiceprintStore(), Journal(MemoryEventLog()))
+    assert found.other_after_s is None
 
 
 async def test_a_recorded_voice_is_recognised_and_a_stranger_is_not() -> None:

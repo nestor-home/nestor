@@ -7,9 +7,10 @@ pause, then at its end), the answer is usually there; the bridge waits for it a 
 
 It also tells the turn detection whose voice the room's speech is, for the conversation to follow one person. The
 first voice answered since the wake is followed until the device sleeps (`VoiceFollowedFrame`); the next wake follows
-whoever is answered first then. Each speech heard outside a turn meanwhile is compared with it once `FOLLOW_S` of it
-is in, and told (`VoiceToldFrame`): the assistant says whether it is surely another voice (`Assistant.other_voice`,
-calibrated for the voice model). Shorter speech, or speech whose voice is not told, is nobody else's.
+whoever is answered first then. Each speech heard outside a turn meanwhile is compared with it once enough of it is
+in (`Assistant.other_voice_after_s`), and told (`VoiceToldFrame`): the assistant says whether it is surely another
+voice (`Assistant.other_voice`, calibrated for the voice model). Shorter speech, or speech whose voice is not told, is
+nobody else's.
 """
 
 import asyncio
@@ -35,7 +36,6 @@ from nestor.modules.identity import Heard
 
 KEEP_S = 30.0  # of microphone audio: longer than any turn worth recognising
 PAD_S = 0.15  # around what the detector found: the first and last syllables are soft
-FOLLOW_S = 1.0  # of speech before its voice is told: the least voice recognition needs (`Voices`' `min_s`)
 REUSE_S = 0.5  # a turn longer than the speech told by less than this is recognised from what told it
 
 
@@ -60,14 +60,15 @@ class VoiceListener(FrameProcessor):
         assistant: Assistant,
         address: Address,
         *,
-        follow: bool = False,
+        follow_s: float | None = None,
         keep_s: float = KEEP_S,
         pad_s: float = PAD_S,
     ) -> None:
-        """`follow`: the conversation follows the first voice it answers."""
+        """`follow_s`: the conversation follows the first voice it answers, and the speech heard outside a turn is told
+        once this much of it is in; `None`: it follows nobody."""
         super().__init__()
         self._assistant, self._address = assistant, address
-        self._follow = follow
+        self._follow_s = follow_s
         self._keep_s, self._pad_s = keep_s, pad_s
         self._audio: deque[tuple[float, bytes]] = deque()  # (when each chunk ended, wall clock), oldest first
         self._open: float | None = None  # when the speech being heard started
@@ -93,7 +94,7 @@ class VoiceListener(FrameProcessor):
         if hearing.exception() is not None:  # recognition is a bonus: the turn goes on without it
             return None
         heard = hearing.result()
-        if self._follow and self._followed is None and heard is not None and heard.voiceprint is not None:
+        if self._follow_s is not None and self._followed is None and heard is not None and heard.voiceprint is not None:
             self._followed = heard
             await self.push_frame(VoiceFollowedFrame(following=True))
         return heard
@@ -150,11 +151,11 @@ class VoiceListener(FrameProcessor):
             self._audio.popleft()
 
     def _check(self) -> None:
-        """Once `FOLLOW_S` of the speech being told is in, compare its voice with the one followed."""
-        start = self._open
-        if not self._telling or self._checking is not None or start is None:
+        """Once `follow_s` of the speech being told is in, compare its voice with the one followed."""
+        start, follow_s = self._open, self._follow_s
+        if not self._telling or self._checking is not None or start is None or follow_s is None:
             return
-        if (end := self._audio[-1][0]) >= start + self._pad_s + FOLLOW_S:
+        if (end := self._audio[-1][0]) >= start + self._pad_s + follow_s:
             self._checking = self.create_task(self._compare(self._speech([(start, end)]), end))
 
     async def _compare(self, speech: bytes, end: float) -> None:

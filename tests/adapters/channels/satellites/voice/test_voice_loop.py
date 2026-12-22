@@ -402,17 +402,24 @@ UNTOLD = Heard(space="s", voiceprint=None, duration_s=0.8)
 
 @needs_say
 @pytest.mark.parametrize(
-    ("speaker", "cut"), [(TV, False), (UNTOLD, True), (None, True)], ids=["another voice", "untold", "no recognition"]
+    ("speaker", "tells_apart", "cut_s"),
+    [(TV, True, None), (UNTOLD, True, 1.5), (None, True, 0.8), (TV, False, 0.8)],
+    ids=["another voice", "untold", "no recognition", "voices not told apart"],
 )
-async def test_only_the_voice_followed_cuts_the_assistant_off(speaker: Heard | None, cut: bool) -> None:
+async def test_only_the_voice_followed_cuts_the_assistant_off(
+    speaker: Heard | None, tells_apart: bool, cut_s: float | None
+) -> None:
     """The conversation follows the first voice answered: another voice over the reply neither cuts it nor reaches
-    the assistant. A voice that cannot be told, or no voice recognition, is heard as anyone is."""
+    the assistant. A voice that cannot be told is heard as anyone is, once told; without voice recognition, or when
+    voices cannot be told apart, nobody is followed and any voice cuts it at once."""
     question = say(0.5, "C'est quoi la différence entre un ours brun et un grizzly ?")
     tv_at = question.end_s + 4.0
     tv = say(tv_at, "Et maintenant, la météo de demain sur toute la France.", voice="Jacques")
     transport = ReplayTransport([question, tv], tail_s=8)
     voices = [(0.0, LEA), (tv_at, speaker)] if speaker is not None else None
-    assistant = FakeAssistant([LONG_REPLY, "Demain, du soleil."], clock=transport.clock, voices=voices)
+    assistant = FakeAssistant(
+        [LONG_REPLY, "Demain, du soleil."], clock=transport.clock, voices=voices, tells_apart=tells_apart
+    )
     stt = ScriptedSTT(transport, ["C'est quoi la différence entre un ours brun et un grizzly ?",
                                   "Et maintenant, la météo de demain sur toute la France."])  # fmt: skip
     async with serving(assistant, stt, ToneTTS(transport.clock)) as channel:
@@ -420,8 +427,8 @@ async def test_only_the_voice_followed_cuts_the_assistant_off(speaker: Heard | N
 
     stopped = transport.playback.sound_stops_after(tv_at)
     assert stopped is not None
-    if cut:
-        assert stopped - tv_at < 1.5, f"cut after {stopped - tv_at:.2f} s"
+    if cut_s is not None:
+        assert stopped - tv_at < cut_s, f"cut after {stopped - tv_at:.2f} s"
         assert assistant.messages[-1].text.startswith("Et maintenant")
     else:
         assert stopped - tv_at > 4.0, f"cut after {stopped - tv_at:.2f} s"

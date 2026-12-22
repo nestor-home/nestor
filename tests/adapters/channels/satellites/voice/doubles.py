@@ -190,7 +190,7 @@ class TimedReply(Reply):
 class FakeAssistant(Assistant):
     """Answers with `answers` in order. With `voice`, it recognises voices: every speech it hears is that one. With
     `voices` (from when, on the scenario's clock, which voice speaks), each speech is the voice speaking when it is
-    heard."""
+    heard. `tells_apart`: it tells two recognised voices apart, from a second of speech."""
 
     def __init__(
         self,
@@ -202,8 +202,10 @@ class FakeAssistant(Assistant):
         voice: Heard | None = None,
         voices: list[tuple[float, Heard]] | None = None,
         fail: bool = False,
+        tells_apart: bool = True,
     ) -> None:
         self._answers = list(answers)
+        self._tells_apart = tells_apart
         self._clock = clock
         self._ttft_s, self._token_interval_s = ttft_s, token_interval_s
         self._voices = voices or ([(0.0, voice)] if voice else [])
@@ -224,6 +226,10 @@ class FakeAssistant(Assistant):
         self.heard.append(audio)
         now = self._clock.now() if self._clock is not None else 0.0
         return next((voice for at, voice in reversed(self._voices) if at <= now), None)
+
+    @property
+    def other_voice_after_s(self) -> float | None:
+        return 1.0 if self._voices and self._tells_apart else None
 
     def other_voice(self, heard: Heard, followed: Heard) -> bool:
         """Two voiceprints at a right angle or more are two voices."""

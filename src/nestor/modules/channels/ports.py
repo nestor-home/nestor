@@ -198,8 +198,15 @@ class Assistant(ABC):
         it."""
         return None
 
+    @property
+    def other_voice_after_s(self) -> float | None:
+        """How much speech `other_voice` needs to tell a voice from another; `None` when voices cannot be told apart,
+        and a voice channel follows nobody."""
+        return None
+
     def other_voice(self, heard: Heard, followed: Heard) -> bool:
-        """Whether `heard` (from `hear`) is surely another voice than `followed`; `False` when it cannot tell."""
+        """Whether `heard` (from `hear`) is surely another voice than `followed`; `False` when it cannot tell. Only
+        asked when `other_voice_after_s` is set."""
         return False
 
 

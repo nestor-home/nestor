@@ -69,7 +69,8 @@ class VoiceSession:
             wake, listen_s=settings.listen_s, idle_s=settings.idle_s, question_s=settings.question_s
         )
         played = PlayedText(gate.played)
-        listener = VoiceListener(assistant, address, follow=settings.follow_voice) if assistant.voice_wait_s else None
+        follow_s = assistant.other_voice_after_s if settings.follow_voice else None
+        listener = VoiceListener(assistant, address, follow_s=follow_s) if assistant.voice_wait_s else None
         language = HeardLanguage(speech.recognised)
         self._bridge = AssistantBridge(
             assistant,

@@ -8072,7 +8072,7 @@
                     "suggest_values": null,
                     "variants": null,
                     "title": "Suivre la voix à qui il répond",
-                    "help": "Une fois réveillée, la conversation suit la première voix à qui elle répond, si les voix sont reconnues : une autre voix n'ouvre pas de tour et ne coupe pas la réponse. Désactivé : quiconque parle près du satellite est entendu."
+                    "help": "Une fois réveillée, la conversation suit la première voix à qui elle répond, si les voix sont reconnues par un modèle calibré pour cela (tous ceux du catalogue) : une autre voix n'ouvre pas de tour et ne coupe pas la réponse. Désactivé : quiconque parle près du satellite est entendu."
                   }
                 }
               },
