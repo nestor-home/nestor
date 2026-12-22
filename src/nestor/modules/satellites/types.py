@@ -563,11 +563,11 @@ class WakeWord:
             raise ContractError(f"a wake word has at most {MAX_VARIANTS} variants")
         return cls(word=word, variants=tuple(kept), sensitivity=sensitivity)
 
-    def called(self, text: str) -> str:
+    def called(self, text: str) -> str | None:
         """`text` from after the first word or variant said within its first `LEAD_WORDS` words, and the pause after
         it: whoever said it called the assistant, and what came before it was heard before the call. Whole words
-        match, whatever their case and accents, so a word that only starts the same is kept ("Riche idée"); another
-        spelling is a variant to add. Empty when nothing was said after it; `text` unchanged without it."""
+        match, whatever their case and accents, so a word that only starts the same is no call ("Riche idée");
+        another spelling is a variant to add. Empty when nothing was said after it; `None` without it."""
         tokens = list(_TOKENS.finditer(text))
         heard = [folded(t.group()) for t in tokens]
         spellings = ([folded(t) for t in _TOKENS.findall(said)] for said in (self.word, *self.variants))
@@ -578,7 +578,7 @@ class WakeWord:
                 if heard[start:end] == word:
                     rest = _AFTER.sub("", text[tokens[end - 1].end() :])
                     return rest if _TOKENS.search(rest) else ""
-        return text
+        return None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

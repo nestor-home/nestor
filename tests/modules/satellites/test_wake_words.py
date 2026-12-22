@@ -193,7 +193,7 @@ async def test_a_model_that_cannot_serve_is_refused(data: bytes, format: str) ->
         ("Richie.", ""),
         ("richie !", ""),
         ("ritchie, éteins la télé.", "éteins la télé."),  # a variant
-        ("Richy, éteins la télé.", "Richy, éteins la télé."),  # another spelling: not a variant
+        ("Richy, éteins la télé.", None),  # another spelling: not a variant
         ("Hey Richie quelle heure est-il ?", "quelle heure est-il ?"),
         ("Dis Richie, la météo", "la météo"),
         ("demain. Richie, allume la lampe", "allume la lampe"),  # heard before the call
@@ -202,14 +202,11 @@ async def test_a_model_that_cannot_serve_is_refused(data: bytes, format: str) ->
         ("Richie- allume la cuisine", "allume la cuisine"),
         ("Richie —", ""),
         ('"Richie."', ""),
-        ("...", "..."),
-        ("Riche idée, ça.", "Riche idée, ça."),  # only starts the same
-        ("Richies et compagnie", "Richies et compagnie"),
-        (
-            "Quelle heure est-il, et peux-tu dire à Richie de venir ?",
-            "Quelle heure est-il, et peux-tu dire à Richie de venir ?",
-        ),
+        ("...", None),
+        ("Riche idée, ça.", None),  # only starts the same
+        ("Richies et compagnie", None),
+        ("Quelle heure est-il, et peux-tu dire à Richie de venir ?", None),  # named, not called
     ],
 )
-def test_the_call_heard_at_the_opening_is_not_said_to_the_assistant(said: str, to_the_assistant: str) -> None:
+def test_the_call_heard_at_the_opening_is_not_said_to_the_assistant(said: str, to_the_assistant: str | None) -> None:
     assert WakeWord.checked("Richie", ["Ritchie"]).called(said) == to_the_assistant

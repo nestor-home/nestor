@@ -612,19 +612,19 @@ async def test_an_answer_nobody_heard_is_no_answer() -> None:
 
 @needs_say
 async def test_speaking_while_a_slow_answer_is_on_its_way_does_not_put_the_device_to_sleep() -> None:
-    """C8: the window waits while a reply is on its way; a person adding to a question the assistant takes long to
-    answer, asked as the window ran out, is listened to until their turn ends, and answered."""
+    """C8: the window waits while the reply to a turn said to the assistant is on its way; a person adding to a
+    question the assistant takes long to answer, as the window would have run out, is listened to until their turn
+    ends, and answered."""
     question = say(0.5, "Quelle heure est-il ?")
-    weather = say(question.end_s + 11.0, "Et la météo de demain après-midi à Paris ?")  # as the window runs out
-    more = say(weather.end_s + 4.5, "Et demain matin, il fera froid ?")
-    transport = ReplayTransport([question, weather, more], tail_s=8)
-    said = ["Quelle heure est-il ?", "Et la météo ?", "Et demain matin, il fera froid ?"]
+    more = say(question.end_s + 3.5, "Et la météo de demain après-midi à Paris ?")  # the window would have run out
+    transport = ReplayTransport([question, more], tail_s=9)
+    said = ["Quelle heure est-il ?", "Et la météo de demain après-midi à Paris ?"]
     stt = ScriptedSTT(transport, said)
-    assistant = FakeAssistant(["Il est midi.", "Il fera beau.", "Beau aussi."], ttft_s=6.0)
+    assistant = FakeAssistant(["Il est midi.", "Il fera beau."], ttft_s=6.0)
     async with serving(assistant, stt, ToneTTS(transport.clock), listen_s=3.0, idle_s=4.0) as room:
         link = await converse(room, transport, woken_at=0.3, timeout_s=90)
 
-    assert [m.text for m in assistant.messages] == said
+    assert [(m.text, m.aside) for m in assistant.messages] == [(text, False) for text in said]
     answered = transport.playback.first_sound_after(more.end_s)
     assert answered is not None, "the last words were not answered"
     assert all(t > answered for t, m in link.timed if isinstance(m, wire.SleepIntent)), "asleep before the answer"
