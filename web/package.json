@@ -72,7 +72,7 @@
     "axe-core": "4.14.1",
     "emojibase-data": "16.0.3",
     "jsdom": "31.0.1",
-    "msw": "3.0.12",
+    "msw": "3.0.13",
     "openapi-typescript": "7.13.0",
     "tailwindcss": "4.3.5",
     "tw-animate-css": "1.5.0",
