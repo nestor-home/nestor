@@ -147,8 +147,8 @@ class AssistantBridge(FrameProcessor):
     - One reply at a time: a new turn or the user cutting in drops the current one, and a reply cut
       before its end is interrupted with the text played so far; one cut before a word of it was heard is `held`
       until the next turn, which continues it (`Reply.continued`).
-    - The first turn after a wake by the word starts with it, said whole (W3): it is said to the assistant without it,
-      and a turn that only called it is not (`WakeGate.said`).
+    - The first turn after a wake by the word opens with it, said whole (W3): it is said to the assistant from after
+      the word, and a turn that only called it is not (`WakeGate.said`).
     - What a turn will look things up with starts while its voice is recognised (`Assistant.anticipate`).
     - A turn is answered from its first pause, provisionally: the reply goes out once the turn ends on the same words,
       and is dropped when the person speaks again or says more.

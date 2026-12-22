@@ -8,9 +8,9 @@ interruptions included. The gate also decides when the conversation ends, and ho
   the wake (`listen_s` plus `REACH_S` from the wake when none comes), and the window does not close while the device
   says someone speaks near it, for at most one more `listen_s` (a television keeps talking); otherwise it sleeps again
   (`intent.sleep {no_speech}`), without a turn or a call to the model. The first turn after a wake is said to the
-  assistant: the window waits for it to end and be answered. After a wake by the word, the audio starts with the word,
-  whole (W3): the word said at the start of that turn is not said to the assistant (`said`), and a turn that only
-  called it opens nothing: the window goes on;
+  assistant: the window waits for it to end and be answered. After a wake by the word, the audio starts before the
+  word, whole (W3): that turn is said to the assistant from after the word (`said`), and a turn that only called it
+  opens nothing: the window goes on;
 - the device is asked for its full attention (`intent.attention`, once per wake) as soon as the answer to a second
   turn begins (`replying`): its first words or the sign of a quick action done. A turn the
   assistant keeps silent on never turns it;

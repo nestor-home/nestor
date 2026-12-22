@@ -196,12 +196,15 @@ async def test_a_model_that_cannot_serve_is_refused(data: bytes, format: str) ->
         ("Richy, éteins la télé.", "Richy, éteins la télé."),  # another spelling: not a variant
         ("Hey Richie quelle heure est-il ?", "quelle heure est-il ?"),
         ("Dis Richie, la météo", "la météo"),
-        ("Hé Richie, la météo", "la météo"),
+        ("demain. Richie, allume la lampe", "allume la lampe"),  # heard before the call
+        ("demain. Richie.", ""),
         ("Riche idée, ça.", "Riche idée, ça."),  # only starts the same
         ("Richies et compagnie", "Richies et compagnie"),
-        ("Allume la lumière, Richie.", "Allume la lumière, Richie."),  # only at the very start
-        ("Dis-moi Richie, quelle heure ?", "Dis-moi Richie, quelle heure ?"),
+        (
+            "Quelle heure est-il, et peux-tu dire à Richie de venir ?",
+            "Quelle heure est-il, et peux-tu dire à Richie de venir ?",
+        ),
     ],
 )
-def test_a_call_said_at_the_start_is_not_said_to_the_assistant(said: str, to_the_assistant: str) -> None:
+def test_the_call_heard_at_the_opening_is_not_said_to_the_assistant(said: str, to_the_assistant: str) -> None:
     assert WakeWord.checked("Richie", ["Ritchie"]).called(said) == to_the_assistant
