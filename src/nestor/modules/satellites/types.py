@@ -484,7 +484,9 @@ def same_word(a: str, b: str) -> bool:
 
 
 _TOKENS = re.compile(r"[\w'\u2019-]+")
-_CALLS = frozenset({"hey", "he", "dis", "ok", "okay"})  # said before a name to call someone
+# Words heard before the wake word in the audio a device sends from before it (W3): about 1 s of lead-in, so a call
+# ("hey", "dis") or the end of what someone else said, up to five words at a fast pace.
+LEAD_WORDS = 5
 _AFTER = re.compile(r"^[\s,.;:!?…]+")  # what follows a name said alone: a pause, written as punctuation
 
 
@@ -558,16 +560,15 @@ class WakeWord:
         return cls(word=word, variants=tuple(kept), sensitivity=sensitivity)
 
     def called(self, text: str) -> str:
-        """`text` without the word or one of its variants said at its very start, with what follows it to the next
-        word, and a call before it ("hey", "dis", "ok"): whoever said it called the assistant. Whole words match,
-        whatever their case and accents, so a word that only starts the same is kept ("Riche idée"); another spelling
-        is a variant to add. Empty when the word was all that was said; `text` unchanged when it does not start with
-        the word."""
+        """`text` from after the first word or variant said within its first `LEAD_WORDS` words, and the pause after
+        it: whoever said it called the assistant, and what came before it was heard before the call. Whole words
+        match, whatever their case and accents, so a word that only starts the same is kept ("Riche idée"); another
+        spelling is a variant to add. Empty when nothing was said after it; `text` unchanged without it."""
         tokens = list(_TOKENS.finditer(text))
         heard = [folded(t.group()) for t in tokens]
-        starts = (0, 1) if heard and heard[0] in _CALLS else (0,)
-        for word in ([folded(t) for t in _TOKENS.findall(said)] for said in (self.word, *self.variants)):
-            for start in starts:
+        words = [[folded(t) for t in _TOKENS.findall(said)] for said in (self.word, *self.variants)]
+        for start in range(LEAD_WORDS + 1):
+            for word in words:
                 end = start + len(word)
                 if heard[start:end] == word:
                     return _AFTER.sub("", text[tokens[end - 1].end() :])

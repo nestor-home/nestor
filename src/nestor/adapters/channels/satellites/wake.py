@@ -165,7 +165,8 @@ class Wakefulness:
 
     def said(self, text: str) -> str:
         """What a turn heard as `text` says to the assistant: before the first one after a wake by the word, the word
-        said at its start is the person calling (W3). Empty when that is all they said."""
+        heard at its opening is the person calling, and what came before it was not said to the assistant (W3,
+        `WakeWord.called`). Empty when they only called."""
         return self._called.called(text) if self._called is not None else text
 
     def opened(self) -> None:
