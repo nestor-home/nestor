@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.26.0](https://github.com/nestor-home/nestor/compare/v0.25.0...v0.26.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* satellites are no longer told a turn was heard ([#403](https://github.com/nestor-home/nestor/issues/403))
+
+### Features
+
+* satellites are no longer told a turn was heard ([#403](https://github.com/nestor-home/nestor/issues/403)) ([271e170](https://github.com/nestor-home/nestor/commit/271e170a6def93388117956a6a9b9601bb3c0fd0))
+
+
+### Bug Fixes
+
+* turns after an unconfirmed wake are heard aside ([#402](https://github.com/nestor-home/nestor/issues/402)) ([7240bd1](https://github.com/nestor-home/nestor/commit/7240bd18f49d922811fcea655d176aa69d745409))
+
 ## [0.25.0](https://github.com/nestor-home/nestor/compare/v0.24.0...v0.25.0) (2026-12-22)
 
 
