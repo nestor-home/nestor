@@ -386,6 +386,19 @@ async def test_a_device_paired_before_it_had_tools_is_allowed_those_it_declares_
     assert "device_nod" in offered
 
 
+async def test_a_device_paired_before_it_could_acknowledge_shows_the_signals_it_declares_on_linking() -> None:
+    """Without it, an action the home does by itself, without a word, would never be tried from there."""
+    showing = replace(SPEAKER, capabilities=(*SPEAKER.capabilities, DeclaredCapability(ACKNOWLEDGE)))
+    async with home() as (channel, pairing, _, url):
+        token = await paired(pairing, SPEAKER)
+        async with websockets.connect(link_url(url, SPEAKER.device.id)) as link:
+            await link.send(hello(showing, token))
+            await received(link)
+            surface = channel.surface(KITCHEN, Medium.SPOKEN, SPEAKER.device.id)
+
+    assert surface.signals == frozenset(Signal)
+
+
 async def test_revoking_a_linked_device_ends_its_link_at_once_and_with_it_its_tools() -> None:
     async with home() as (channel, pairing, journal, url):
         token = await paired(pairing, ROBOT)
