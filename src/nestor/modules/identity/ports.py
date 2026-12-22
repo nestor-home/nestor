@@ -19,6 +19,8 @@ class SpeakerModel(Model, ABC):
     - the work runs off the event loop: a turn waits for it while the transcription runs;
     - `threshold` is the cosine similarity from which two voiceprints are the same voice, as calibrated on the
       bench for this model (the configuration may override it);
+    - `other_below`, lower, is the similarity under which a second of speech is surely another voice than a turn's,
+      as calibrated on the bench; `None` when not calibrated: no voice is told apart that way;
     - a model that cannot run raises `ProviderError`, never a vendor exception.
     """
 
@@ -33,6 +35,10 @@ class SpeakerModel(Model, ABC):
     @property
     @abstractmethod
     def threshold(self) -> float: ...
+
+    @property
+    def other_below(self) -> float | None:
+        return None
 
     @abstractmethod
     async def embed(self, audio: bytes) -> Vector: ...

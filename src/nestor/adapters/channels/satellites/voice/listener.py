@@ -8,8 +8,8 @@ pause, then at its end), the answer is usually there; the bridge waits for it a 
 It also tells the turn detection whose voice the room's speech is, for the conversation to follow one person. The
 first voice answered since the wake is followed until the device sleeps (`VoiceFollowedFrame`); the next wake follows
 whoever is answered first then. Each speech heard outside a turn meanwhile is compared with it once `FOLLOW_S` of it
-is in, and told (`VoiceToldFrame`): below `other_below` (cosine similarity of their voiceprints), it is another
-voice's. Shorter speech, or speech whose voice is not recognised, is nobody else's.
+is in, and told (`VoiceToldFrame`): the assistant says whether it is surely another voice (`Assistant.other_voice`,
+calibrated for the voice model). Shorter speech, or speech whose voice is not told, is nobody else's.
 """
 
 import asyncio
@@ -31,8 +31,7 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame
 from nestor.modules.channels import Address, Assistant
-from nestor.modules.identity import Heard, Vector
-from nestor.modules.identity.audio import similarity
+from nestor.modules.identity import Heard
 
 KEEP_S = 30.0  # of microphone audio: longer than any turn worth recognising
 PAD_S = 0.15  # around what the detector found: the first and last syllables are soft
@@ -61,22 +60,21 @@ class VoiceListener(FrameProcessor):
         assistant: Assistant,
         address: Address,
         *,
-        other_below: float | None = None,
+        follow: bool = False,
         keep_s: float = KEEP_S,
         pad_s: float = PAD_S,
     ) -> None:
-        """`other_below`: the similarity under which speech is another voice than the one followed; `None` follows
-        no voice."""
+        """`follow`: the conversation follows the first voice it answers."""
         super().__init__()
         self._assistant, self._address = assistant, address
-        self._other_below = other_below
+        self._follow = follow
         self._keep_s, self._pad_s = keep_s, pad_s
         self._audio: deque[tuple[float, bytes]] = deque()  # (when each chunk ended, wall clock), oldest first
         self._open: float | None = None  # when the speech being heard started
         self._spans: list[tuple[float, float]] = []  # the turn's speech so far
         self._hearing: asyncio.Future[Heard | None] | None = None
         self._in_turn = False
-        self._followed: Vector | None = None  # the voiceprint of the first voice answered since the wake
+        self._followed: Heard | None = None  # the first voice answered since the wake
         self._telling = False  # the speech being heard is to be told
         self._checking: asyncio.Task[None] | None = None
         self._checked: tuple[float, Heard] | None = None  # the speech last told, as far as it went, and its voice
@@ -95,9 +93,8 @@ class VoiceListener(FrameProcessor):
         if hearing.exception() is not None:  # recognition is a bonus: the turn goes on without it
             return None
         heard = hearing.result()
-        voiceprint = heard.voiceprint if heard is not None else None
-        if self._other_below is not None and self._followed is None and voiceprint is not None:
-            self._followed = voiceprint
+        if self._follow and self._followed is None and heard is not None and heard.voiceprint is not None:
+            self._followed = heard
             await self.push_frame(VoiceFollowedFrame(following=True))
         return heard
 
@@ -165,10 +162,8 @@ class VoiceListener(FrameProcessor):
             heard = await self._assistant.hear(self._address, speech)
         except Exception:  # not told: nobody else's
             heard = None
-        followed, below = self._followed, self._other_below
-        other = False
-        if heard is not None and heard.voiceprint is not None and followed is not None and below is not None:
-            other = similarity(heard.voiceprint, followed) < below
+        followed = self._followed
+        other = heard is not None and followed is not None and self._assistant.other_voice(heard, followed)
         self._checking = None
         self._checked = (end, heard) if heard is not None else None
         await self._tell(other=other)

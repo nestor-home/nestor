@@ -17,11 +17,6 @@ LISTEN_S = 5.0  # counted from the device's first audio after its wake
 # time to think and answer
 IDLE_S = 4.0
 QUESTION_S = 8.0
-# Measured on the `speaker-id` bench with CAM++ (the default voice model), the first turn of a voice against the first
-# second of its later turns, far from the microphone with another voice under it: 5.7 % of them fall below 0.1, against
-# a third of another voice's (2.2 % and a quarter close to it). Ignoring the person costs more than letting the
-# television cut in, as it would without a voice followed.
-OTHER_VOICE_BELOW = 0.1
 PORT = 8471  # the admin's default plus one; clear of Gradio (7860), llama.cpp (8080) and other usual ports
 
 
@@ -56,10 +51,9 @@ class VoiceSettings(BaseModel):
     idle_s: float = Field(default=IDLE_S, gt=0)
     question_s: float = Field(default=QUESTION_S, gt=0)
     # Once woken, the conversation follows the first voice it answers, when voices are recognised (`voices`): speech
-    # whose voiceprint is less similar than this to theirs (cosine, on the voice model's scale) is another voice's,
-    # which neither opens a turn nor cuts the answer off. Speech too short or not recognised is told nothing and
-    # counts as theirs. `null` follows no voice: whoever speaks near the device is heard.
-    other_voice_below: float | None = Field(default=OTHER_VOICE_BELOW, ge=-1, le=1)
+    # the voice model tells surely another voice's (its calibrated `other_below`) neither opens a turn nor cuts the
+    # answer off. Speech too short or not told counts as theirs. Off: whoever speaks near the device is heard.
+    follow_voice: bool = True
 
 
 class SatellitesSettings(ChannelSettings):
@@ -96,7 +90,7 @@ def build(settings: SatellitesSettings, name: str, services: Services) -> Compon
                 listen_s=said.listen_s,
                 idle_s=said.idle_s,
                 question_s=said.question_s,
-                other_voice_below=said.other_voice_below,
+                follow_voice=said.follow_voice,
             ),
         )
     return SatellitesChannel(

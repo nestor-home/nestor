@@ -15,7 +15,7 @@ from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.transports.base_transport import BaseTransport
 from pipecat.workers.runner import WorkerRunner
 
-from nestor.adapters.channels.satellites.settings import IDLE_S, LISTEN_S, OTHER_VOICE_BELOW, QUESTION_S, TurnSettings
+from nestor.adapters.channels.satellites.settings import IDLE_S, LISTEN_S, QUESTION_S, TurnSettings
 from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, HeardLanguage, PlayedText
 from nestor.adapters.channels.satellites.voice.embodiment import Embodiment
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
@@ -41,7 +41,7 @@ class SessionSettings:
     listen_s: float = LISTEN_S  # how long the microphone stays open for speech after a wake or a question
     idle_s: float = IDLE_S  # how long a conversation stays open after an answer with nothing said to the assistant
     question_s: float = QUESTION_S  # the same after an answer that asks the person something
-    other_voice_below: float | None = OTHER_VOICE_BELOW  # another voice than the one followed; `None`: follow none
+    follow_voice: bool = True  # once woken, only the first voice answered opens turns and cuts in
 
 
 class VoiceSession:
@@ -69,11 +69,7 @@ class VoiceSession:
             wake, listen_s=settings.listen_s, idle_s=settings.idle_s, question_s=settings.question_s
         )
         played = PlayedText(gate.played)
-        listener = (
-            VoiceListener(assistant, address, other_below=settings.other_voice_below)
-            if assistant.voice_wait_s
-            else None
-        )
+        listener = VoiceListener(assistant, address, follow=settings.follow_voice) if assistant.voice_wait_s else None
         language = HeardLanguage(speech.recognised)
         self._bridge = AssistantBridge(
             assistant,

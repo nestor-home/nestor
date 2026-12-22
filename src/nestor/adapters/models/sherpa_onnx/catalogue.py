@@ -20,6 +20,9 @@ class CataloguedSpeaker:
     size: int  # bytes on disk
     dimensions: int
     threshold: float  # calibrated on the `speaker-id` bench: one false accept in a hundred pairs
+    # under it, the first second of speech is another voice than a turn of the voice followed: calibrated on the
+    # bench's far recordings, so that one in twenty seconds of the followed voice falls under it
+    other_below: float
     license: str
     trained_on: str
     brand: str  # who published the model: the mark the admin shows for it
@@ -33,6 +36,7 @@ SPEAKERS: Mapping[str, CataloguedSpeaker] = {
         size=40257283,
         dimensions=192,
         threshold=0.45,
+        other_below=0.02,
         license="NeMo toolkit licence (Apache-2.0), per NVIDIA NGC",
         trained_on="VoxCeleb, Fisher, Switchboard, LibriSpeech, NIST SRE",
     ),
@@ -43,6 +47,7 @@ SPEAKERS: Mapping[str, CataloguedSpeaker] = {
         size=28281165,
         dimensions=192,
         threshold=0.51,
+        other_below=0.09,
         license="Apache-2.0 (3D-Speaker)",
         trained_on="200k Chinese and English speakers",
     ),
@@ -53,6 +58,7 @@ SPEAKERS: Mapping[str, CataloguedSpeaker] = {
         size=26485264,
         dimensions=192,
         threshold=0.48,
+        other_below=0.0,
         license="Apache-2.0 (3D-Speaker)",
         trained_on="VoxCeleb",
     ),

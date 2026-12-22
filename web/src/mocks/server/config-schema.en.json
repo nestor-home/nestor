@@ -8052,24 +8052,15 @@
                     "help": "Used instead when the answer asks the person something: the time to think and answer."
                   }
                 },
-                "other_voice_below": {
-                  "anyOf": [
-                    {
-                      "maximum": 1,
-                      "minimum": -1,
-                      "type": "number"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": 0.1,
-                  "title": "Other Voice Below",
+                "follow_voice": {
+                  "default": true,
+                  "title": "Follow Voice",
+                  "type": "boolean",
                   "x-nestor": {
-                    "field": "other_voice_below",
-                    "title_id": "config-channel-satellites-voicesettings-other_voice_below",
-                    "help_id": "config-channel-satellites-voicesettings-other_voice_below-help",
-                    "fallback_title_id": "config-field-other_voice_below",
+                    "field": "follow_voice",
+                    "title_id": "config-channel-satellites-voicesettings-follow_voice",
+                    "help_id": "config-channel-satellites-voicesettings-follow_voice-help",
+                    "fallback_title_id": "config-field-follow_voice",
                     "secret": false,
                     "secret_values": false,
                     "advanced": false,
@@ -8080,8 +8071,8 @@
                     "suggest_keys": null,
                     "suggest_values": null,
                     "variants": null,
-                    "title": "Another voice under (similarity)",
-                    "help": "Once woken, the conversation follows the first voice answered, when voices are recognised. Speech whose voice is less similar than this to theirs is another voice's: it opens no turn and does not cut the answer off. Empty: whoever speaks near the satellite is heard."
+                    "title": "Follow the voice answered",
+                    "help": "Once woken, the conversation follows the first voice it answers, when voices are recognised: another voice opens no turn and does not cut the answer off. Off: whoever speaks near the satellite is heard."
                   }
                 }
               },

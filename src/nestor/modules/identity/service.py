@@ -174,6 +174,14 @@ class Voices(Component):
         a later turn, neither of them enrolled."""
         return similarity(voiceprint, other) >= self.threshold
 
+    def other(self, heard: Heard, followed: Heard) -> bool:
+        """Whether `heard` is surely another voice than `followed`, as far as the model tells (`other_below`); never
+        when either has no voiceprint, they come from different models, or the model is not calibrated for it."""
+        below = self.embedder.other_below
+        if below is None or heard.space != followed.space or heard.voiceprint is None or followed.voiceprint is None:
+            return False
+        return similarity(heard.voiceprint, followed.voiceprint) < below
+
     def _score(self, voiceprint: Vector, person: PersonId) -> float:
         profile = self._profiles[person]
         anchor = similarity(voiceprint, self._anchors[person])

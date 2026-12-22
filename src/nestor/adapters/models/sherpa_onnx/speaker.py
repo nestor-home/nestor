@@ -3,7 +3,8 @@ this machine, so no voice leaves the house.
 
 `model` names one of the catalogue (`catalogue.py`), downloaded once from the sherpa-onnx releases into
 `<data_dir>/models/voices/` and checked against its pinned sha256, or the path of an `.onnx` file of one's own
-(any speaker model sherpa-onnx loads; its `threshold` must then be given, since nobody calibrated it).
+(any speaker model sherpa-onnx loads; its `threshold` must then be given, since nobody calibrated it, and it tells
+no other voice apart: `other_below` is the catalogue's only).
 
 Each catalogued model carries the threshold calibrated on the `speaker-id` bench: the similarity at which one
 pair of different voices in a hundred is taken for the same. The WeSpeaker models of the same releases are left
@@ -65,6 +66,10 @@ class SherpaOnnxSpeaker(SpeakerModel):
     @property
     def threshold(self) -> float:
         return self._threshold
+
+    @property
+    def other_below(self) -> float | None:
+        return self._catalogued.other_below if self._catalogued else None
 
     @property
     def path(self) -> Path:

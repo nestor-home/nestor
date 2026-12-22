@@ -225,6 +225,11 @@ class FakeAssistant(Assistant):
         now = self._clock.now() if self._clock is not None else 0.0
         return next((voice for at, voice in reversed(self._voices) if at <= now), None)
 
+    def other_voice(self, heard: Heard, followed: Heard) -> bool:
+        """Two voiceprints at a right angle or more are two voices."""
+        a, b = heard.voiceprint, followed.voiceprint
+        return a is not None and b is not None and sum(x * y for x, y in zip(a, b, strict=True)) <= 0
+
     def respond(self, message: InboundMessage, *, provisional: bool = False) -> TimedReply:
         self.messages.append(message)
         if self._clock:

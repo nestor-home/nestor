@@ -8052,24 +8052,15 @@
                     "help": "Utilisé à la place quand la réponse pose une question à la personne : le temps de réfléchir et de répondre."
                   }
                 },
-                "other_voice_below": {
-                  "anyOf": [
-                    {
-                      "maximum": 1,
-                      "minimum": -1,
-                      "type": "number"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": 0.1,
-                  "title": "Other Voice Below",
+                "follow_voice": {
+                  "default": true,
+                  "title": "Follow Voice",
+                  "type": "boolean",
                   "x-nestor": {
-                    "field": "other_voice_below",
-                    "title_id": "config-channel-satellites-voicesettings-other_voice_below",
-                    "help_id": "config-channel-satellites-voicesettings-other_voice_below-help",
-                    "fallback_title_id": "config-field-other_voice_below",
+                    "field": "follow_voice",
+                    "title_id": "config-channel-satellites-voicesettings-follow_voice",
+                    "help_id": "config-channel-satellites-voicesettings-follow_voice-help",
+                    "fallback_title_id": "config-field-follow_voice",
                     "secret": false,
                     "secret_values": false,
                     "advanced": false,
@@ -8080,8 +8071,8 @@
                     "suggest_keys": null,
                     "suggest_values": null,
                     "variants": null,
-                    "title": "Autre voix sous (similarité)",
-                    "help": "Une fois réveillée, la conversation suit la première voix à qui elle répond, si les voix sont reconnues. Une parole dont la voix lui ressemble moins que ce seuil est celle d'un autre : elle n'ouvre pas de tour et ne coupe pas la réponse. Vide : quiconque parle près du satellite est entendu."
+                    "title": "Suivre la voix à qui il répond",
+                    "help": "Une fois réveillée, la conversation suit la première voix à qui elle répond, si les voix sont reconnues : une autre voix n'ouvre pas de tour et ne coupe pas la réponse. Désactivé : quiconque parle près du satellite est entendu."
                   }
                 }
               },

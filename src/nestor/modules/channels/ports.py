@@ -198,6 +198,10 @@ class Assistant(ABC):
         it."""
         return None
 
+    def other_voice(self, heard: Heard, followed: Heard) -> bool:
+        """Whether `heard` (from `hear`) is surely another voice than `followed`; `False` when it cannot tell."""
+        return False
+
 
 class Channel(Component, ABC):
     """Contract:
