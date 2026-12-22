@@ -66,6 +66,21 @@ async def test_while_the_assistant_is_silent_words_start_the_turn_even_without_v
     assert probe.turns == 1
 
 
+async def test_the_assistant_stopping_while_the_device_sleeps_is_known_at_the_wake() -> None:
+    probe = Strategy()
+    await probe.feed(
+        BotStartedSpeakingFrame(), WakeFrame(awake=False), BotStoppedSpeakingFrame(), WakeFrame(awake=True)
+    )
+    await probe.feed(VADUserStartedSpeakingFrame())
+    assert probe.turns == 1
+
+
+async def test_speech_that_passed_the_gate_just_before_the_wake_reached_here_starts_the_turn() -> None:
+    probe = Strategy()
+    await probe.feed(WakeFrame(awake=False), VADUserStartedSpeakingFrame(), WakeFrame(awake=True))
+    assert probe.turns == 1
+
+
 async def test_an_acknowledgement_over_the_assistant_is_ignored_and_forgotten() -> None:
     probe = Strategy()
     await probe.feed(

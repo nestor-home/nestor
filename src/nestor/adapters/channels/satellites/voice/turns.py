@@ -63,6 +63,7 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
         self._long_speech_s = long_speech_s
         self._bot_speaking = False
         self._asleep = False
+        self._speech = False  # voice activity since its last stop, asleep or not
         self._timer: asyncio.Task[None] | None = None
 
     async def handle_user_turn_started(self) -> None:
@@ -73,6 +74,11 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
         await super().cleanup()
 
     async def process_frame(self, frame: Frame) -> ProcessFrameResult:
+        if isinstance(frame, BotStartedSpeakingFrame | BotStoppedSpeakingFrame):
+            self._bot_speaking = isinstance(frame, BotStartedSpeakingFrame)
+        elif isinstance(frame, VADUserStartedSpeakingFrame | VADUserStoppedSpeakingFrame):
+            self._speech = isinstance(frame, VADUserStartedSpeakingFrame)
+        woke = isinstance(frame, WakeFrame) and frame.awake and self._asleep
         if isinstance(frame, WakeFrame):
             self._asleep = not frame.awake
         if self._asleep:
@@ -80,11 +86,8 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
             if isinstance(frame, WakeFrame | TranscriptionFrame):
                 await self.trigger_reset_aggregation()
             return ProcessFrameResult.CONTINUE
-        if isinstance(frame, BotStartedSpeakingFrame):
-            self._bot_speaking = True
-        elif isinstance(frame, BotStoppedSpeakingFrame):
-            self._bot_speaking = False
-        elif isinstance(frame, VADUserStartedSpeakingFrame):
+        if isinstance(frame, VADUserStartedSpeakingFrame) or (woke and self._speech):
+            # someone speaks; on the wake, the audio may have passed the gate before it reached here
             if not self._bot_speaking:
                 await self.report_user_turn_started()
                 return ProcessFrameResult.STOP

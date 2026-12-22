@@ -6,7 +6,7 @@
         "name": {
           "maxLength": 64,
           "minLength": 1,
-          "pattern": "\\S",
+          "pattern": "\\w",
           "title": "Name",
           "type": "string",
           "x-nestor": {

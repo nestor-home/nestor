@@ -248,11 +248,9 @@ class AssistantBridge(FrameProcessor):
             previous = self._release()
         else:
             await self._tell_heard(self._release())
-        text = self._gate.said(text, ended=True)
-        if not text or not self._gate.awake:  # only a call, or asleep: the person cut the listening before its end
+        text = await self._ended(text)
+        if not text:
             await self._tell_heard(previous)
-            if self._gate.awake:
-                await self.push_frame(WakeFrame(awake=True))  # only a call: the body listens for the request
             return
         start = LLMFullResponseStartFrame()
         turn = previous.turn if previous is not None else start.id  # unheard: the same turn, said in two goes
@@ -292,13 +290,23 @@ class AssistantBridge(FrameProcessor):
             return
         await self._tell_heard(await self._drop())  # the last reply, played: nothing goes on with it
         await self._tell_heard(self._release())
-        if not self._gate.awake:
+        if not await self._ended(text):
             await self._drop_provisional(answer)
             return
         await self._gate.answering(answer.start.id, answer.turn)
         self._answer = answer
         await answer.reply.confirm()
         logger.info("voice: the turn in %s was answered ahead, from its first pause", self._address)
+
+    async def _ended(self, text: str) -> str:
+        """What the turn that ended on `text` says to the assistant (`WakeGate.said`): nothing when it only called
+        it (the body listens for the request), or when the device is asleep (the person cut the listening)."""
+        text = self._gate.said(text, ended=True)
+        if not self._gate.awake:
+            return ""
+        if not text:
+            await self.push_frame(WakeFrame(awake=True))
+        return text
 
     async def _forget(self) -> None:
         """The turn heard to a pause went on: the reply started on it is dropped."""

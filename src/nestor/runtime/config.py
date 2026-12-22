@@ -114,8 +114,8 @@ class Section(BaseModel):
 
 
 class PersonaConfig(Section):
-    # by default the household's wake word too: a word of 1 to 64 characters
-    name: str = Field(min_length=1, max_length=MAX_WAKE_WORD, pattern=r"\S")
+    # by default the household's wake word too: 1 to 64 characters, a letter or a digit among them
+    name: str = Field(min_length=1, max_length=MAX_WAKE_WORD, pattern=r"\w")
     character: str
     # what the household speaks, BCP 47 ("fr-FR", "en"), the most spoken first, one per language: the first is the
     # household's language (the admin's and its fixed texts, the answers by default), and speech is heard among them

@@ -173,6 +173,24 @@ async def test_a_turn_answered_from_its_pause_goes_out_once_it_ends_with_the_ans
     assert before(down, LLMContextUserTurnFrame, LLMFullResponseStartFrame), "nothing of it before the turn ended"
 
 
+async def test_a_first_turn_answered_from_its_pause_spends_the_call() -> None:
+    """W3: woken by the word, the first turn is said from after it, answered ahead or not; a name said in the next
+    turn is said to the assistant."""
+    said: list[str] = []
+    assistant = ScriptedAssistant(lambda message: said.append(message.text) or ANSWER)
+    wake = FakeLink().wake
+    await wake.audio(True)
+    await wake.wake(Wake.WORD, word="Richie", score=0.9)
+    gate = WakeGate(wake, listen_s=60, idle_s=60, question_s=60)
+    bridge = AssistantBridge(assistant, address=ROOM, device=DEVICE, played=PlayedText(gate.played), gate=gate,
+                             language=HeardLanguage(lambda code: None))  # fmt: skip
+    first = "Richie, allume le salon"
+    frames = [turn(first, speculation=True), SleepFrame(0.2), ended(first), SleepFrame(0.3), turn("Merci Richie")]
+    await run(bridge, [*frames, SleepFrame(0.3)])
+
+    assert said == ["allume le salon", "Merci Richie"]
+
+
 @pytest.mark.parametrize("withdrawn_by", [UserTurnResponseCancelFrame, InterruptionFrame, UserStartedSpeakingFrame])
 async def test_an_answer_started_at_a_pause_and_withdrawn_is_dropped_and_the_turn_answered_on_its_own(
     withdrawn_by: type[Frame],

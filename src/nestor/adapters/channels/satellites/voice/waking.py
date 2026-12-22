@@ -10,8 +10,9 @@ interruptions included. The gate also decides when the conversation ends, and ho
   (`intent.sleep {no_speech}`), without a turn or a call to the model. After a wake by the word, the audio starts
   before the word, whole (W3): the first turn to end is said to the assistant from after the word (`said`), and a
   turn that only called it opens nothing: the window goes on;
-- the window waits while the first turn is open, and while a reply is on its way or played (`_Exchange`): it then
-  runs on with the time it had left, so a device never sleeps on a person waiting for an answer. A reply that gave
+- the window waits while the first turn is open, while a reply is on its way or played (`_Exchange`), and while a
+  turn that cut a reply nothing of which was heard goes on with it (the window then starts again): it runs on with
+  the time it had left, so a device never sleeps on a person waiting for an answer. A reply that gave
   words, or the sign of a quick action done, answered its turn; one cut once heard in part did too;
 - the device is asked for its full attention (`intent.attention`, once per wake) as soon as the answer to a second
   turn begins (`replying`). A turn the assistant keeps silent on never turns it;
@@ -134,7 +135,7 @@ class WakeGate(FrameProcessor, WakeListener):
                     self._spoke_at = self._now()
                     if self._state is _Exchange.TURN:  # not answered yet (`answering`)
                         self._state = _Exchange.LISTENING
-                        if not self.answered:
+                        if self._timer is None:  # the window waited for it
                             await self._resume(at_least_s=TURN_S)  # its turn, if any, comes next
                 case VADUserStoppedSpeakingFrame() if self._state is not _Exchange.TURN:
                     self._spoke_at = self._now()
@@ -219,10 +220,11 @@ class WakeGate(FrameProcessor, WakeListener):
         if cut is _Exchange.PLAYING:
             self._answer()
             await self._run(self._idle_s)
+        elif cut is _Exchange.PENDING:  # nothing of it heard: this turn goes on with it, the window waits for it
+            self._left_s = max(self._left_s, 0.0)  # and then starts again
+            await self._pause()
         elif not self.answered:
             await self._pause()  # the first turn is said to the assistant: the window waits for it
-        elif cut is _Exchange.PENDING:
-            await self._resume()  # nothing of it heard: the window runs on from where it stood
 
     def _answer(self) -> None:
         if self._first is None:
