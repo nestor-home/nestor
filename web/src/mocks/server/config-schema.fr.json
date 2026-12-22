@@ -13849,7 +13849,7 @@
                   }
                 ],
                 "title": "Assist d'abord",
-                "help": "Ce que l'agent de Home Assistant comprend sans modèle de langage (lumières, minuteurs) est fait tout de suite, sur un appareil qui sait montrer que c'est fait (un hochement, un carillon) ; le reste va au modèle, tout comme les actions à confirmer. Seulement avec le serveur d'actions de Home Assistant."
+                "help": "Ce que l'agent de Home Assistant comprend sans modèle de langage (lumières, minuteurs) est fait tout de suite, sur un appareil qui sait montrer que c'est fait (un carillon) ; le reste va au modèle, tout comme les actions à confirmer. Seulement avec le serveur d'actions de Home Assistant."
               }
             }
           },

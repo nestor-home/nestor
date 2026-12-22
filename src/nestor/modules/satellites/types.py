@@ -30,7 +30,7 @@ AUDIO_PLAYBACK = Capability("audio.playback")
 AUDIO = frozenset({AUDIO_CAPTURE, AUDIO_PLAYBACK})  # either one: the device exchanges audio over WebRTC
 PERSON_DETECTION = Capability("vision.person_detection")
 SPEECH_ACTIVITY = Capability("audio.speech_activity")
-# it shows the signals of a turn without a word (`intent.acknowledge`): a thinking cue, a nod or a chime, an error tone
+# it shows the signals of a turn without a word (`intent.acknowledge`): a thinking sound, a chime, an error tone
 ACKNOWLEDGE = Capability("device.acknowledge")
 IDENTIFY = Capability("device.identify")  # it can make itself noticed (blink, wiggle, chime): an aid, never a proof
 UPDATE = Capability("device.update")  # it can install a newer version of its own software, on a person's request
