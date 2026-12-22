@@ -1,7 +1,7 @@
 """One satellite's voice: its own realtime pipeline from the microphone to the speaker.
 
-transport in → wake gate (asleep: nothing further) → (voice listener) → STT → heard language → user turns (VAD,
-Smart Turn, backchannels, answers started at a pause) → assistant bridge
+transport in → wake gate (asleep: nothing further) → (voice listener) → STT → heard turn (its language, the call)
+→ user turns (VAD, Smart Turn, backchannels, answers started at a pause) → assistant bridge
 → response watcher → TTS (eager flush) → transport out → played text
 """
 
@@ -16,7 +16,7 @@ from pipecat.transports.base_transport import BaseTransport
 from pipecat.workers.runner import WorkerRunner
 
 from nestor.adapters.channels.satellites.settings import IDLE_S, LISTEN_S, QUESTION_S, TurnSettings
-from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, HeardLanguage, PlayedText
+from nestor.adapters.channels.satellites.voice.bridge import AssistantBridge, HeardTurn, PlayedText
 from nestor.adapters.channels.satellites.voice.embodiment import Embodiment
 from nestor.adapters.channels.satellites.voice.listener import VoiceListener
 from nestor.adapters.channels.satellites.voice.resilience import SpeechFailures
@@ -69,14 +69,14 @@ class VoiceSession:
         )
         played = PlayedText(gate.played)
         listener = VoiceListener(assistant, address) if assistant.voice_wait_s else None
-        language = HeardLanguage(speech.recognised)
+        heard = HeardTurn(speech.recognised, gate)
         self._bridge = AssistantBridge(
             assistant,
             address=address,
             device=device,
             played=played,
             gate=gate,
-            language=language,
+            heard=heard,
             listener=listener,
             quiet_s=settings.quiet_s,
             shown=shown,
@@ -88,7 +88,7 @@ class VoiceSession:
                 gate,
                 *([listener] if listener else []),
                 speech.stt(),
-                language,
+                heard,
                 user_turns(settings.turns),
                 self._bridge,
                 ResponseWatcher(),

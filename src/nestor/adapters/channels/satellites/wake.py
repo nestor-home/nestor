@@ -3,6 +3,8 @@
 A device is asleep from its welcome: whatever audio it sends is dropped before transcription, and no turn opens. It
 wakes when it says so (`observation.wake`): its word, a person's action on it, or `intent.listen` it took to hear the
 answer to the question the core just said (a device ignores one it may not take, W5: unconfirmed, nothing opens). A
+device may wake on another sound than its word: after a wake by the word, only a turn that opens with it is said to
+the assistant for certain (W3, `said`); the others are heard aside, which the assistant may keep silent on. A
 wake while its audio is down opens nothing: the core could not hear it, so the device is told to sleep again. It
 sleeps when the core says so (`intent.sleep`: the conversation was closed, or nothing was said to the assistant),
 when the person cuts it (`observation.wake.cancelled`), or when its link or its audio goes down. Every change is
@@ -19,7 +21,7 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
@@ -41,6 +43,14 @@ logger = logging.getLogger(__name__)
 SOURCE = "satellites"
 _TOLD = frozenset(SleepReason)  # the reasons the core decides, so tells the device
 CONFIRM_S = 2.0  # how long the core waits for a device to confirm `intent.listen`; not measured
+
+
+@dataclass(frozen=True, slots=True)
+class Said:
+    """What a turn says to the assistant (`text`); `aside`: it may not be said to it."""
+
+    text: str
+    aside: bool
 
 
 class WakeListener(ABC):
@@ -77,7 +87,7 @@ class Wakefulness:
         self.awake = False
         self._conversing = False  # turned to the conversation since its wake (W8)
         self.talking = False  # someone speaks near it, as it reports (`observation.speech.activity`, W6)
-        self._called: WakeWord | None = None  # its word, until the first turn ends: its audio starts with it (W3)
+        self._word: WakeWord | None = None  # woken by its word, until a turn opens with it (W3)
         self.listener: WakeListener | None = None
         self._turn = False  # someone spoke to the assistant since it woke
         self._confirm_by: float | None = None  # until when a device may confirm the `intent.listen` sent (monotonic)
@@ -108,7 +118,7 @@ class Wakefulness:
             return
         self.awake, self._turn, self._conversing = True, False, False
         self.talking = False  # what it reported before its wake is stale: it reports anew (W6)
-        self._called = self._calls(word) if by is Wake.WORD else None
+        self._word = self._calls(word) if by is Wake.WORD else None
         satellite = self._satellite
         await self._journal.publish(SatelliteWoke(source=SOURCE, device_id=satellite.id, room=satellite.room, by=by,
                                                   word=word, score=score))  # fmt: skip
@@ -169,14 +179,26 @@ class Wakefulness:
             SatelliteAudioDisconnected(source=SOURCE, device_id=device, room=room, reason=AudioEnd.UNREACHABLE)
         )
 
-    def said(self, text: str, *, ended: bool) -> str:
-        """What a turn heard as `text` says to the assistant: in the first one to end after a wake by the word, the
-        word heard at its opening is the person calling, and what came before it was not said to the assistant (W3,
-        `WakeWord.called`). Empty when they only called. `ended`: the turn ended, and the call with it."""
-        called = self._called
+    @property
+    def called(self) -> bool:
+        """The assistant was called since the wake: by hand, by the core (`listen`), or by a turn that opened with the
+        word it woke on. Until then, what is heard may not be said to it."""
+        return self._word is None
+
+    def said(self, text: str, *, ended: bool) -> Said:
+        """What a turn heard as `text` says to the assistant. Until it is called, only a turn that opens with the word
+        is said to it for certain, from after the word: whoever said it called the assistant, and what came before
+        was heard before the call (W3, `WakeWord.called`); the others are heard `aside`, kept as they were heard. Once
+        a turn that opens with it ends, the call is made. Empty when they only called. `ended`: the turn ended."""
+        word = self._word
+        if word is None:
+            return Said(text, aside=False)
+        rest = word.called(text)
+        if rest is None:
+            return Said(text, aside=True)
         if ended:
-            self._called = None
-        return called.called(text) if called is not None else text
+            self._word = None
+        return Said(rest, aside=False)
 
     def opened(self) -> None:
         """A turn was said to the assistant while the microphone is open."""
