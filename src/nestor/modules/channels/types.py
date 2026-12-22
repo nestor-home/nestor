@@ -19,7 +19,7 @@ class Signal(Enum):
     as the channel can. Every word to a person is the assistant's: when none is needed or possible, the surface signals.
     Not a string, so that a reply's text chunks are never taken for one."""
 
-    HEARD = "heard"  # the turn was heard and the assistant is at work on it (again, when its first words are slow)
+    HEARD = "heard"  # the turn was heard and the assistant is at work on it
     DONE = "done"  # a quick action was done, and nothing is said of it
     FAILED = "failed"  # the assistant could not answer
 

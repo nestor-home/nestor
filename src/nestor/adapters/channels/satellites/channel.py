@@ -52,6 +52,7 @@ from nestor.modules.satellites import (
     IceServers,
     LinkEnd,
     Manifest,
+    Meaning,
     MediaEnd,
     Pairing,
     Satellite,
@@ -71,6 +72,7 @@ logger = logging.getLogger(__name__)
 
 PROVIDER = "satellites"
 VOICE = frozenset({AUDIO_CAPTURE, AUDIO_PLAYBACK})  # what a device does only when the core talks with it
+SHOWN = frozenset(Signal(meaning.value) for meaning in Meaning)  # the signals a device shows (`intent.acknowledge`)
 ABILITIES = {  # what a device allowed a capability lets the assistant do there, as the model is told
     AUDIO_PLAYBACK: "speak aloud",
     AUDIO_CAPTURE: "hear the room",
@@ -178,7 +180,8 @@ class SatellitesChannel(Channel, SatelliteHost):
     def surface(self, address: Address, medium: Medium, device: str | None = None) -> Surface:
         """The device a turn came from (`device`), or every device linked in the room `address` names: what they are
         called, what they were allowed to do, whether they listen, and the tools the room's devices offer. The device
-        of a turn shows its signals when it was allowed `device.acknowledge`; a room as a whole shows none."""
+        of a turn shows the signals that have a meaning on a device (`SHOWN`) when it was allowed `device.acknowledge`;
+        a room as a whole shows none."""
         room = address.conversation
         if device is None:
             in_room = (link for link in self._links.values() if link.satellite.room == room)
@@ -200,7 +203,7 @@ class SatellitesChannel(Channel, SatelliteHost):
             abilities=tuple(phrase for capability, phrase in ABILITIES.items() if capability in does),
             tools=self._tools.names(room),
             state=tuple(state) if links else ("no device connected",),
-            signals=frozenset(Signal) if device and links and ACKNOWLEDGE in links[0].allowed else frozenset(),
+            signals=SHOWN if device and links and ACKNOWLEDGE in links[0].allowed else frozenset(),
         )
 
     @property

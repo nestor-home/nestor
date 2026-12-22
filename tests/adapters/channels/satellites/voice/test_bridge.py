@@ -517,7 +517,6 @@ class _Done(Reply):
     """A quick action done, nothing said of it."""
 
     async def __aiter__(self) -> AsyncIterator[str | Signal]:
-        yield Signal.HEARD
         yield Signal.DONE
 
     async def interrupt(self, heard: str) -> None: ...
@@ -545,5 +544,5 @@ async def test_the_signals_of_a_reply_are_shown_and_an_action_done_keeps_the_con
     audio = InputAudioRawFrame(audio=b"\0" * 640, sample_rate=16000, num_channels=1)  # the window starts
     frames = [audio, turn("Allume le salon"), SleepFrame(0.5)]
     down, _ = await run_test(Pipeline([gate, bridge, played]), frames_to_send=frames)
-    assert signals == [Signal.HEARD, Signal.DONE] and spoken(list(down)) == ""
+    assert signals == [Signal.DONE] and spoken(list(down)) == ""
     assert wake.awake, "an action done is an answer: the conversation stays open"

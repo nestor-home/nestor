@@ -255,7 +255,7 @@ async def test_a_turn_s_surface_is_the_device_it_came_from_which_shows_its_signa
     """Not its room: a plain speaker beside it takes nothing from a device allowed `device.acknowledge` (nor, so, a
     quick action done without a word)."""
     showing = replace(SCREEN, capabilities=(*SCREEN.capabilities, DeclaredCapability(ACKNOWLEDGE)))
-    assistant = ScriptedAssistant(lambda _: ending)
+    assistant = ScriptedAssistant(lambda _: ending, heard=False)
     async with home(assistant=assistant) as (channel, pairing, _, url):
         tokens = {SPEAKER.device.id: await paired(pairing, SPEAKER), showing.device.id: await paired(pairing, showing)}
         async with (
@@ -266,16 +266,16 @@ async def test_a_turn_s_surface_is_the_device_it_came_from_which_shows_its_signa
                 await link.send(hello(manifest, tokens[manifest.device.id]))
                 await received(link)
             await screen.send(json.dumps(wire.encode(wire.TextInput(text="Allume la lumière"))))
-            shown = [await received(screen), await received(screen)]
+            shown = await received(screen)
             [message] = assistant.messages
             on_screen = channel.surface(KITCHEN, Medium.WRITTEN, message.device)
             on_speaker = channel.surface(KITCHEN, Medium.SPOKEN, SPEAKER.device.id)
             room = channel.surface(KITCHEN, Medium.SPOKEN)
     assert message.device == showing.device.id
-    assert (on_screen.name, on_screen.signals) == ("tablet", frozenset(Signal))
+    assert (on_screen.name, on_screen.signals) == ("tablet", frozenset({Signal.DONE, Signal.FAILED})), "never heard"
     assert (on_speaker.name, on_speaker.signals) == ("raspberry-pi-4", frozenset()), "it cannot show them"
     assert (room.name, room.signals) == ("tablet, raspberry-pi-4", frozenset()), "a room as a whole shows none"
-    assert shown == [wire.AcknowledgeIntent(meaning=Meaning.HEARD), wire.AcknowledgeIntent(meaning=meaning)]
+    assert shown == wire.AcknowledgeIntent(meaning=meaning)
 
 
 async def test_typed_text_on_a_device_without_a_screen_is_answered_aloud() -> None:
@@ -392,7 +392,7 @@ async def test_a_device_s_update_applies_as_it_links_but_what_a_person_withheld_
                 assert isinstance(welcome, wire.Welcome)
                 assert set(welcome.capabilities) == {AUDIO_CAPTURE, AUDIO_PLAYBACK, TEXT_INPUT, TOOLS, ACKNOWLEDGE}
                 surface = channel.surface(KITCHEN, Medium.SPOKEN, SPEAKER.device.id)
-                assert (surface.tools, surface.signals) == (("device_nod",), frozenset(Signal))
+                assert (surface.tools, surface.signals) == (("device_nod",), frozenset({Signal.DONE, Signal.FAILED}))
         connected = await journal.history(SatelliteConnected)
     declared = {(e.model, frozenset(e.capabilities)) for e in connected}
     assert declared == {("raspberry-pi-5", updated.names)}, "what it declares, for a restart"

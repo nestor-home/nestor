@@ -359,9 +359,8 @@ class AttentionIntent(Message, message_type="intent.attention", direction=Direct
 
 class AcknowledgeIntent(Message, message_type="intent.acknowledge", direction=Direction.TO_SATELLITE):
     """Show what `meaning` says of the turn, briefly and never with speech, by a sound on a device that plays audio
-    (its movements stay those of the conversation): `heard`, it was heard and the assistant is at work on it (a soft
-    thinking sound; again when its first words are slow); `done`, a quick action was done and nothing is said of it (a
-    short chime); `failed`, the assistant could not answer (a short error tone). Sent only to a device allowed
+    (its movements stay those of the conversation): `done`, a quick action was done and nothing is said of it (a short
+    chime); `failed`, the assistant could not answer (a short error tone). Sent only to a device allowed
     `device.acknowledge`."""
 
     meaning: Meaning

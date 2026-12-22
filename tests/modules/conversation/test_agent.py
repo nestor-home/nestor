@@ -608,16 +608,13 @@ def test_two_tools_cannot_share_a_name(make_agent: MakeAgent) -> None:
         make_agent(tools=[tool("same", noop), tool("same", noop)])
 
 
-async def test_a_message_is_signalled_heard_at_once_and_again_when_the_first_words_are_slow(
-    make_agent: MakeAgent,
-) -> None:
-    settings = AgentSettings(slow_after_s=0.02)
-    slow = make_agent(model=ScriptedModel("Voilà.", "Voilà.", word_delay_s=0.05), settings=settings)
-    quick = make_agent(model=ScriptedModel("Voilà."), settings=settings)
+async def test_a_message_is_signalled_heard_once_where_its_surface_shows_it(make_agent: MakeAgent) -> None:
+    """However slow its first words, heard is shown once; a surface that does not show a signal is never given it."""
+    model = ScriptedModel("Voilà.", "Voilà.", word_delay_s=0.05)
+    agent = make_agent(model=model, surfaces=on("voice", signals=frozenset({Signal.DONE, Signal.FAILED})))
 
-    assert await read(slow.respond(message("Question", VOICE, "mic"))) == ("Voilà.", [Signal.HEARD, Signal.HEARD])
-    assert await read(slow.respond(message("Question"))) == ("Voilà.", [Signal.HEARD, Signal.HEARD]), "written too"
-    assert await read(quick.respond(message("Question"))) == ("Voilà.", [Signal.HEARD])
+    assert await read(agent.respond(message("Question"))) == ("Voilà.", [Signal.HEARD])
+    assert await read(agent.respond(message("Question", VOICE, "mic"))) == ("Voilà.", [])
 
 
 async def test_an_interruption_keeps_only_what_was_heard(make_agent: MakeAgent, journal: Journal) -> None:
@@ -989,9 +986,7 @@ async def test_only_what_is_heard_after_an_answer_may_be_kept_silent(make_agent:
 
 
 async def test_talk_that_may_not_be_said_to_it_signals_nothing(make_agent: MakeAgent) -> None:
-    slow = make_agent(
-        model=ScriptedModel("[SILENT] they talk", word_delay_s=0.05), settings=AgentSettings(slow_after_s=0.02)
-    )
+    slow = make_agent(model=ScriptedModel("[SILENT] they talk", word_delay_s=0.05))
     assert await read(slow.respond(message("Tu as vu le match ?", VOICE, aside=True))) == ("", [])
 
 
@@ -1158,7 +1153,7 @@ async def test_a_message_s_surface_is_the_device_it_came_from(make_agent: MakeAg
     home = Home()
     agent = make_agent("C'est allumé.", commands=home, surfaces=nods_on_reachy)
     said = message("Allume la lumière du salon", VOICE)
-    assert await read(agent.respond(replace(said, device="enceinte"))) == ("C'est allumé.", [Signal.HEARD])
+    assert await read(agent.respond(replace(said, device="enceinte"))) == ("C'est allumé.", [])
     assert home.asked == [], "the speaker cannot show it done"
     again = replace(said, device="reachy", id=new_id())  # said again, on the other device
     assert await read(agent.respond(again)) == ("", [Signal.HEARD, Signal.DONE])

@@ -9,7 +9,7 @@ import pytest
 
 from nestor.core import PersonId, utc_now
 from nestor.core.i18n import Locale
-from nestor.modules.channels import Address, Channel, InboundMessage, Medium, Sender, Surface, Surfaces
+from nestor.modules.channels import Address, Channel, InboundMessage, Medium, Sender, Signal, Surface, Surfaces
 from nestor.modules.cognition.model import LanguageModel
 from nestor.modules.cognition.tools import Results, Tool, Toolbox, ToolProvider
 from nestor.modules.conversation import (
@@ -36,8 +36,9 @@ VOICE = Address("voice", "salon")
 
 
 def on(channel: str | None = None, **fields: Any) -> Surfaces:
-    """The test channels: `voice`, a device of the room its address names, anyone at home may use; the others bare;
-    `channel` with `fields` (`sends`, `signals`, `conversation_ends_after_s`…)."""
+    """The test channels, each showing that a turn was heard or failed: `voice`, a device of the room its address
+    names, anyone at home may use; the others bare; `channel` with `fields` (`sends`, `signals`,
+    `conversation_ends_after_s`…)."""
 
     def surface(address: Address, medium: Medium, device: str | None = None) -> Surface:
         if address.channel == "voice":
@@ -51,6 +52,7 @@ def on(channel: str | None = None, **fields: Any) -> Surfaces:
             )
         else:
             found = Surface.bare(address, medium)
+        found = replace(found, signals=frozenset({Signal.HEARD, Signal.FAILED}))  # as a messaging app shows them
         return replace(found, **fields) if address.channel == channel else found
 
     return surface
