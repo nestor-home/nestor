@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.26.1](https://github.com/nestor-home/nestor/compare/v0.26.0...v0.26.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** update dependency lucide-react to v1.95.0 ([#405](https://github.com/nestor-home/nestor/issues/405)) ([f77ce6e](https://github.com/nestor-home/nestor/commit/f77ce6ea6f8937777cded4dda0d1a5787c81351f))
+* **deps:** update dependency lucide-react to v1.96.0 ([#410](https://github.com/nestor-home/nestor/issues/410)) ([1f518c1](https://github.com/nestor-home/nestor/commit/1f518c1608e6743a1a04eefde9825a2df1b05cd8))
+* **deps:** update dependency streamdown to v2.8.4 ([#407](https://github.com/nestor-home/nestor/issues/407)) ([ffd7fd7](https://github.com/nestor-home/nestor/commit/ffd7fd741ac53fe783075cd76bdcc968668942a9))
+* **deps:** update tanstack-router monorepo ([#411](https://github.com/nestor-home/nestor/issues/411)) ([61be7c1](https://github.com/nestor-home/nestor/commit/61be7c1f550dfb47a6cf7f90f9f1b32ead6ab277))
+* **deps:** update tanstack-router monorepo ([#412](https://github.com/nestor-home/nestor/issues/412)) ([2477dcb](https://github.com/nestor-home/nestor/commit/2477dcb677575efbb9612489a2dea1ccd93fc1c3))
+
 ## [0.26.0](https://github.com/nestor-home/nestor/compare/v0.25.0...v0.26.0) (2026-12-22)
 
 
