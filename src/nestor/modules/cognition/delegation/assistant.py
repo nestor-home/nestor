@@ -21,6 +21,7 @@ from nestor.modules.conversation import (
     UserTurn,
 )
 from nestor.modules.conversation.history import in_conversation
+from nestor.modules.conversation.speakers import ask_who
 from nestor.modules.household import Person
 from nestor.modules.journal import FileRef
 
@@ -51,7 +52,7 @@ PRIVATE = {
     "description": "it starts from something of the person's own (their mail, their accounts): only they see it",
 }
 INSTRUCTION = {"type": "string", "description": "precise and verifiable: what to do, and what to report"}
-UNKNOWN = "the household's tasks are only for someone you know: ask who is asking first"
+NOT_YOURS = "the household's tasks are only for its people"
 RECENT = 5  # the latest ready tasks each turn names, besides those working or waiting
 DIRECTED = {
     Directed.STEERED: "Taken into the turn it works on: tell the person in a few words.",
@@ -87,7 +88,7 @@ class Delegation(ToolProvider, ContextProvider, MentionSource):
                 spec=_spec(
                     "start_task",
                     "Hand long work over to an executor, in the background: what it comes back with is told when it "
-                    "arrives. Never for what a task of the household already works on, whoever asked for it: "
+                    "arrives. Never for what one of the tasks you see already works on, whoever asked for it: "
                     "continue_task.",
                     start,
                     "executor",
@@ -257,7 +258,7 @@ class Delegation(ToolProvider, ContextProvider, MentionSource):
 
     async def _list(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
         if context.person is None:
-            raise ToolFailed(UNKNOWN)
+            raise ToolFailed(f"{NOT_YOURS}: {ask_who(context)}")
         return {"tasks": [t.summary() for t in self.tasks.of(context.person)]}
 
     async def _read(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
@@ -289,7 +290,7 @@ class Delegation(ToolProvider, ContextProvider, MentionSource):
     def _seen(self, arguments: Mapping[str, object], context: ToolContext) -> Task:
         """The task named, when the asking person sees it: someone nobody knows reaches none."""
         if context.person is None:
-            raise ToolFailed(UNKNOWN)
+            raise ToolFailed(f"{NOT_YOURS}: {ask_who(context)}")
         task = self.tasks.visible(str(arguments.get("task", "")), context.person)
         if task is None:
             raise ToolFailed(f"no task {arguments.get('task')!r}: list_tasks names them")

@@ -358,6 +358,7 @@ async def test_the_agent_sees_the_room_s_linked_devices_by_name_and_what_they_ma
                 await link.send(hello(manifest, tokens[manifest.device.id]))
                 await received(link)
             surface = channel.surface(KITCHEN, Medium.SPOKEN)
+            [nod] = [t for p in channel.tool_providers() for t in p.tools_for(ToolContext(address=KITCHEN))]
             elsewhere = channel.surface(Address("satellites", "salon"), Medium.WRITTEN)
 
     assert (alone.name, alone.abilities) == ("a satellite", ())
@@ -368,6 +369,7 @@ async def test_the_agent_sees_the_room_s_linked_devices_by_name_and_what_they_ma
         shared=True,
         abilities=("speak aloud", "hear the room", "show text", "read what people type on it", "move its head"),
     )
+    assert "raspberry-pi-4" in nod.spec.description, "the one of the two that runs it"
     assert elsewhere.abilities == (), "a room is only its own devices"
 
 

@@ -14,6 +14,7 @@ from nestor.modules.conversation import (
     Sections,
     TurnContext,
 )
+from nestor.modules.conversation.speakers import ask_who
 from nestor.modules.household import Household, Person, Reach
 from nestor.modules.initiative.messaging.book import MessageBook
 
@@ -58,8 +59,9 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
             Tool(
                 spec=ToolSpec(
                     "message_person",
-                    "Tell or ask someone of the household something, now, for whoever asks you to, known or not. It "
-                    "reaches them where they are, aloud or in writing; you will hear if it could not get through.",
+                    "Tell or ask someone of the household something, at once (at a later time: create_alert), for "
+                    "whoever asks you to, known or not. It reaches them where they are, aloud or in writing; you will "
+                    "hear if it could not get through.",
                     send,
                 ),
                 run=self._send,
@@ -86,7 +88,7 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
     async def _send_to(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
         """What the person who speaks asks to have on one of their own channels: written there, wherever they are."""
         if context.person is None:
-            raise ToolFailed("you do not know who you are talking with: ask who it is first")
+            raise ToolFailed(f"you do not know whose channels: {ask_who(context)}")
         return await self._send({**arguments, "person": context.person}, context)
 
     async def _send(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:

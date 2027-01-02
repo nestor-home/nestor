@@ -448,7 +448,7 @@ async def test_the_household_reaches_its_tasks_and_a_private_one_stays_with_whoe
     mail) stays with whoever gave it an instruction; someone nobody knows reaches none."""
     mine = ToolContext(address=VOICE, speaker=Speaker.account(MATHIS))
     hers = ToolContext(address=VOICE, speaker=Speaker.account(LEA))
-    nobody = ToolContext(address=VOICE)
+    nobody = ToolContext(address=VOICE, shared=True)
     async with TaskManager(journal, [ScriptedExecutor(duration_s=30)]) as tasks:
         tools = tools_of(tasks)
 

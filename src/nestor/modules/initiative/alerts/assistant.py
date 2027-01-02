@@ -14,8 +14,8 @@ from nestor.modules.initiative.alerts.types import Alert, AlertEnd, Frequency, T
 
 CREATE = (
     "Do something later, regularly, or when something happens: a reminder, a routine, a watch. When it rings, you wake "
-    "up with your tools and your answer reaches whoever set it; set by someone you do not know, it is said in the room "
-    "where they asked. "
+    "up with your tools, and your answer goes back to whoever asked, or to the room they asked in when you do not know "
+    "who it was: no need to ask. "
 )
 AT_TIMES = (
     "It rings `at` a time, or at `times`: no mailbox, feed, page or webhook is connected that could ring it otherwise."
@@ -40,7 +40,7 @@ class AlertTools(ToolProvider, ContextProvider):
             "instruction": {
                 "type": "string",
                 "description": "what you will do when it rings, complete enough to act on alone: what to look up, what "
-                "to tell, to whom",
+                "to tell; 'remind Léa at 6 pm' is to tell Léa, with message_person",
             },
             "at": {"type": "string", "description": "once, at this local date and time: 2026-11-03T09:00"},
             "times": {"type": "array", "items": {"type": "string"}, "description": "to repeat, at these: 08:00"},

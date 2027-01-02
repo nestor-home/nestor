@@ -82,7 +82,7 @@ class MemoryTools(ToolProvider, ContextProvider):
                 spec=ToolSpec(
                     "recall",
                     "Search what you were told before, when the answer may depend on it and it is not in front of you: "
-                    "memories, and past conversations with whoever speaks.",
+                    "memories, and past conversations with whoever speaks. What you find nowhere, say you do not know.",
                     {
                         "type": "object",
                         "properties": {

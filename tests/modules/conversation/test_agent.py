@@ -680,7 +680,7 @@ async def test_a_composed_message_uses_the_conversation_and_is_left_to_its_sende
 
     assert draft == Draft("L'analyse est finie : trois soucis trouvés.")
     last = model.requests[0].messages[-1]
-    assert last.role is Role.USER and last.content.endswith("Task finished: 3 issues found.")
+    assert last.role is Role.USER and last.content.count("Task finished: 3 issues found.") == 1
     assert "not said by anyone here: task t1 completed" in last.content, "never taken for the person's words"
     assert await journal.history(NotificationTurn) == [], "a draft: nothing is said before it is delivered"
     assert [t.text for t in await journal.history(AssistantTurn)] == ["Je lance l'analyse."]
@@ -749,6 +749,8 @@ async def test_a_notification_may_stay_silent_with_a_reason_unless_it_must_be_to
     assert await agent.compose(TELEGRAM, MATHIS, message, Medium.WRITTEN) == Draft("Léa te demande de la rappeler.")
     may, must = (request.messages[0].content for request in model.requests)
     assert MUST_TELL not in may and MUST_TELL in must, "only the turn that must be answered is told so"
+    offered = [SILENT in request.messages[-1].content for request in model.requests]
+    assert offered == [True, False], "silence is offered only to the turn that may keep it"
 
 
 async def test_instructions_carry_persona_situation_person_and_context(make_agent: MakeAgent) -> None:
@@ -1258,7 +1260,7 @@ async def test_the_instructions_run_from_what_never_changes_to_what_this_turn_br
     first, second = (r.messages[0].content for r in model.requests)
     assert (stable, household) == (again, same), "who speaks and when only change the last part"
     assert "Tu es Richie" in stable and "Use the book tools." in stable and "Books lent" not in stable
-    assert household == "The household, each with their id: Mathis (mathis).\n\nBooks lent: Tintin."
+    assert "Mathis (mathis)" in household and "Books lent: Tintin." in household
     assert "Now:" in first and "Who is speaking: Mathis." in first and "Tasks for Mathis: none." in first
     assert "you do not know who" in second and "Tasks for nobody: none." in second
 

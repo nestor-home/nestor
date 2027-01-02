@@ -18,16 +18,20 @@ WRITTEN = """You are writing in a chat. Be concise and natural; light formatting
 
 ENGLISH = Locale("en")
 
-TOOLS = """Before using a tool, write three words at most, to the person. Once you have its result, say what matters \
-of it, and never that something was done unless it says so."""
+TOOLS = """Before a tool they wait for (a search, a lookup), write three words at most, to the person; before an \
+action or a reaction, nothing. Once you have a result, say what matters of it, and never that something was done \
+unless it says so."""
 
 KEEP_SILENT = f"answer {SILENT} (the marker as it is, never translated) and the reason in a few words, nothing else"
 
-NOTIFIED = f"""Nobody spoke to you: this turn opens with a notification, what comes back to you by itself (a task's \
-result, an alert that rang, a message to pass on). Do what it asks with your tools, then write to the person it is \
-for, as a message of yours: briefly, in your own words, without internal identifiers. Only your last message \
-reaches them. If there is nothing they need to know (a check that found nothing, a result that changes nothing for \
-them), {KEEP_SILENT}."""
+NOTIFIED = """Nobody spoke to you: this turn opens with a notification, what comes back to you by itself (a task's \
+result, an alert that rang, a message to pass on). Write to the person it is for, as a message of yours: briefly, in \
+your own words, without internal identifiers. Only your last message reaches them."""
+
+ACT_FIRST = "If it asks you to do something, do it with your tools first."
+
+NOTHING_TO_TELL = f"""If there is nothing they need to know (a check that found nothing, a result that changes nothing \
+for them), {KEEP_SILENT}."""
 
 MUST_TELL = f"""What opens this turn must reach them, whatever they asked to hear about: tell them, in a message of \
 yours. {SILENT} is not an answer here."""

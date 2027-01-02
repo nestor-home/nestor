@@ -66,6 +66,7 @@ from nestor.modules.home import Device, HomeContext, Room
 from nestor.modules.household import Household
 from nestor.modules.initiative import AlertBook, AlertTools, MessageBook, MessageTools
 from nestor.modules.journal import Journal
+from nestor.modules.satellites import DeviceTool, ToolRisk
 from nestor.modules.system.selfmap import AboutNestor
 from nestor.runtime.app import offered_tools
 from nestor.testing.home import StaticHome
@@ -130,10 +131,11 @@ HOME_TOOLS = (
 )
 
 
-VOLUME = ToolSpec(
-    "device_volume",
-    "Turn this device's sound up or down, or set it to a level from 0 to 100. (the device you speak through here)",
-    {
+SATELLITE = "the living room satellite"
+_VOLUME = DeviceTool(  # what such a device offers
+    name="volume",
+    description="Turn this device's sound up or down, or set it to a level from 0 to 100.",
+    parameters={
         "type": "object",
         "properties": {
             "change": {"type": "string", "enum": ["up", "down", "set"]},
@@ -141,7 +143,9 @@ VOLUME = ToolSpec(
         },
         "required": ["change"],
     },
+    risk=ToolRisk.WRITE,
 )
+VOLUME = ToolSpec("device_volume", _VOLUME.described(SATELLITE), _VOLUME.parameters)
 
 
 def _surface(address: Address, medium: Medium, device: str | None = None) -> Surface:
@@ -149,7 +153,7 @@ def _surface(address: Address, medium: Medium, device: str | None = None) -> Sur
     if address != ROOM:
         return Surface.bare(address, medium)
     return Surface(
-        name="the living room satellite",
+        name=SATELLITE,
         medium=medium,
         room=address.conversation,
         shared=True,

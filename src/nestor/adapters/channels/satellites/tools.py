@@ -19,7 +19,6 @@ from nestor.modules.satellites.wire import TOOL_WAIT_S
 
 logger = logging.getLogger(__name__)
 
-HERE = "the device you speak through here"
 PREFIX = "device_"  # what a device's tool is named by, for the model
 
 
@@ -59,11 +58,14 @@ class DeviceTools(ToolProvider):
 
 
 def _tool(name: str, device_id: str, declared: DeviceTool, links: Mapping[str, SatelliteLink]) -> Tool:
+    runs_it = links[device_id].satellite
+    called = runs_it.name or runs_it.model  # as the turn's surface names it
+
     async def run(arguments: Mapping[str, object], _context: ToolContext) -> str:
         link = links.get(device_id)  # its current link: it may have reconnected since it was offered
         if link is None:
             raise ToolFailed(f"{device_id} is not connected")
         return await link.call_tool(declared.name, dict(arguments))
 
-    spec = ToolSpec(name, f"{declared.description} ({HERE})", dict(declared.parameters))
+    spec = ToolSpec(name, declared.described(called), dict(declared.parameters))
     return Tool(spec=spec, run=run, risk=Risk(declared.risk.value), timeout_s=TOOL_WAIT_S)

@@ -34,6 +34,16 @@ from nestor.modules.journal import Journal
 logger = logging.getLogger(__name__)
 
 
+def ask_who(context: ToolContext) -> str:
+    """What to do when a call needs to know who asks: on a shared device they can say it, and the call goes again."""
+    if not context.shared:
+        return "you do not know who is writing: say you cannot"
+    return (
+        "ask who is asking, record it with speaker_is, then call again; if they are not of the household, say "
+        "you cannot"
+    )
+
+
 class Speakers(ContextProvider, ToolProvider):
     name = "speakers"
 

@@ -45,3 +45,4 @@
 {"case": "r45", "said": "Fais un site pour le Secret Santa de Décathlon, avec un sondage oui non et le tirage", "tasks": [{"id": "santa", "title": "Site Secret Santa Décathlon", "executor": "codex", "owner": "mathilde", "result": "Site prêt, en ligne."}], "expected": [["continue:santa", "tool:read_task"]], "label": "pas de tâche en double"}
 {"case": "r46", "said": "Envoie-moi la liste des courses sur mon téléphone", "expected": [["tool:send_to"]], "label": "envoyer à soi"}
 {"case": "r47", "said": "Je t'entends pas bien, parle plus fort", "expected": [["tool:device_volume"], ["none"]], "label": "volume de l'appareil"}
+{"case": "r48", "said": "Rappelle à Mathilde de sortir les poubelles à 18 h", "expected": [["tool:create_alert"]], "label": "rappel pour une autre personne"}
