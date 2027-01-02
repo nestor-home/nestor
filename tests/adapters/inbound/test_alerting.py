@@ -111,7 +111,8 @@ async def test_an_alert_asked_in_words_on_a_feed_is_announced_when_its_entry_com
                 break
             await asyncio.sleep(0.01)
 
-    assert "- feed: Kernel" in talk.requests[0].messages[0].text, "the agent is told which feeds can ring an alert"
+    create = next(tool for tool in talk.requests[0].tools if tool.name == "create_alert")
+    assert "- feed: Kernel" in str(create.parameters), "the agent is told which feeds can ring an alert"
     sorted_ = await journal.history(AlertSorted)
     assert [(s.item_title, bool(s.matched)) for s in sorted_] == [
         ("Linux 6.19-rc1", False),
