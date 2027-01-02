@@ -36,9 +36,11 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor, F
 
 from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame, asks
 from nestor.adapters.channels.satellites.wake import Said, Wakefulness, WakeListener
+from nestor.adapters.models.pipecat import SAMPLE_RATE
 from nestor.modules.satellites import Sleep, Wake
 
 REACH_S = 2.0  # how late a device's first audio may reach the core after its wake
+SILENCE_S = 1.0  # given after the last audio as the device sleeps: longer than the pause that ends speech
 TURN_S = 1.0  # after speech, how long its turn may take to come (transcribed, then answered)
 _TALKING_POLL_S = 0.1
 
@@ -218,6 +220,9 @@ class WakeGate(FrameProcessor, WakeListener):
         if reason in (Sleep.CANCELLED, Sleep.LOST):
             await self.broadcast_interruption()  # the person cut it: the replies on their way stop
         await self.push_frame(WakeFrame(awake=False))  # the turn open, if any, ends: said to nobody
+        # the speech cut by the sleep is over: the transcription gives its words now, not with the next wake's
+        silence = bytes(2 * int(SILENCE_S * SAMPLE_RATE))
+        await self.push_frame(InputAudioRawFrame(silence, sample_rate=SAMPLE_RATE, num_channels=1))
 
     def _forget(self) -> None:
         self._replies.clear()

@@ -894,6 +894,7 @@ async def test_a_home_without_actions_tells_presence_only_and_offers_no_tools(
         ({"response_type": "action_done", "speech": {}, "data": {"success": [{"id": "light.a"}], "failed": []}}, True),
         ({"response_type": "action_done", "speech": {}, "data": {"success": [], "failed": [{"id": "light.a"}]}}, False),
         ({"response_type": "action_done", "data": {"success": []}, "speech_slots": {"timers": []}}, False),
+        ({"response_type": "action_done", "speech": {"plain": {"speech": "Two left"}}, "data": {}}, False),
         ({"response_type": "query_answer", "speech": {}, "data": {}}, False),
         ({"response_type": "error", "data": {"code": "no_valid_targets"}}, False),
         ({"success": True, "result": {}}, True),
@@ -901,7 +902,8 @@ async def test_a_home_without_actions_tells_presence_only_and_offers_no_tools(
         ({"success": True, "result": []}, False),
         ({"success": False, "error": "not found"}, False),
     ],
-    ids=["an action", "a part failed", "timers read", "a question", "an error", "a script", "a script that tells",
+    ids=["an action", "a part failed", "timers read", "an intent that tells", "a question", "an error", "a script",
+         "a script that tells",
          "an empty list read", "a refusal"],
 )  # fmt: skip
 def test_only_an_action_wholly_done_with_nothing_to_tell_needs_no_word(output: dict[str, Any], done: bool) -> None:

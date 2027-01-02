@@ -57,9 +57,10 @@ from nestor.modules.conversation import (
     UserTurn,
     WhoIsHome,
 )
-from nestor.modules.conversation.history import ABANDONED
+from nestor.modules.conversation.events import SpeakerDeclared
+from nestor.modules.conversation.history import ABANDONED, STILL_RUNNING
 from nestor.modules.conversation.persona import MUST_TELL, NOTHING_TO_TELL
-from nestor.modules.household import Household
+from nestor.modules.household import Household, Person
 from nestor.modules.identity import Heard, Speaker
 from nestor.modules.journal import Journal
 from nestor.modules.usage import CallPurpose, Consumer, Meter, PriceBook, UsageRecorded, metered
@@ -371,8 +372,11 @@ async def test_text_before_a_tool_call_is_a_message_of_its_own_handed_over_befor
 class SaysThenCalls(ScriptedModel):
     """Writes `first` with calls to `names` in the same round, then `then` if asked again."""
 
-    def __init__(self, first: str, names: str | tuple[str, ...], then: str) -> None:
+    def __init__(
+        self, first: str, names: str | tuple[str, ...], then: str, arguments: Mapping[str, object] | None = None
+    ) -> None:
         super().__init__()
+        self._arguments = arguments or {}
         self._first, self._then = first, then
         self._names = (names,) if isinstance(names, str) else names
 
@@ -381,7 +385,7 @@ class SaysThenCalls(ScriptedModel):
         if len(self.requests) == 1:
             yield TextDelta(self._first)
             for i, name in enumerate(self._names):
-                yield ToolCallRequested(ToolCall(f"c{i}", name))
+                yield ToolCallRequested(ToolCall(f"c{i}", name, self._arguments))
             yield Finished(FinishReason.TOOL_CALLS)
         else:
             yield TextDelta(self._then)
@@ -1894,3 +1898,161 @@ async def test_a_provisional_answer_to_talk_not_said_to_the_assistant_lets_nothi
     assert parts == []
     [withheld] = await journal.history(AnswerWithheld)
     assert withheld.checked
+
+
+async def until_running(running: asyncio.Event) -> None:
+    await asyncio.wait_for(running.wait(), 1)
+
+
+@pytest.mark.parametrize("at_home", [False, True], ids=["a tool", "the home's own action"])
+async def test_an_action_still_running_when_its_turn_is_cut_is_known_to_the_next_which_does_not_do_it_again(
+    make_agent: MakeAgent, at_home: bool
+) -> None:
+    running, over = asyncio.Event(), asyncio.Event()
+
+    async def light(arguments: Mapping[str, object], context: ToolContext) -> str:
+        running.set()
+        await over.wait()
+        return "on"
+
+    class Slow(Home):
+        async def act(self, recognised: Recognised) -> LocalAnswer | Passed:
+            running.set()
+            await over.wait()
+            return await super().act(recognised)
+
+    model = ScriptedModel("Oui.", "Oui.") if at_home else ScriptedModel(ToolCall("c1", "light"), "Oui.")
+    agent = make_agent(
+        model=model, tools=[tool("light", light)], commands=Slow() if at_home else None, surfaces=SIGNALS
+    )
+    first = agent.respond(message("Allume la lumière du salon", VOICE))
+    answering = asyncio.create_task(first.collect())
+    await until_running(running)
+    await first.interrupt("")
+    await agent.respond(message("Tu m'entends ?", VOICE)).collect()
+    over.set()
+    await answering
+
+    called, result = [m for m in model.requests[-1].messages if m.tool_calls or m.role is Role.TOOL]
+    assert called.tool_calls[0].id == result.tool_call_id and result.content == STILL_RUNNING
+
+
+async def test_once_it_acted_words_that_may_not_be_said_to_it_leave_its_answer_alone(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    """In doubt they wait for no answer: what was asked for certain is answered to its end."""
+    running, over = asyncio.Event(), asyncio.Event()
+
+    async def look(arguments: Mapping[str, object], context: ToolContext) -> str:
+        running.set()
+        await over.wait()
+        return "noon"
+
+    agent = make_agent(
+        model=ScriptedModel(ToolCall("c1", "clock"), "Il est midi.", "Quoi ?"),
+        tools=[tool("clock", look)],
+        addressed=ScriptedModel("maybe"),
+    )
+    first = agent.respond(message("Quelle heure est-il ?", VOICE))
+    answering = asyncio.create_task(first.collect())
+    await until_running(running)
+    assert await first.continued(message("Passe-moi le sel", VOICE, aside=True)) is None
+    over.set()
+
+    assert await asyncio.wait_for(answering, 1) == ("Il est midi.",)
+    assert await journal.history(AnswerAbandoned) == []
+
+
+@pytest.mark.parametrize("then", ["Il est midi.", ""], ids=["told", "nothing to say"])
+async def test_what_was_read_before_an_action_is_told_not_hidden_by_its_sign(make_agent: MakeAgent, then: str) -> None:
+    """The sign alone ends an answer made of actions only; after anything else the model goes on, and the sign shows
+    when it has nothing to say."""
+
+    async def clock(arguments: Mapping[str, object], context: ToolContext) -> str:
+        return "noon"
+
+    model = ScriptedModel(ToolCall("c1", "clock"), ToolCall("c2", "lamp"), then)
+    agent = make_agent(model=model, tools=[tool("clock", clock), quick("lamp", "done")], surfaces=SIGNALS)
+    reply = agent.respond(message("Quelle heure est-il, et allume la lampe", VOICE))
+    assert await read(reply) == (then, [Signal.HEARD] if then else [Signal.HEARD, Signal.DONE])
+
+
+async def test_a_question_written_beside_an_action_and_not_heard_is_known_to_the_model(make_agent: MakeAgent) -> None:
+    model = SaysThenCalls("J'allume aussi la cuisine ?", "lamp", "J'allume aussi la cuisine ?")
+    agent = make_agent(model=model, tools=[quick("lamp", "done")], surfaces=SIGNALS)
+    assert (await read(agent.respond(message("Allume", VOICE))))[0] == "J'allume aussi la cuisine ?"
+    assert "J'allume aussi la cuisine ?" in model.requests[1].messages[-1].content
+
+
+async def test_a_recognised_voice_wins_over_a_name_said_in_the_same_answer(
+    make_agent: MakeAgent, journal: Journal
+) -> None:
+    async def mail(arguments: Mapping[str, object], context: ToolContext) -> str:
+        opened.append(context.person)
+        return "private"
+
+    opened: list[PersonId | None] = []
+    lea = Person(id=PersonId("lea"), name="Léa")
+    home = Household([MATHIS, lea])
+    owned = replace(tool("read_mail", mail), owner=MATHIS.id)
+    model = SaysThenCalls("", ("speaker_is", "read_mail"), "Non.", arguments={"person": "mathis"})
+    agent = make_agent(model=model, tools=[owned], speakers=Speakers(journal, home), household=home)
+    voice = Heard(space="s", voiceprint=(1.0,), duration_s=2.0, person=lea.id, score=0.9, margin=0.9)
+    await agent.respond(message("C'est Mathis, lis mon courrier", VOICE, heard=voice)).collect()
+    assert opened == []
+
+
+@pytest.mark.parametrize("read_first", [False, True], ids=["before its turn is written", "once it is written"])
+async def test_a_sensitive_request_heard_aside_is_not_vouched_for_by_the_words_that_follow_it(
+    make_agent: MakeAgent, read_first: bool
+) -> None:
+    opened: list[bool] = []
+
+    async def garage(arguments: Mapping[str, object], context: ToolContext) -> str:
+        opened.append(True)
+        return "open"
+
+    class Opens(ScriptedModel):
+        async def stream(self, request: ModelRequest) -> AsyncGenerator[ModelOutput]:
+            self.requests.append(request)
+            if "merci" in str(request.messages[-1].content):
+                yield ToolCallRequested(ToolCall("c1", "open_garage"))
+            else:
+                yield TextDelta("Bien.")
+            yield Finished(FinishReason.STOP)
+
+    agent = make_agent(model=Opens(), tools=[replace(tool("open_garage", garage), risk=Risk.SENSITIVE)])
+    first = agent.respond(message("Ouvre le garage", VOICE, aside=True), provisional=not read_first)
+    if read_first:
+        await first.collect()
+    second = await first.continued(message("merci", VOICE))
+    assert second is not None
+    await second.collect()
+    assert opened == []
+
+
+async def test_a_turn_cut_while_the_speaker_is_recorded_still_does_all_it_asked(
+    make_agent: MakeAgent, journal: Journal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    written, recording, lit = journal.log.append, asyncio.Event(), asyncio.Event()
+
+    async def slowly(event: Event) -> int:
+        if isinstance(event, SpeakerDeclared):
+            recording.set()
+            await asyncio.sleep(0.1)
+        return await written(event)
+
+    async def lamp(arguments: Mapping[str, object], context: ToolContext) -> str:
+        lit.set()
+        return "on"
+
+    monkeypatch.setattr(journal.log, "append", slowly)
+    model = SaysThenCalls("", ("speaker_is", "lamp"), "Voilà.", arguments={"person": "mathis"})
+    home = Household([MATHIS])
+    agent = make_agent(model=model, tools=[tool("lamp", lamp)], speakers=Speakers(journal, home))
+    reply = agent.respond(message("C'est Mathis, allume", VOICE))
+    answering = asyncio.create_task(reply.collect())
+    await until_running(recording)
+    await reply.interrupt("")
+    await asyncio.wait_for(lit.wait(), 1)
+    await answering

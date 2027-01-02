@@ -19,8 +19,11 @@ WRITTEN = """You are writing in a chat. Be concise and natural; light formatting
 ENGLISH = Locale("en")
 
 TOOLS = """Before a tool they wait for (a search, a lookup), write three words at most, to the person; before an \
-action or a reaction, nothing. Once you have a result, say what matters of it, and never that something was done \
-unless it says so."""
+action or a reaction, nothing. What answers them is said after the tools, never beside an action: words written there \
+may not be heard. Once you have a result, say what matters of it, and never that something was done unless it says \
+so."""
+
+UNSAID = '[Not said by anyone here: nobody heard what you wrote beside your calls, "{text}". Ask it if it still holds.]'
 
 KEEP_SILENT = f"answer {SILENT} (the marker as it is, never translated) and the reason in a few words, nothing else"
 

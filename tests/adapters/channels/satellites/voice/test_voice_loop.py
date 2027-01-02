@@ -701,6 +701,44 @@ async def test_someone_speaking_right_after_a_request_does_not_take_it_away(
 
 
 @needs_say
+async def test_speech_that_starts_while_the_answer_is_synthesised_is_not_talked_over() -> None:
+    """Nothing of the answer was audible yet: it is said once they are done."""
+    asked = say(0.5, "Quelle heure est-il ?")
+    talk = say(asked.end_s + 1.0, "Tu as vu ce qu'il a dit ?")
+    transport = ReplayTransport([asked, talk], tail_s=5)
+    stt = ScriptedSTT(transport, ["Quelle heure est-il ?", "Tu as vu ce qu'il a dit ?"])
+    async with serving(
+        _Deaf("Quelle heure est-il ?", "Il est midi."), stt, ToneTTS(transport.clock, ttfb_s=0.9)
+    ) as room:
+        await converse(room, transport, woken_at=0.3)
+
+    answered = transport.playback.first_sound_after(asked.end_s)
+    assert answered is not None and answered > talk.end_s, f"answered at {answered}, they spoke until {talk.end_s:.2f}"
+
+
+@needs_say
+async def test_what_was_being_said_as_the_device_fell_asleep_does_not_open_its_next_wake() -> None:
+    talk = say(0.5, "Tu as vu le film qui passait hier soir ?")
+    request = say(talk.end_s + 0.6, "Allume la lumière.")
+    transport = ReplayTransport([talk, request], tail_s=2)
+    stt = ScriptedSTT(transport, ["Tu as vu le film qui passait hier soir ?", "Allume la lumière."])
+    assistant = FakeAssistant(["C'est allumé."])
+    async with serving(assistant, stt, ToneTTS(transport.clock)) as room:
+        link = FakeLink(clock=transport.clock)
+
+        async def doze() -> None:
+            await transport.clock.sleep_until(talk.end_s + 0.05)
+            await link.wake.sleep(Sleep.CANCELLED)
+            await wake_at(link, transport, talk.end_s + 0.25)
+
+        dozing = asyncio.create_task(doze())
+        await converse(room, transport, link, woken_at=0.3)
+        await dozing
+
+    assert [m.text for m in assistant.messages] == ["Allume la lumière."]
+
+
+@needs_say
 @pytest.mark.parametrize(
     ("by", "heard", "first"),
     [

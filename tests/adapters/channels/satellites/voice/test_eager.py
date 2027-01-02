@@ -56,7 +56,7 @@ async def test_the_first_sentence_is_not_held_back_while_the_assistant_calls_a_t
     )
     turn = LLMContextFrame(context=LLMContext([{"role": "user", "content": "Quel temps fait-il ?"}]))
     clock.start()
-    await run_test(Pipeline([bridge, ResponseWatcher(), tts, played]), frames_to_send=[turn, SleepFrame(1.5)])
+    await run_test(Pipeline([gate, bridge, ResponseWatcher(), tts, played]), frames_to_send=[turn, SleepFrame(1.5)])
 
     (first_at, first), (second_at, second) = tts.spoken
     assert (first, second) == ("Je regarde ça.", "Il fait beau.")

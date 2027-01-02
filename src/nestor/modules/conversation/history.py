@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Protocol, TypeGuard
 
-from nestor.core import Event, byte_size, shorten
+from nestor.core import Event, byte_size, new_id, shorten
 from nestor.modules.channels import AttachmentKind, Exchange, Quoted
 from nestor.modules.cognition.model import Document, Image, Message, Role, ToolCall
 from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolDeferred
@@ -23,6 +23,10 @@ from nestor.modules.journal import FileRef
 ABANDONED = (
     "[Your answer stopped here, cut short by them: what you were still writing was never sent; what you sent before "
     "and what your tools did stand]"
+)
+STILL_RUNNING = (
+    "Not over when its turn was cut: it goes to its end by itself. Do not wait for it, nor call it again for the same "
+    "request."
 )
 HOME_ACTION = "home_action"  # what an action the home did at once for the assistant is called in its history
 QUOTE_CHARS = 500  # of the message a message answers, as the model reads it
@@ -115,6 +119,15 @@ def _done_at_home(event: HandledAtHome) -> tuple[Message, Message]:
     return (
         Message(role=Role.ASSISTANT, tool_calls=(call,)),
         Message(role=Role.TOOL, content=result, tool_call_id=call.id),
+    )
+
+
+def running_at_home(action: str) -> tuple[Message, Message]:
+    """An action the home system's own assistant is still doing, for a turn that was cut, as the model reads it."""
+    call = ToolCall(new_id(), HOME_ACTION, {"action": action})
+    return (
+        Message(role=Role.ASSISTANT, tool_calls=(call,)),
+        Message(role=Role.TOOL, content=STILL_RUNNING, tool_call_id=call.id),
     )
 
 
@@ -229,8 +242,8 @@ def _note(attached: Attached, shown: Shown, sees: bool) -> str:
 def to_messages(
     events: Sequence[Event], *, names: Names | None = None, shown: Shown | None = None, sees: bool = False
 ) -> tuple[Message, ...]:
-    """Turn log events into model messages. A tool call without its result (crash midway, or cut by
-    the window) is dropped, since models refuse unanswered calls. A message written just before a
+    """Turn log events into model messages. A tool call without its result (its turn was cut
+    while it ran) says so: what was asked is done once, not again. A message written just before a
     tool call goes back with it, as the model wrote them. An unprompted message comes after the notification that
     caused it, so an answer to it knows what it was about. A call that went on in the background keeps what the model
     received then; its result comes back later as a notification. On a shared device, where several people may
@@ -261,7 +274,8 @@ def to_messages(
             messages += _done_at_home(event)
         elif isinstance(event, AnswerAbandoned):  # cut short by them: the model knows what they saw of it
             messages.append(Message.user(ABANDONED))
-        elif isinstance(event, ToolCalled) and (result := results.get(event.call_id)):
+        elif isinstance(event, ToolCalled):
+            result = results.get(event.call_id)
             call = ToolCall(event.call_id, event.name, event.arguments)
             before = messages[-1] if messages else None
             if before is not None and before.role is Role.ASSISTANT and not before.tool_calls:
@@ -269,5 +283,6 @@ def to_messages(
             else:
                 messages.append(Message(role=Role.ASSISTANT, tool_calls=(call,)))
             seen = result.seen if isinstance(result, ToolCompleted) else ()
-            messages.append(tool_message(event.call_id, result.output, seen, shown, sees))
+            output = result.output if result else STILL_RUNNING
+            messages.append(tool_message(event.call_id, output, seen, shown, sees))
     return tuple(messages)

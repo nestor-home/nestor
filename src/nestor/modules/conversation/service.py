@@ -62,6 +62,7 @@ from nestor.modules.conversation.history import (
     QUOTE_CHARS,
     Shown,
     notification_message,
+    running_at_home,
     seen_attached,
     tool_message,
     user_message,
@@ -72,6 +73,7 @@ from nestor.modules.conversation.persona import (
     FILES_GO,
     OVERHEARD,
     REACTED,
+    UNSAID,
     VOICE_ANSWER,
     Instructions,
     Persona,
@@ -95,7 +97,7 @@ from nestor.modules.conversation.types import (
     silenced,
 )
 from nestor.modules.household import Household, Person
-from nestor.modules.identity import Heard, Speaker
+from nestor.modules.identity import Heard, Identified, Speaker
 from nestor.modules.journal import FileRef, Journal
 from nestor.modules.usage import CallPurpose, PromptShape, attribute, attributed
 
@@ -253,6 +255,7 @@ class Agent(Assistant, Component):
             else None
         )
         self.replies = LiveReplies()  # what it is answering right now
+        self.at_home: dict[str, tuple[Address, str]] = {}  # what the home is doing, by turn, until it is written
         self.going_on = Running()  # a turn's head start, and the home's actions, to their end
 
     def identify(self, address: Address, sender: Sender) -> PersonId | None:
@@ -600,7 +603,9 @@ class AgentReply(Reply):
     async def continued(self, message: InboundMessage) -> Reply | None:
         agent, opening = self._agent, self._opening
         assert isinstance(opening, InboundMessage)  # nobody answers a draft
-        certain, found = not self._may_keep_silent or self._found is Addressed.YES, None
+        # only a clear yes vouches for what was heard aside, whichever part it is
+        sure = not opening.aside or self._found is Addressed.YES
+        certain, found = not self._may_keep_silent or sure, None
         if certain and agent.addressed is not None:  # not said to it, the words added must not touch the answer
             conversation = self._turn.exchange.conversation_id if self._turn else self._conversation
             last = await agent.conversations.last_answered(self._address, conversation)
@@ -609,11 +614,18 @@ class AgentReply(Reply):
             if found is Addressed.NO:
                 await agent.overheard(message)
                 return None
+        added = found is Addressed.YES or (agent.addressed is None and not message.aside)
+        if self._acted and not added:  # what it did answers what was asked: in doubt, nothing takes its place
+            await agent.overheard(message)
+            return None
         if self._acted or self._interrupted:  # what it did stands: the message is answered after it, in its own turn
             await self._followed_by_another()
             return AgentReply(agent, self._address, self._medium, message, found=found)
-        if certain:  # part of what it answers was said to the assistant: it is never kept silent on
-            found = found or Addressed.UNSURE
+        # said in two goes, one message: it vouches for what it asks only if both parts do, and is never kept silent on
+        # when either was said to the assistant
+        vouches = not message.aside or found is Addressed.YES
+        message = replace(message, aside=not (sure and vouches))
+        found = Addressed.UNSURE if certain or vouches else None
         await self._cancel()
         if self._writing is not None:  # whether cut or not, they are written: what follows goes on in their turn
             await self._written()
@@ -859,9 +871,10 @@ class AgentReply(Reply):
         self, conversation: str | None, *, then: Sequence[Attached] = (), besides: str | None = None
     ) -> tuple[Message, ...]:
         """`conversation` as the journal has it now, as the model reads it, without the message `besides`, before a
-        message with the files `then`."""
+        message with the files `then`; last, what the home still does for a turn that was cut."""
         agent, model = self._agent, self._agent.models.of(self._medium)
-        return await agent.conversations.history(
+        running = [action for address, action in agent.at_home.values() if address == self._address]
+        history = await agent.conversations.history(
             self._address,
             conversation,
             max_events=agent.settings.history_events,
@@ -873,6 +886,7 @@ class AgentReply(Reply):
             then=then,
             besides=besides,
         )
+        return (*history, *(m for action in running for m in running_at_home(action)))
 
     def _local(self) -> LocalCommands | None:
         """The home system's own assistant, when it is asked first: only for words that may be an action, only where
@@ -918,10 +932,15 @@ class AgentReply(Reply):
         Done, nothing is said and the surface shows it. Tried and failed, the model answers, the attempt in its
         history; what it left goes on to the model too."""
         self._acted = True  # whatever it may do stands
+        at_home = self._agent.at_home
+        at_home[self._turn_id] = (self._address, found.done)
 
         async def act() -> LocalAnswer | Passed:
-            local, turn = await asyncio.gather(commands.act(found), self._written())
-            await (turn.passed_by_home(local) if isinstance(local, Passed) else turn.at_home(local))
+            try:
+                local, turn = await asyncio.gather(commands.act(found), self._written())
+                await (turn.passed_by_home(local) if isinstance(local, Passed) else turn.at_home(local))
+            finally:
+                del at_home[self._turn_id]
             return local
 
         # done and written even when the answer is cut meanwhile
@@ -992,6 +1011,8 @@ class AgentReply(Reply):
             *history,
         ]
         wait_s = agent.settings.tool_wait_s(self._medium)
+        shows_done = self._spoken and Signal.DONE in self._surface.signals
+        acted, told_by_sign = False, True  # an action done needed no word; every call so far was one
         for done_rounds in range(agent.settings.max_tool_rounds):
             try:
                 text, calls = await self._round(messages)
@@ -1006,7 +1027,9 @@ class AgentReply(Reply):
                 return
             await self._until_released()
             if self._silence is not None and not calls:  # the round opened with `SILENT`: nothing more is said
-                if self._may_keep_silent and not self._ended and self._turn is not None:  # heard aside, kept silent on
+                if acted and shows_done:
+                    self._chunks.put_nowait(Signal.DONE)
+                elif self._may_keep_silent and not self._ended and self._turn is not None:  # heard aside
                     await self._turn.withheld(self._silence)
                 self._final = text.strip()
                 return
@@ -1019,24 +1042,31 @@ class AgentReply(Reply):
             await self._end_message(last=not calls or ending)
             if not calls:
                 self._final = text.strip()
+                if acted and shows_done and not self._final:  # nothing to say of what it did
+                    self._chunks.put_nowait(Signal.DONE)
                 return
             if not ending:
                 agent.replies.set(self, ReplyPhase.THINKING)
+            unsaid = ""
             done, said_beside = await self._work(calls, context, wait_s, beside)
             if ending and all(d.ok for d in done):  # what it wrote with the calls was its last message
                 self._final = text.strip()
                 return
-            if self._only_acted(done) and not _tells(text, first=not done_rounds):
+            acted = acted or any(called.acknowledged for called in done)
+            told_by_sign = told_by_sign and all(called.acknowledged for called in done)
+            if shows_done and told_by_sign and not asks(text):  # the sign alone tells it all
                 self._chunks.put_nowait(Signal.DONE)
                 return
             if beside and not said_beside:
-                text = ""  # the model must not believe it was said
+                unsaid, text = text.strip(), ""  # the model must not believe it was said
             messages.append(Message(role=Role.ASSISTANT, content=text, tool_calls=calls))
             self._made += [file for called in done for file in called.files]
             shown = await self._look(seen_attached([f for called in done for f in called.seen]), model, messages)
             messages += [
                 tool_message(c.id, d.output, d.seen, shown, model.vision) for c, d in zip(calls, done, strict=True)
             ]
+            if asks(unsaid):
+                messages.append(Message.user(UNSAID.format(text=unsaid)))
 
     async def _abandon(self, *, begun: bool) -> None:
         """A newer message took over, or the person stopped it: what was being written is dropped, never given, and
@@ -1132,30 +1162,31 @@ class AgentReply(Reply):
         """Whether someone hears the answer as it comes."""
         return self._streams and isinstance(self._opening, InboundMessage)
 
-    def _only_acted(self, done: Sequence[Called]) -> bool:
-        """Whether a round did only actions that need no word, where the surface shows them done."""
-        shown = self._spoken and Signal.DONE in self._surface.signals
-        return shown and all(called.acknowledged for called in done)
-
     def _waited(self) -> str:
         """A round ended without keeping silent: its words still waiting to be said. The next round's first words wait
         too: a round that opens with `SILENT` says nothing more, whatever was said before it."""
         waiting, self._waiting, self._silence = self._waiting or "", "", None
         return "" if waiting.lstrip()[: len(SILENT)].upper() == SILENT else waiting
 
-    async def _use(self, calls: Sequence[ToolCall], context: ToolContext, wait_s: float) -> list[Called]:
+    async def _use(
+        self, calls: Sequence[ToolCall], context: ToolContext, wait_s: float, started: asyncio.Event
+    ) -> list[Called]:
         """Run `calls` together, but for one that records who is speaking: it runs first, and the others, as the rest
-        of the answer, know them."""
+        of the answer, know them, unless their voice was recognised, which wins. `started`: every call began, and
+        goes to its end even when the turn is cut."""
         toolbox, done = self._agent.toolbox, dict[str, Called]()
         for call in calls:
             if call.name == SPEAKER_IS:
                 done[call.id] = await toolbox.call(call, context, wait_s=wait_s)
-        if any(called.ok for called in done.values()):
+        if self._speaker.by is not Identified.VOICE and any(called.ok for called in done.values()):
             self._speaker = self._agent.speakers.last_said(self._address)
             self._person = self._agent.household.person(self._speaker.person) if self._speaker.person else None
             context = self._context()
         left = [call for call in calls if call.id not in done]
-        others = await asyncio.gather(*(toolbox.call(call, context, wait_s=wait_s) for call in left))
+        running = asyncio.gather(*(toolbox.call(call, context, wait_s=wait_s) for call in left))
+        await asyncio.sleep(0)  # they begin
+        started.set()
+        others = await running
         done |= {call.id: called for call, called in zip(left, others, strict=True)}
         return [done[call.id] for call in calls]
 
@@ -1167,16 +1198,18 @@ class AgentReply(Reply):
         self._acted, said = True, False
         for call in calls:
             self._working(call, context)
-        running = asyncio.ensure_future(self._use(calls, context, wait_s))
+        started = asyncio.Event()
+        running = self._agent.going_on.start(self._use(calls, context, wait_s, started), name="tool calls")
         try:
             if beside:
                 done, _ = await asyncio.wait((running,), timeout=self._agent.settings.tool_quiet_s)
                 if said := not done and not self._superseded:
                     self._say(beside)
                     await self._end_message(last=False)
-            return await running, said
+            return await asyncio.shield(running), said
         finally:
-            running.cancel()  # the turn stops waiting for them (`Toolbox.call`)
+            if started.is_set():  # cut before, it goes on, so that all that was asked is done
+                running.cancel()  # the turn stops waiting for them (`Toolbox.call`)
 
     async def _failed(self, error: ProviderError) -> None:
         """No model could answer (nor any of its fallbacks): what was written so far stays as said, the surface shows
@@ -1274,12 +1307,6 @@ class AgentReply(Reply):
         if not self._over and self._turn is not None and self.confirmed:
             self._turn.end()
         self._over = True
-
-
-def _tells(text: str, *, first: bool) -> bool:
-    """Whether words written beside calls may tell something, so that the sign of an action done is not enough: a
-    question, more than a sentence, or what an earlier round read."""
-    return bool(text.strip()) and (not first or asks(text) or past_a_sentence(text))
 
 
 def _share(heard: str, messages: list[str]) -> list[str]:
