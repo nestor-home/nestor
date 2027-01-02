@@ -1,7 +1,6 @@
 """The toolbox: every tool the agent may call, run safely and logged."""
 
 import asyncio
-import contextlib
 import json
 import logging
 import operator
@@ -9,7 +8,7 @@ import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from nestor.core import Component, ContractError, SessionId, shorten, stems
+from nestor.core import Component, ContractError, Running, SessionId, shorten, stems
 from nestor.modules.channels import Attachment, Channel, is_emoji
 from nestor.modules.cognition.model import ToolCall, ToolSpec
 from nestor.modules.cognition.tools.events import ToolCalled, ToolCompleted, ToolDeferred, ToolReturned
@@ -111,7 +110,7 @@ class Toolbox(Component):
         self._reaction = Tool(spec=REACT, run=self._react, risk=Risk.WRITE)
         self.in_writing = in_writing  # set once built: it runs confirmed calls through this toolbox
         self._results = results
-        self._late: set[asyncio.Task[None]] = set()  # calls still running that no turn waits for any more
+        self._late = Running()  # calls still running that no turn waits for any more
         # each session's conversation where on-demand tools were found, and their names
         self._found: dict[SessionId, tuple[str, frozenset[str]]] = {}
         self._finder = Tool(
@@ -132,10 +131,7 @@ class Toolbox(Component):
     async def close(self) -> None:
         """Stop the calls no turn waits for: the results of those deferred never come back (`Returns` tells so after a
         restart)."""
-        for task in tuple(self._late):
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+        await self._late.stop()
 
     def guidance(self) -> str | None:
         """What the model is told of the tools kept aside, the same on every turn; `None` when there are none."""
@@ -158,11 +154,6 @@ class Toolbox(Component):
         """The public site `call` reads, as its tool says (`Tool.site`); `None` when it says none."""
         tool = self._tools(context)[0].get(call.name)
         return tool.site_of(call.arguments) if tool is not None else None
-
-    def tells_speaker(self, call: ToolCall, context: ToolContext) -> bool:
-        """Whether `call` records who is speaking (`Tool.tells_speaker`)."""
-        tool = self._tools(context)[0].get(call.name)
-        return tool is not None and tool.tells_speaker
 
     def ends_turn(self, calls: Sequence[ToolCall], context: ToolContext) -> bool:
         """Whether `calls` close the turn: one of them is to a tool that ends it (`Tool.ends_turn`)."""
@@ -218,9 +209,7 @@ class Toolbox(Component):
         async def ended() -> None:
             await self._journal.publish(_ended(kind, call, context, await running, started))
 
-        late = asyncio.create_task(ended(), name=f"tool {call.name} going on")
-        self._late.add(late)
-        late.add_done_callback(self._late.discard)
+        self._late.start(ended(), name=f"tool {call.name} going on")
 
     async def _defer(self, call: ToolCall, context: ToolContext, running: asyncio.Task[Called], started: float) -> str:
         output = json.dumps(

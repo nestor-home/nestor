@@ -96,12 +96,15 @@ class ToolContext:
         return self.speaker.by is Identified.ACCOUNT and self.person is not None and self.exchange is not None
 
 
+SPEAKER_IS = "speaker_is"  # the tool that records who is speaking, where nothing else tells
+
+
 def ask_who(context: ToolContext) -> str:
     """What to do when a call needs to know who asks: on a shared device they can say it, and the call goes again."""
     if not context.shared:
         return "you do not know who is writing: say you cannot"
     return (
-        "ask who is asking, record it with speaker_is, then call again; if they are not of the household, say "
+        f"ask who is asking, record it with {SPEAKER_IS}, then call again; if they are not of the household, say "
         "you cannot"
     )
 
@@ -189,8 +192,7 @@ class Tool:
     what it wrote with the calls is its last message (closing a conversation: a goodbye, and nothing after it).
     `acknowledged`, when given, tells from what a call gave that all it was asked is done and nothing of it needs
     saying: where the surface shows a quick action done (`Signal.DONE`), a round of only such calls is shown done
-    instead of told. `tells_speaker`: it records who is speaking, so it runs before the round's other calls, which
-    know them (`ToolContext.speaker`)."""
+    instead of told."""
 
     spec: ToolSpec
     run: Callable[[Mapping[str, object], ToolContext], Awaitable[ToolOutput | Made]]
@@ -204,7 +206,6 @@ class Tool:
     timeout_s: float = 60.0  # at most: past the turn's wait, it goes on in the background
     ends_turn: bool = False
     acknowledged: Callable[[ToolOutput], bool] | None = None
-    tells_speaker: bool = False
 
     @property
     def name(self) -> str:

@@ -16,15 +16,14 @@ conversation in progress on each device: after a restart, a name said before it 
 again.
 """
 
-import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from nestor.core import PersonId
-from nestor.modules.channels import Address, Exchange, InboundMessage
+from nestor.core import PersonId, Running
+from nestor.modules.channels import Address, InboundMessage
 from nestor.modules.cognition.model import ToolSpec
-from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
+from nestor.modules.cognition.tools import SPEAKER_IS, Risk, Tool, ToolContext, ToolFailed, ToolProvider
 from nestor.modules.conversation.events import SpeakerDeclared, UserTurn
 from nestor.modules.household import Household, Person
 from nestor.modules.identity import Heard, Identified, Speaker, Vector, Voices
@@ -47,7 +46,7 @@ class Speakers(ToolProvider):
         """`wait_s` is how long a turn waits for its voice to be recognised (computed while the speech is transcribed,
         usually ready before)."""
         self.journal, self.household, self.voices, self.wait_s = journal, household, voices, wait_s
-        self._learning: set[asyncio.Task[None]] = set()
+        self._learning = Running()
         self._rooms: dict[str, _Room] = {}  # by session of a shared device: its conversation in progress
 
     async def of(self, message: InboundMessage, conversation: str | None) -> Speaker:
@@ -63,11 +62,10 @@ class Speakers(ToolProvider):
         said = room.who(heard.voiceprint if heard else None, self.voices) if room and room.id == conversation else None
         return Speaker(said, Identified.SAID) if said and self._known(said) else Speaker.unknown()
 
-    def declared(self, address: Address, exchange: Exchange) -> Speaker | None:
-        """Who was recorded as speaking in the turn `exchange`, over what was known as it opened; `None`, nobody."""
+    def last_said(self, address: Address) -> Speaker:
+        """The last name said in the conversation in progress at `address`."""
         room = self._rooms.get(address.session)
-        said = room.declared.get(exchange.turn_id) if room and room.id == exchange.conversation_id else None
-        return Speaker(said, Identified.SAID) if said else None
+        return Speaker(next(reversed(room.said)), Identified.SAID) if room and room.said else Speaker.unknown()
 
     def remember(self, message: InboundMessage, turn: UserTurn) -> None:
         """Keep the voice of a turn on a shared device, for a name said in it; learn it, in the background (the
@@ -82,12 +80,10 @@ class Speakers(ToolProvider):
         room.heard[turn.exchange.turn_id] = _Turn(turn.id, heard.voiceprint if heard else None, turn.speaker)
         if self.voices is None or heard is None or turn.speaker.by is not Identified.VOICE:
             return
-        task = asyncio.create_task(self._learn(self.voices, heard, turn), name=f"learn voice {turn.id}")
-        self._learning.add(task)
-        task.add_done_callback(self._learning.discard)
+        self._learning.start(self._learn(self.voices, heard, turn), name=f"learn voice {turn.id}")
 
     async def close(self) -> None:
-        await asyncio.gather(*self._learning, return_exceptions=True)
+        await self._learning.finish()
 
     def name_of(self, speaker: Speaker) -> str | None:
         return self.household.name_of(speaker.person, "") or None
@@ -109,7 +105,7 @@ class Speakers(ToolProvider):
         }
         declare = Tool(
             spec=ToolSpec(
-                "speaker_is",
+                SPEAKER_IS,
                 "Record who is speaking, once they said it. Anyone at home may ask you anything here: do it without "
                 "asking who they are (the home, a reminder, a message to pass on, a search, a task). Ask only when "
                 "the answer is in what belongs to them (their agenda, their mail). This does not teach you their "
@@ -118,7 +114,6 @@ class Speakers(ToolProvider):
             ),
             run=self._declare,
             risk=Risk.READ,
-            tells_speaker=True,
         )
         return (declare,)
 
@@ -140,7 +135,6 @@ class Speakers(ToolProvider):
         voice = said_in.voiceprint if said_in else None
         room.said.pop(person.id, None)  # the last name said comes last
         room.said[person.id] = voice
-        room.declared[context.exchange.turn_id] = person.id
         if (voices := self.voices) is not None and voice is not None:
             mistaken = {  # the turns this voice was taken for someone else in, the one it said it in included
                 t.event
@@ -186,7 +180,6 @@ class _Room:
     id: str
     heard: dict[str, _Turn] = field(default_factory=dict)  # by turn
     said: dict[PersonId, Vector | None] = field(default_factory=dict)
-    declared: dict[str, PersonId] = field(default_factory=dict)  # by turn: the last name recorded in it
 
     def who(self, voiceprint: Vector | None, voices: Voices | None) -> PersonId | None:
         """Whose name said this voice is: the one said in it; for a name said without a voice, the first voice that

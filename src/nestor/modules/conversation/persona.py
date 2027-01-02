@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from nestor.core import duration
 from nestor.core.i18n import Locale
 from nestor.modules.channels import Medium, Surface
-from nestor.modules.conversation.types import SILENT, Elsewhere, Situation
+from nestor.modules.conversation.types import SILENT, Elsewhere, Notification, Situation
 from nestor.modules.household import Person
 from nestor.modules.identity import Identified
 
@@ -120,6 +120,12 @@ class Persona:
                 NOTIFIED if situation.unprompted else "",
             ),
         )
+
+
+def notification_rules(notification: Notification) -> str:
+    """What the notification that opens a turn allows: to call tools, to have nothing to tell."""
+    act = (ACT_FIRST,) if notification.acts else ()
+    return " ".join((*act, MUST_TELL if notification.must_tell else NOTHING_TO_TELL))
 
 
 def _where(surface: Surface) -> str:

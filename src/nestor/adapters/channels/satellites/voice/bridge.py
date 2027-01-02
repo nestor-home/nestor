@@ -147,13 +147,11 @@ class HeardTurn(FrameProcessor):
 @dataclass(slots=True, eq=False)
 class _Answer:
     """A reply on its way to the speaker, which `start` identifies, read by `stream` from the start: a provisional one
-    gives nothing before it is confirmed. `aside`: its turn may not be said to the assistant; `saying`: its words went
-    to the synthesis."""
+    gives nothing before it is confirmed. `saying`: its words went to the synthesis."""
 
     reply: Reply
     start: LLMFullResponseStartFrame
     stream: asyncio.Task[None]
-    aside: bool
     saying: bool = False
 
 
@@ -161,11 +159,12 @@ class _Answer:
 class _Speculation:
     """A turn heard to a pause, which may not be over, and the reply started on it: none when only the turn's end tells,
     as when an earlier reply is still to be heard, which it is put to. `heard`: every word of the turn so far; `text`:
-    what they say to the assistant now. `recognised`: as an action, once known; done `due` at the latest, on the loop's
-    clock, by `standing`."""
+    those not answered yet; `said`: what they say to the assistant. `recognised`: as an action, once known; done `due`
+    at the latest, on the loop's clock, by `standing`."""
 
     heard: str
     text: str = ""
+    said: Said | None = None
     due: float = math.inf
     answer: _Answer | None = None
     recognised: bool | None = None
@@ -312,7 +311,7 @@ class AssistantBridge(FrameProcessor):
             if reply is None:
                 await self._gate.left(start.id)
                 return
-            self._answers[start.id] = self._answering(reply, start, said.aside)
+            self._answers[start.id] = self._answering(reply, start)
         finally:
             self._deciding = False
         if earlier is not None:
@@ -333,7 +332,7 @@ class AssistantBridge(FrameProcessor):
             return
         if self._unheard() is not None:
             return  # only the turn's end is put to that reply
-        speculation.text = text
+        speculation.text, speculation.said = text, said
         self._kept.append(speculation)
         message = await self._message(said.text, aside=said.aside)
         if speculation not in self._kept:  # cut meanwhile
@@ -342,7 +341,7 @@ class AssistantBridge(FrameProcessor):
             self._kept.remove(speculation)
             return
         reply = self._assistant.respond(message, provisional=True)
-        speculation.answer = self._answering(reply, LLMFullResponseStartFrame(), said.aside)
+        speculation.answer = self._answering(reply, LLMFullResponseStartFrame())
         speculation.standing = self.create_task(self._stand(speculation, reply))
 
     async def _stand(self, speculation: _Speculation, reply: Reply) -> None:
@@ -400,8 +399,8 @@ class AssistantBridge(FrameProcessor):
     async def _confirm(self, speculation: _Speculation) -> None:
         """The words of `speculation` are said to the assistant, complete: its reply goes on, the others are dropped,
         and the turn, if it goes on, goes on after them."""
-        answer, text = speculation.answer, speculation.text
-        assert answer is not None  # the kept ones have a reply
+        answer, said = speculation.answer, speculation.said
+        assert answer is not None and said is not None  # the kept ones have a reply
         self._kept.remove(speculation)
         for kept in list(self._kept):
             await self._drop(kept)
@@ -410,10 +409,10 @@ class AssistantBridge(FrameProcessor):
         self._stood = speculation.heard
         if speculation.standing is not asyncio.current_task() and speculation.standing is not None:
             await self.cancel_task(speculation.standing)
-        if await self._ended(text) is None:
+        if await self._ended(speculation.text) is None:
             await self._drop_provisional(answer)
             return
-        await self._gate.answering(answer.start.id, aside=answer.aside)
+        await self._gate.answering(answer.start.id, aside=said.aside)
         self._answers[answer.start.id] = answer
         await answer.reply.confirm()
         logger.info("voice: the turn in %s was answered ahead, from a pause", self._address)
@@ -481,8 +480,8 @@ class AssistantBridge(FrameProcessor):
             message = replace(message, heard=await self._listener.heard(wait_s))
         return message
 
-    def _answering(self, reply: Reply, start: LLMFullResponseStartFrame, aside: bool) -> _Answer:
-        return _Answer(reply, start, self.create_task(self._stream(reply, start)), aside)
+    def _answering(self, reply: Reply, start: LLMFullResponseStartFrame) -> _Answer:
+        return _Answer(reply, start, self.create_task(self._stream(reply, start)))
 
     async def _stream(self, reply: Reply, start: LLMFullResponseStartFrame) -> None:
         """Speak `reply` as one response, from its first words to its end, once the replies before it were: a
@@ -507,8 +506,7 @@ class AssistantBridge(FrameProcessor):
                     if not said and not chunk.strip():
                         continue
                     if not said:
-                        await self._first(start.id)
-                        await self._floor()
+                        await self._turn_to_speak(start.id, words=True)
                         await self._gate.replying(start.id, done=False)
                         await begin()
                         if answer := self._answers.get(start.id):
@@ -519,7 +517,7 @@ class AssistantBridge(FrameProcessor):
                 logger.exception("voice: the assistant failed to answer in %s", self._address)
                 self._signalled(Signal.FAILED)
             if not said:
-                await self._first(start.id)
+                await self._turn_to_speak(start.id, words=False)
                 await begin()
             whole = start.id in self._answers
             await self._send(start.id, LLMFullResponseEndFrame())
@@ -531,16 +529,15 @@ class AssistantBridge(FrameProcessor):
         if response in self._answers:
             await self.push_frame(frame)
 
-    async def _first(self, response: int) -> None:
+    async def _turn_to_speak(self, response: int, *, words: bool) -> None:
         """Wait until the replies before `response` were said, and no turn is being put to the assistant, which may
-        change what it says."""
-        while self._deciding or next(iter(self._on_their_way()), None) not in (None, self._answers.get(response)):
-            await asyncio.sleep(_POLL_S)
-
-    async def _floor(self) -> None:
-        """Wait until nobody's turn is open, `FLOOR_S` at most, nor being put to the assistant."""
+        change what it says; then, for `words`, until nobody's turn is open, `FLOOR_S` at most."""
         by = self._now() + FLOOR_S
-        while self._deciding or self._now() < min(self._taken_until, by):
+        while True:
+            if next(iter(self._on_their_way()), None) not in (None, self._answers.get(response)):
+                by = self._now() + FLOOR_S
+            elif not self._deciding and not (words and self._now() < min(self._taken_until, by)):
+                return
             await asyncio.sleep(_POLL_S)
 
     def _signalled(self, signal: Signal) -> None:

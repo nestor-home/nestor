@@ -16,7 +16,6 @@ from nestor.modules.conversation.events import (
     NotificationTurn,
     UserTurn,
 )
-from nestor.modules.conversation.persona import ACT_FIRST, NOTHING_TO_TELL
 from nestor.modules.conversation.types import Attached, Handled, Notification
 from nestor.modules.identity import Identified, Speaker
 from nestor.modules.journal import FileRef
@@ -128,14 +127,13 @@ type Shown = Mapping[str, Image | Document]
 """The files the model looks at itself, by digest: pictures it sees, documents it reads whole."""
 
 
-def notification_message(notification: Notification, shown: Shown, sees: bool, *, opens: bool = True) -> Message:
+def notification_message(notification: Notification, shown: Shown, sees: bool, *, rules: str = "") -> Message:
     """A notification as the model reads it: a user-role message that says it is a notification, not said by anyone in
     the conversation (models take such messages for the person's otherwise), with the pictures a tool took for it
-    (`seen`). When it `opens` the turn to answer, with what this one allows: to call tools, to have nothing to tell."""
+    (`seen`), and the `rules` to answer it by when it opens the turn."""
     said = f"[Notification, not said by anyone here: {notification.about}]\n{notification.text}"
-    if opens:
-        may = (ACT_FIRST if notification.acts else "", "" if notification.must_tell else NOTHING_TO_TELL)
-        said += f"\n\n[{how}]" if (how := " ".join(m for m in may if m)) else ""
+    if rules:
+        said += f"\n\n[{rules}]"
     content, images = _looked(said, notification.seen, shown, sees)
     return Message.user(content, images=images)
 
@@ -256,7 +254,7 @@ def to_messages(
             messages.append(said)
         elif isinstance(event, NotificationTurn):
             notification = Notification(event.text, event.about, seen=event.seen)
-            messages.append(notification_message(notification, shown, sees, opens=False))
+            messages.append(notification_message(notification, shown, sees))
         elif isinstance(event, AssistantTurn) and (text := cut.get(event.id, event.text)):
             messages.append(Message(role=Role.ASSISTANT, content=text))
         elif isinstance(event, HandledAtHome):

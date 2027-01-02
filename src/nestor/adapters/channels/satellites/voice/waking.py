@@ -4,33 +4,18 @@
 the transcription, the turn detection or the voice recognition, so no turn opens. Awake, the audio goes on. The gate
 also decides when the conversation ends, and how far the device turns to it:
 
-- once woken, someone must speak within `listen_s`, counted from the device's first audio to reach the core after
-  the wake (`listen_s` plus `REACH_S` from the wake when none comes), and the window does not close while the device
-  says someone speaks near it, for at most one more `listen_s` (a television keeps talking); otherwise it sleeps again
-  (`intent.sleep {no_speech}`), without a turn or a call to the model. After a wake by the word, the audio starts
-  before the word, whole (W3), and the device may have woken on another sound: until a turn opens with the word,
-  the others are heard aside (`said`), the assistant may keep silent on them, and they never hold the window. A turn
-  holds it as soon as its words so far open with the word (`HeardTurn`), without waiting for a pause. A turn
-  that only called it opens nothing: the window goes on, and the next turn is said to the assistant;
-- the window waits for what is said to the assistant for certain (`said`): a turn open before an answer, and every
-  reply on its way to one (`_Reply`), whoever speaks meanwhile; it runs on with the time it had left, so a device never
-  sleeps on a person waiting for an answer. A reply to a turn heard aside holds it only once it gives words;
-- a quick action done, shown without a word, ends the exchange: the device sleeps at once (`intent.sleep {ended}`),
-  unless another reply is on its way. The person says the word again to go on;
-- an answer with words opens a discussion: the device is asked for its full attention as soon as it begins
-  (`intent.attention`, once per wake, `replying`), and the conversation stays open once it was played. It ends with
-  nothing said to the assistant (`no_speech`) after `question_s` when the answer asks the person something, after
-  `idle_s` otherwise, or when the person or the model closes it (`end`, then `intent.sleep {ended}` once the goodbye is
-  played; the person cutting it, or asking something more before, keeps it open). Only an answer opens the window
-  again, one cut once heard in part too. What is heard now may not be said to the assistant (`answered`): a
-  television, people talking to each other. Their speech does not stop the window: someone speaking when it runs out,
-  or a reply on its way, holds it for at most one more `listen_s`, and a turn the assistant kept silent on lets it
-  close. The turn open when the device sleeps ends there, said to nobody (`turns.py`);
-- an announcement played to its end that asks a question reopens the microphone for the answer (`intent.listen`),
-  when it was said to the person known to be there and the household lets the device wait for answers (C9).
+- once woken, someone must speak within `listen_s`, or it sleeps again, without a turn or a call to the model. Woken by
+  the word, it may have woken on another sound: until a turn opens with the word, what is heard is heard aside
+  (`said`), and never holds the window;
+- what is said to the assistant for certain holds it until answered, whoever speaks meanwhile (`_waits`);
+- a quick action done, shown without a word, ends the exchange (`intent.sleep {ended}`): the person says the word again
+  to go on;
+- an answer with words opens a discussion: the device is asked for its full attention (`intent.attention`), and after
+  each one the person has `idle_s` to go on, `question_s` when it asked them something. What is heard then may be a
+  television, or people among themselves: it holds nothing unless the assistant answers it;
+- an announcement that asks a question reopens the microphone for the answer (`hear_answer_to`, C9).
 
-The person cutting the listening on the device, or the link going down, cuts every reply on its way. Each change goes
-down the pipeline as a `WakeFrame`, so the body shows it in order with the rest.
+Each change goes down the pipeline as a `WakeFrame`, so the body shows it in order with the rest.
 """
 
 import asyncio
@@ -62,7 +47,7 @@ _TALKING_POLL_S = 0.1
 class _Reply:
     """A reply on its way, from its turn to its end."""
 
-    certain: bool  # its turn was said to the assistant for certain
+    holds: bool  # the window: its turn was said to the assistant for certain, or it answered
     speaks: bool = False  # it gave words
     done: bool = False  # it gave the sign of a quick action done
     playing: bool = False  # its words started to be played
@@ -83,7 +68,7 @@ class WakeGate(FrameProcessor, WakeListener):
         self._turn = False  # someone's turn is open
         self._replies: dict[int, _Reply] = {}  # on their way, by their start frame's id, in the order they are said
         self._after: float | Sleep | None = None  # what the last reply heard leaves: a window to answer, or sleep
-        self.answered = False  # the assistant did since the wake: what is heard now may be people among themselves
+        self._answered = False  # the assistant did since the wake: what is heard now may be people among themselves
         self._questions: set[int] = set()  # the announcements whose answer may be heard, by their start frame's id
         self._bot_speaking = False
         self._spoke_at = -math.inf  # when the core last heard someone stop speaking, on the loop's clock (inf: speaks)
@@ -140,10 +125,10 @@ class WakeGate(FrameProcessor, WakeListener):
 
     async def said(self, text: str, *, ended: bool) -> Said:
         """What a turn transcribed as `text`, whole or so far, says to the assistant (`Wakefulness.said`), heard aside
-        once the assistant answered (`answered`); `ended`, the turn ended. Until then, the turn open holds the window
+        once the assistant answered (`_answered`); `ended`, the turn ended. Until then, the turn open holds the window
         while what it says so far is said to the assistant for certain, and lets it run again once heard otherwise."""
         said = self._wake.said(text, ended=ended)
-        if self.answered:
+        if self._answered:
             return replace(said, aside=True)
         if self._turn:
             self._calls = not said.aside
@@ -153,7 +138,7 @@ class WakeGate(FrameProcessor, WakeListener):
     async def answering(self, response: int, *, aside: bool) -> None:
         """A reply to a turn, starting with the frame `response`, is on its way: the window waits for it to be played,
         unless the turn was heard `aside`."""
-        self._replies[response] = _Reply(certain=not aside)
+        self._replies[response] = _Reply(holds=not aside)
         if not aside:
             self._wake.opened()
         await self._settle()
@@ -165,7 +150,7 @@ class WakeGate(FrameProcessor, WakeListener):
         reply = self._replies.get(response)
         if reply is None:
             return
-        reply.done, reply.speaks = reply.done or done, reply.speaks or not done
+        reply.holds, reply.done, reply.speaks = True, reply.done or done, reply.speaks or not done
         await self._settle()
         if not done:
             self._wake.converse()
@@ -179,7 +164,7 @@ class WakeGate(FrameProcessor, WakeListener):
     async def cut(self, response: int) -> None:
         """The reply starting with the frame `response` was cut while it was heard: in part, it answered."""
         if self._replies.pop(response, None) is not None:
-            self.answered, self._after = True, self._idle_s
+            self._answered, self._after = True, self._idle_s
             await self._go_on()
 
     def hear_answer_to(self, response: int) -> None:
@@ -209,7 +194,7 @@ class WakeGate(FrameProcessor, WakeListener):
             if answerable and asks(text):
                 self._wake.listen()
             return
-        self.answered = self.answered or reply.playing or reply.done
+        self._answered = self._answered or reply.playing or reply.done
         if reply.closes or (reply.done and not reply.speaks):
             self._after = Sleep.ENDED
         elif reply.playing:
@@ -222,7 +207,7 @@ class WakeGate(FrameProcessor, WakeListener):
         if by is not Wake.LISTEN and self._bot_speaking:
             await self.broadcast_interruption()  # the word said over the assistant cuts it
         self._forget()
-        self._first_audio, self._spoke_at, self.answered = True, -math.inf, False
+        self._first_audio, self._spoke_at, self._answered = True, -math.inf, False
         await self.push_frame(WakeFrame(awake=True))
         await self._run(self._listen_s + REACH_S)  # until its first audio, which starts the window anew
 
@@ -240,9 +225,9 @@ class WakeGate(FrameProcessor, WakeListener):
 
     def _waits(self) -> bool:
         """Whether the window waits: for an answer, or for a turn said to the assistant for certain before any."""
-        if any(reply.certain or reply.speaks or reply.done for reply in self._replies.values()):
+        if any(reply.holds for reply in self._replies.values()):
             return True
-        return self._turn and self._calls and not self.answered
+        return self._turn and self._calls and not self._answered
 
     async def _settle(self, *, at_least_s: float = -math.inf) -> None:
         """The window waits or runs, as things stand; running again, for `at_least_s` at least."""
@@ -294,7 +279,7 @@ class WakeGate(FrameProcessor, WakeListener):
         yet; after one, the core hears someone speak, or did a moment ago: their turn may still open and end."""
         if self._replies:
             return True
-        if not self.answered:
+        if not self._answered:
             return self._wake.talking
         return self._now() - self._spoke_at < TURN_S
 

@@ -5,19 +5,16 @@ turns: `Channel.tool_providers`), to whoever speaks there, named
 `device_<name>` with the risk the device declares. A call goes over the device's current link and waits for its
 result `TOOL_WAIT_S` at most; the toolbox journals it like any call. When two devices of one room declare the same
 name, the one the person speaks through runs it, else the one whose id comes first, whichever linked first, so a
-reconnection does not move it; a move is logged.
+reconnection does not move it.
 """
 
-import logging
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from nestor.adapters.channels.satellites.link import SatelliteLink
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
 from nestor.modules.satellites import TOOLS, DeviceTool
 from nestor.modules.satellites.wire import TOOL_WAIT_S
-
-logger = logging.getLogger(__name__)
 
 PREFIX = "device_"  # what a device's tool is named by, for the model
 
@@ -29,33 +26,20 @@ class DeviceTools(ToolProvider):
 
     def __init__(self, links: Mapping[str, SatelliteLink]) -> None:
         self._links = links
-        # (room, tool name, device spoken through) → the device that last ran it, to log moves
-        self._owners: dict[tuple[str, str, str | None], str] = {}
 
     def tools(self) -> Sequence[Tool]:
         return ()
 
     def tools_for(self, context: ToolContext) -> Sequence[Tool]:
-        room, spoken_to = context.address.conversation, context.device
-        offered: list[Tool] = []
-        for name, device, declared in self._declared(room, spoken_to):
-            offered.append(_tool(name, device, declared, self._links))
-            if (before := self._owners.get((room, name, spoken_to))) != device:
-                self._owners[room, name, spoken_to] = device
-                if before is not None:
-                    logger.info("satellites: %s of %s now runs on %s, not %s", name, room, device, before)
-        return tuple(offered)
-
-    def _declared(self, room: str, spoken_to: str | None) -> Iterator[tuple[str, str, DeviceTool]]:
-        """Each tool offered in `room`, as the model names it, with the device that runs it and what it declared."""
-        seen: set[str] = set()
-        for device, link in sorted(self._links.items(), key=lambda linked: (linked[0] != spoken_to, linked[0])):
-            if link.satellite.room != room or TOOLS not in link.allowed:
+        """Each tool its room's devices declare, once, run by the first of them."""
+        offered: dict[str, Tool] = {}
+        for device, link in sorted(self._links.items(), key=lambda linked: (linked[0] != context.device, linked[0])):
+            if link.satellite.room != context.address.conversation or TOOLS not in link.allowed:
                 continue
             for declared in link.manifest.tools:
-                if (name := PREFIX + declared.name) not in seen:
-                    seen.add(name)
-                    yield name, device, declared
+                if (name := PREFIX + declared.name) not in offered:
+                    offered[name] = _tool(name, device, declared, self._links)
+        return tuple(offered.values())
 
 
 def _tool(name: str, device_id: str, declared: DeviceTool, links: Mapping[str, SatelliteLink]) -> Tool:

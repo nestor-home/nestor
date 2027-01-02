@@ -289,7 +289,7 @@ async def test_a_question_is_always_told_with_how_to_pass_its_answer_on() -> Non
         await delivered(home.journal)
     told = str(home.model.requests[-1].messages[-1].content)
     assert "Quelle branche ?" in told and f"continue_task(task={task_id!r})" in told
-    assert MUST_TELL in str(home.model.requests[-1].messages[0].content), "a question is never kept to oneself"
+    assert MUST_TELL in str(home.model.requests[-1].messages[-1].content), "a question is never kept to oneself"
 
 
 async def test_each_turn_of_a_task_is_delivered_once() -> None:
@@ -425,7 +425,7 @@ async def test_what_a_person_asked_for_is_told_even_when_it_found_nothing() -> N
     await home.task(still_talking=False, by_mathis=True)
     async with home.returns():
         pass
-    assert MUST_TELL in str(home.model.requests[0].messages[0].content)
+    assert MUST_TELL in str(home.model.requests[0].messages[-1].content)
     assert await home.journal.history(DeliveryWithheld) == [] and len(await home.journal.history(DeliveryFailed)) == 1
 
 

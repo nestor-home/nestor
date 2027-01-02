@@ -58,7 +58,7 @@ from nestor.modules.conversation import (
     WhoIsHome,
 )
 from nestor.modules.conversation.history import ABANDONED
-from nestor.modules.conversation.persona import MUST_TELL
+from nestor.modules.conversation.persona import MUST_TELL, NOTHING_TO_TELL
 from nestor.modules.household import Household
 from nestor.modules.identity import Heard, Speaker
 from nestor.modules.journal import Journal
@@ -775,9 +775,9 @@ async def test_a_notification_may_stay_silent_with_a_reason_unless_it_must_be_to
 
     assert await agent.compose(TELEGRAM, MATHIS, fridge, Medium.WRITTEN) == Silence("rien sous 500 €")
     assert await agent.compose(TELEGRAM, MATHIS, message, Medium.WRITTEN) == Draft("Léa te demande de la rappeler.")
-    may, must = (request.messages[0].content for request in model.requests)
+    may, must = (request.messages[-1].content for request in model.requests)
     assert MUST_TELL not in may and MUST_TELL in must, "only the turn that must be answered is told so"
-    offered = [SILENT in request.messages[-1].content for request in model.requests]
+    offered = [NOTHING_TO_TELL in request.messages[-1].content for request in model.requests]
     assert offered == [True, False], "silence is offered only to the turn that may keep it"
 
 

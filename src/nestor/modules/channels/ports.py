@@ -279,7 +279,7 @@ class Channel(Component, ABC):
     def surface(self, address: Address, medium: Medium, device: str | None = None) -> Surface:
         """Where the assistant speaks at `address` through `medium`, for the agent: by default the channel itself, and
         what it sends besides words. A channel of devices tells which device (`device`, the one a turn came from; all
-        those at the address otherwise), where, and how it stands now."""
+        those at the address otherwise) and where."""
         return Surface(
             name=self.channel_id,
             medium=medium,

@@ -29,7 +29,7 @@ journal-passed-by-home = { $reason ->
 }
 journal-reacted = { $who } a réagi { $emoji }
 journal-reaction-removed = { $who } a retiré une réaction
-journal-answer-abandoned = { $assistant } a cessé d'écrire
+journal-answer-abandoned = { $assistant } a interrompu sa réponse
 journal-answer-failed = { $assistant } n'a pas pu répondre : aucun modèle n'a répondu
 journal-answer-cut = Réponse interrompue
 journal-model-fell-back = { $model } a échoué : { $fallback } prend le relais

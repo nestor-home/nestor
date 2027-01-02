@@ -399,13 +399,6 @@ class _Talking(_Going):
         yield f" à {self.text}."
 
 
-class _Acted(_Talking):
-    """Acted on its words already: the next ones start another reply to the same turn."""
-
-    async def continued(self, message: InboundMessage) -> Reply | None:
-        return None
-
-
 class _Patient(Assistant):
     def __init__(self, reply: type[_Going] = _Going) -> None:
         self.went_on: list[str] = []
