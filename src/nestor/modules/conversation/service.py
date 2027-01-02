@@ -516,7 +516,6 @@ class AgentReply(Reply):
         self._found = found  # whether what was heard aside was said to the assistant, once known
         self._holds = {_Hold.ADDRESSED} if self._may_keep_silent and agent.addressed is not None else set[_Hold]()
         self._pending: list[str] = []  # what it wrote while held back
-        self._recognised: asyncio.Future[bool] = asyncio.get_running_loop().create_future()  # by the home, an action
         self._change = asyncio.Event()  # set, then replaced, whenever its confirmation or what holds it back changes
         # only a message said to it shows it was heard: a draft is read once written, and what is heard aside may
         # not be answered at all
@@ -557,16 +556,8 @@ class AgentReply(Reply):
         taken, and whoever reads it hears the end."""
         if not self._accepted.done():
             self._accepted.set_result(None)
-        self._tell_recognised(False)
         self._agent.replies.set(self, None)
         self._chunks.put_nowait(None)
-
-    async def recognised(self) -> bool:
-        return await asyncio.shield(self._recognised)
-
-    def _tell_recognised(self, recognised: bool) -> None:
-        if not self._recognised.done():
-            self._recognised.set_result(recognised)
 
     async def _on_confirm(self) -> None:
         self._begun()
@@ -614,18 +605,20 @@ class AgentReply(Reply):
             if found is Addressed.NO:
                 await agent.overheard(message)
                 return None
-        added = found is Addressed.YES or (agent.addressed is None and not message.aside)
-        if self._acted and not added:  # what it did answers what was asked: in doubt, nothing takes its place
+        vouched = found is Addressed.YES or not message.aside
+        if self._acted and not vouched:  # what it did answers what was asked: nothing that may be aside touches it
             await agent.overheard(message)
             return None
         if self._acted or self._interrupted:  # what it did stands: the message is answered after it, in its own turn
-            await self._followed_by_another()
+            if self._acted and not self._interrupted and found is Addressed.UNSURE:
+                self.stands = True  # no sure word takes the place of its answer
+            else:
+                await self._followed_by_another()
             return AgentReply(agent, self._address, self._medium, message, found=found)
         # said in two goes, one message: it vouches for what it asks only if both parts do, and is never kept silent on
         # when either was said to the assistant
-        vouches = not message.aside or found is Addressed.YES
-        message = replace(message, aside=not (sure and vouches))
-        found = Addressed.UNSURE if certain or vouches else None
+        message = replace(message, aside=not (sure and vouched))
+        found = Addressed.UNSURE if certain or vouched else None
         await self._cancel()
         if self._writing is not None:  # whether cut or not, they are written: what follows goes on in their turn
             await self._written()
@@ -902,14 +895,12 @@ class AgentReply(Reply):
         out until the message is known complete and the home has told."""
         commands = self._local()
         if commands is None:
-            self._tell_recognised(False)
             await self._answer(conversation, said=self._said)
             return
         self._holds.add(_Hold.HOME)
         async with asyncio.TaskGroup() as group:
             answering = group.create_task(self._answer(conversation, said=self._said))
             found = await commands.recognise(self._words, language_of(language))
-            self._tell_recognised(isinstance(found, Recognised))
             if isinstance(found, Passed):  # the model's: what it writes comes out once confirmed
                 self._passed = found
                 self._release(_Hold.HOME)

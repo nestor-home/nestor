@@ -7,23 +7,41 @@ Time budgets are product requirements.
 """
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
-from typing import cast
+from dataclasses import replace
+from typing import Any, cast
 
 import numpy as np
 import pytest
+from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 
 from nestor.adapters.channels.satellites.link import SatelliteLink
+from nestor.adapters.channels.satellites.settings import TurnSettings
 from nestor.adapters.channels.satellites.voice.audio import SatelliteVoice
 from nestor.adapters.channels.satellites.voice.closing import ConversationClosing
 from nestor.adapters.channels.satellites.voice.replay import ReplayTransport, Utterance
 from nestor.adapters.channels.satellites.voice.session import SessionSettings
-from nestor.core import ContractError, PersonId, ProviderError
+from nestor.core import ContractError, PersonId, ProviderError, new_id
+from nestor.core.i18n import Locale
 from nestor.modules.behavior import Behavior
-from nestor.modules.channels import Address, InboundMessage, Reply, Signal
-from nestor.modules.cognition.tools import ToolContext
+from nestor.modules.channels import Address, Assistant, InboundMessage, Medium, Reply, Signal, Surface
+from nestor.modules.cognition.model import ModelRequest, Role, ToolCall, ToolSpec
+from nestor.modules.cognition.tools import Tool, Toolbox, ToolContext
+from nestor.modules.conversation import (
+    Agent,
+    Attachments,
+    Handled,
+    LocalAnswer,
+    LocalCommands,
+    ModelChoice,
+    Passed,
+    Persona,
+    Recognised,
+)
+from nestor.modules.household import Household
 from nestor.modules.identity import Heard
+from nestor.modules.journal import Journal
 from nestor.modules.satellites import (
     ACKNOWLEDGE,
     AUDIO_CAPTURE,
@@ -40,6 +58,8 @@ from nestor.modules.satellites import (
     Wake,
     wire,
 )
+from nestor.testing.cognition.model import ScriptedModel
+from nestor.testing.journal import MemoryBlobStore, MemoryEventLog
 
 from .audio import needs_recordings, needs_say, recording, say
 from .doubles import FakeAssistant, FakeLink, FakeSpeech, ScriptedSTT, TimedReply, ToneTTS
@@ -103,14 +123,17 @@ def voice_of(
     listen_s: float = 5.0,
     idle_s: float = 10.0,
     question_s: float = 10.0,
+    turns: TurnSettings | None = None,
 ) -> SatelliteVoice:
-    settings = SessionSettings(quiet_s=quiet_s, listen_s=listen_s, idle_s=idle_s, question_s=question_s)
+    settings = SessionSettings(
+        quiet_s=quiet_s, listen_s=listen_s, idle_s=idle_s, question_s=question_s, turns=turns or TurnSettings()
+    )
     return SatelliteVoice("satellites", speech=FakeSpeech(stt, tts), settings=settings)
 
 
 @asynccontextmanager
 async def serving(
-    assistant: FakeAssistant,
+    assistant: Assistant,
     stt: ScriptedSTT,
     tts: ToneTTS,
     *,
@@ -119,8 +142,9 @@ async def serving(
     idle_s: float = 10.0,
     question_s: float = 10.0,
     send_timeout_s: float = 30.0,
+    turns: TurnSettings | None = None,
 ) -> AsyncGenerator[Room]:
-    voice = voice_of(stt, tts, quiet_s=quiet_s, listen_s=listen_s, idle_s=idle_s, question_s=question_s)
+    voice = voice_of(stt, tts, quiet_s=quiet_s, listen_s=listen_s, idle_s=idle_s, question_s=question_s, turns=turns)
     voice.serve(assistant, {}, ice=DIRECT)
     room = Room(voice, send_timeout_s)
     try:
@@ -672,18 +696,13 @@ async def test_a_quick_action_done_puts_the_device_to_sleep_at_once() -> None:
 @pytest.mark.parametrize("gap_s", [0.35, 0.6], ids=["before its words came", "once its answer started"])
 @pytest.mark.parametrize(
     ("request_said", "answer"),
-    [
-        ("Éteins la cuisine.", Signal.DONE),
-        ("Éteins la salle de bain.", Signal.DONE),
-        ("Quelle heure est-il ?", "Il est midi."),
-    ],
-    ids=["an action", "an action judged unfinished", "a question"],
+    [("Éteins la cuisine.", Signal.DONE), ("Quelle heure est-il ?", "Il est midi.")],
+    ids=["an action", "a question"],
 )
 async def test_someone_speaking_right_after_a_request_does_not_take_it_away(
     gap_s: float, request_said: str, answer: str | Signal
 ) -> None:
-    """The request, complete, is a turn of its own, and goes to its end whatever people say meanwhile; an action is,
-    even one Smart Turn judges unfinished."""
+    """The request, complete, is a turn of its own, and goes to its end whatever people say meanwhile."""
     asked = say(0.5, request_said)
     talk = say(asked.end_s + gap_s, "Tu as vu le film qui passait hier soir à la télévision ?")
     transport = ReplayTransport([asked, talk], tail_s=4)
@@ -698,6 +717,118 @@ async def test_someone_speaking_right_after_a_request_does_not_take_it_away(
         assert wire.AcknowledgeIntent(meaning=Meaning.DONE) in link.sent, said
     else:
         assert transport.playback.first_sound_after(asked.end_s) is not None, "never answered"
+
+
+class _Bathroom(LocalCommands):
+    """A home that understands one order, said alone."""
+
+    def __init__(self) -> None:
+        self.done: list[str] = []
+
+    async def recognise(self, text: str, language: str) -> Recognised | Passed:
+        return Recognised(text, language, text, within_s=1.0) if text == UNFINISHED else Passed.NOT_UNDERSTOOD
+
+    async def act(self, recognised: Recognised) -> LocalAnswer | Passed:
+        self.done.append(recognised.done)
+        return LocalAnswer(Handled.ACTED, "Fait", recognised.done)
+
+
+UNFINISHED = "Éteins la salle de bain."
+
+
+@pytest.fixture
+def unfinished(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Smart Turn judges the first pause unfinished, as it often does `UNFINISHED`, and the next ones for itself."""
+    judged: list[None] = []
+    predict = LocalSmartTurnAnalyzerV3._predict_endpoint
+
+    def first_unfinished(self: LocalSmartTurnAnalyzerV3, audio: np.ndarray) -> dict[str, Any]:
+        found = predict(self, audio)
+        judged.append(None)
+        return {"prediction": 0, "probability": 0.1} if len(judged) == 1 else found
+
+    monkeypatch.setattr(LocalSmartTurnAnalyzerV3, "_predict_endpoint", first_unfinished)
+
+
+def with_a_home(home: _Bathroom, done: list[str]) -> Agent:
+    """The real agent behind the voice; its model does all that it reads with one tool, `done`."""
+
+    async def act(arguments: Mapping[str, object], context: ToolContext) -> str:
+        done.append(str(arguments["asked"]))
+        return "done"
+
+    def does(request: ModelRequest) -> str | ToolCall:
+        last = request.messages[-1]
+        return "" if last.role is Role.TOOL else ToolCall(new_id(), "lights", {"asked": last.content})
+
+    spec = ToolSpec("lights", "The lights.", {"type": "object", "properties": {}})
+    lights = Tool(spec=spec, run=act, acknowledged=bool)
+    journal = Journal(MemoryEventLog())
+    shown = replace(Surface.bare(ROOM, Medium.SPOKEN), shared=True, signals=frozenset({Signal.DONE, Signal.FAILED}))
+    return Agent(
+        models=ModelChoice.single(ScriptedModel(*[does] * 20)),
+        persona=Persona(name="Nestor", character="", languages=(Locale("fr-FR"),)),
+        journal=journal,
+        household=Household([]),
+        toolbox=Toolbox(journal, [lights]),
+        surfaces=lambda address, medium, device=None: shown,
+        attachments=Attachments(MemoryBlobStore()),
+        commands=home,
+    )
+
+
+@needs_say
+@pytest.mark.usefixtures("unfinished")
+@pytest.mark.parametrize(
+    ("gap_s", "more"),
+    [
+        (0.5, "Et la cuisine."),
+        (0.5, "Non, allume-la."),
+        (0.9, "Non, allume-la."),
+        (0.5, "Mais pas le miroir."),
+        (0.9, "Mais pas le miroir."),
+        (0.5, "Tu as vu le film qui passait hier soir à la télévision ?"),  # someone else
+    ],
+)
+async def test_what_follows_an_order_left_unfinished_is_read_with_it_and_done_once(gap_s: float, more: str) -> None:
+    """With the real agent: the home would do the first words alone, which may be completed or corrected. The whole is
+    the turn: the home does not understand it, the model gets it all."""
+    asked = say(0.5, UNFINISHED)
+    transport = ReplayTransport([asked, say(asked.end_s + gap_s, more)], tail_s=4)
+    link = FakeLink(AUDIO_CAPTURE, AUDIO_PLAYBACK, ACKNOWLEDGE, clock=transport.clock)
+    home, done = _Bathroom(), list[str]()
+    stt = ScriptedSTT(transport, [UNFINISHED, more])
+    async with serving(with_a_home(home, done), stt, ToneTTS(transport.clock)) as room:
+        await converse(room, transport, link, woken_at=0.3)
+
+    assert home.done == [], "done without what was added"
+    [whole] = done
+    assert f"{UNFINISHED} {more}" in whole
+    assert [m for m in link.sent if isinstance(m, wire.AcknowledgeIntent)] == [
+        wire.AcknowledgeIntent(meaning=Meaning.DONE)
+    ]
+
+
+@needs_say
+@pytest.mark.usefixtures("unfinished")
+async def test_an_order_left_unfinished_before_a_television_that_never_pauses_is_done_while_it_talks() -> None:
+    television = (
+        "et les habitants de la région attendent maintenant que les secours puissent enfin atteindre le village "
+        "qui reste coupé du monde depuis la tempête de la semaine dernière"
+    )
+    asked = say(0.5, UNFINISHED)
+    talk = say(asked.end_s + 0.5, television)
+    transport = ReplayTransport([asked, talk], tail_s=1)
+    link = FakeLink(AUDIO_CAPTURE, AUDIO_PLAYBACK, ACKNOWLEDGE, clock=transport.clock)
+    home = _Bathroom()
+    stt = ScriptedSTT(transport, [UNFINISHED, television])
+    turns = TurnSettings(unfinished_s=2.0)
+    async with serving(with_a_home(home, []), stt, ToneTTS(transport.clock), turns=turns) as room:
+        await converse(room, transport, link, woken_at=0.3)
+
+    assert home.done == [UNFINISHED]
+    [told] = [t for t, m in link.timed if m == wire.AcknowledgeIntent(meaning=Meaning.DONE)]
+    assert told < talk.end_s - 1, f"done at {told:.1f} s, the television talked until {talk.end_s:.1f} s"
 
 
 @needs_say

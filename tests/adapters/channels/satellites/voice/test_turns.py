@@ -156,10 +156,13 @@ COMPLETE = EndOfTurnState.COMPLETE
 
 
 async def aggregated(
-    *frames: Frame, timeout_s: float = 5.0, at_a_pause: EndOfTurnState = EndOfTurnState.INCOMPLETE
+    *frames: Frame,
+    timeout_s: float = 5.0,
+    unfinished_s: float = 5.0,
+    at_a_pause: EndOfTurnState = EndOfTurnState.INCOMPLETE,
 ) -> Sequence[Frame]:
     """Every frame the user aggregator sends on, with the turn's end answered ahead (`AnticipatedTurnStop`)."""
-    stop = AnticipatedTurnStop(turn_analyzer=Analyzer(at_a_pause), timeout_s=timeout_s)
+    stop = AnticipatedTurnStop(turn_analyzer=Analyzer(at_a_pause), unfinished_s=unfinished_s, timeout_s=timeout_s)
     aggregator = UserTurns(
         stop,
         LLMUserAggregatorParams(
@@ -173,12 +176,15 @@ async def aggregated(
 
 
 async def turn_frames(
-    *frames: Frame, timeout_s: float = 5.0, at_a_pause: EndOfTurnState = EndOfTurnState.INCOMPLETE
+    *frames: Frame,
+    timeout_s: float = 5.0,
+    unfinished_s: float = 5.0,
+    at_a_pause: EndOfTurnState = EndOfTurnState.INCOMPLETE,
 ) -> list[Frame]:
     """The answers asked for, their withdrawals and the turns written once they ended."""
     return [
         f
-        for f in await aggregated(*frames, timeout_s=timeout_s, at_a_pause=at_a_pause)
+        for f in await aggregated(*frames, timeout_s=timeout_s, unfinished_s=unfinished_s, at_a_pause=at_a_pause)
         if isinstance(f, LLMContextFrame | LLMContextUserTurnFrame | UserTurnResponseCancelFrame)
         and not (isinstance(f, LLMContextUserTurnFrame) and f.speculation)
     ]
@@ -246,17 +252,6 @@ async def test_a_pause_waits_for_its_speech_to_be_transcribed_before_the_answer_
     assert said(frames) == ["ahead: Allume", "withdrawn", "ahead: Allume le salon", "ended: Allume le salon"]
 
 
-async def test_words_that_come_once_someone_speaks_again_are_answered_as_those_of_the_pause() -> None:
-    """Judged unfinished, what was said may still be a whole request: its answer does not wait for the next pause."""
-    frames = await turn_frames(
-        VADUserStartedSpeakingFrame(),
-        VADUserStoppedSpeakingFrame(),
-        VADUserStartedSpeakingFrame(),  # someone else, before its words came
-        _words("Éteins la salle de bain."),
-    )
-    assert said(frames)[0] == "ahead: Éteins la salle de bain."
-
-
 async def test_speech_again_without_new_words_is_answered_ahead_anew_at_the_next_pause() -> None:
     """Pipecat voids the answer when speech resumes: the same words are asked again at the next pause."""
     frames = await turn_frames(
@@ -318,6 +313,24 @@ async def test_an_answer_started_at_a_pause_that_the_turn_never_settles_is_withd
         VADUserStartedSpeakingFrame(), _words("Allume"), VADUserStoppedSpeakingFrame(), SleepFrame(0.3), timeout_s=0.1
     )
     assert said(frames)[:2] == ["ahead: Allume", "withdrawn"], "withdrawn before the session's end flushes the turn"
+
+
+async def test_a_television_that_talks_on_after_an_unfinished_sentence_does_not_keep_its_turn_open() -> None:
+    """The words so far are the turn's, in time; what goes on being said opens another."""
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        _words("Éteins la salle de bain."),
+        VADUserStoppedSpeakingFrame(),
+        VADUserStartedSpeakingFrame(),  # the television, which never pauses
+        *[frame for _ in range(6) for frame in (SleepFrame(0.1), SILENCE)],  # audio, during speech
+        InterimTranscriptionFrame("Et maintenant", "", ""),
+        VADUserStoppedSpeakingFrame(),
+        _final("Et maintenant la météo."),
+        SILENCE,
+        unfinished_s=0.3,
+    )
+    ends = [s for s in said(frames) if s.startswith("ended")]
+    assert ends == ["ended: Éteins la salle de bain.", "ended: Et maintenant la météo."]
 
 
 async def test_the_turn_open_as_the_device_falls_asleep_is_said_to_nobody() -> None:

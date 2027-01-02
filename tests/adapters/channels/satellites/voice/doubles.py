@@ -149,9 +149,9 @@ class FakeSpeech(Speech):
 
 
 class TimedReply(Reply):
-    """Streams `text` word by word after `ttft_s`, like a model, or only shows a signal when `text` is one, an action
-    recognised; remembers what it was told was heard. `then` answers what is added before any of it was heard.
-    `provisional`: the model starts at once, its words held back until it is confirmed, never said if it is dropped."""
+    """Streams `text` word by word after `ttft_s`, like a model, or only shows a signal when `text` is one;
+    remembers what it was told was heard. `then` answers what is added before any of it was heard. `provisional`: the
+    model starts at once, its words held back until it is confirmed, never said if it is dropped."""
 
     def __init__(
         self,
@@ -187,9 +187,6 @@ class TimedReply(Reply):
             yield word if i == 0 else f" {word}"
             await asyncio.sleep(self._token_interval_s)
         yield Answer(self.text)
-
-    async def recognised(self) -> bool:
-        return isinstance(self.text, Signal)
 
     async def interrupt(self, heard: str) -> None:
         if not self.confirmed:

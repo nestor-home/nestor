@@ -33,8 +33,7 @@ OGG = b"OggS"  # how an OGG recording starts
 class ScriptedReply(Reply):
     """Signals the message heard where its surface shows it (`heard`), then gives `text` word by word, as a spoken
     reply does, then whole as one message, with `attachments`; stops as soon as it is interrupted. `ending`: what it
-    signals then, as the agent does (`Signal.DONE`: an action recognised, done without a word; `Signal.FAILED`: no
-    answer could be written).
+    signals then, as the agent does (`Signal.DONE`: done without a word, `Signal.FAILED`: no answer could be written).
     `provisional`: nothing comes out of it until it is confirmed."""
 
     def __init__(
@@ -78,9 +77,6 @@ class ScriptedReply(Reply):
         if self._ending is not None:
             yield self._ending
 
-    async def recognised(self) -> bool:
-        return self._ending is Signal.DONE
-
     async def interrupt(self, heard: str) -> None:
         if not self.confirmed:
             await self.drop()
@@ -109,8 +105,6 @@ class ScriptedAssistant(Assistant):
     Every account is a household member unless `strangers` lists them; `voice`, when given, is what every speech
     handed to `hear` tells.
     """
-
-    reply_type: type[ScriptedReply] = ScriptedReply
 
     def __init__(
         self,
@@ -156,7 +150,7 @@ class ScriptedAssistant(Assistant):
         voiced = self._speaks and any(a.kind is AttachmentKind.VOICE for a in message.attachments)
         voice = Attachment(kind=AttachmentKind.VOICE, data=OGG + text.encode(), media_type="audio/ogg")
         attachments = ((voice,) if voiced else ()) + self._files
-        reply = self.reply_type(
+        reply = ScriptedReply(
             text,
             word_delay_s=self._word_delay_s,
             attachments=attachments,

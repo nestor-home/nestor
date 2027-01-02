@@ -88,20 +88,17 @@ class Reply(ABC):
 
     confirmed: bool = True  # an ordinary reply is; a provisional one once `confirm` is called
     dropped: bool = False  # a provisional reply `drop` was called on
+    stands: bool = False  # once continued: it is still said, before the reply to what was added
 
     async def continued(self, message: InboundMessage) -> "Reply | None":
         """More was said aloud, `message`, before anything of this answer was heard. Said to the assistant, the reply
         returned takes this one's place, which the channel stops reading and never interrupts: it answers both in the
         same turn, this one leaving nothing of itself in the conversation; or, when this one already acted, what it did
-        stands and goes to its end, and the other answers `message` after it. `None`: `message` was not said to the
-        assistant, which keeps it without an answer, and this one goes on. Only for the confirmed reply to a spoken
-        message, where the channel speaks it."""
+        stands and goes to its end, and the other answers `message` after it. In doubt whether `message` was said to the
+        assistant, one that acted still says its answer (`stands`), and the reply returned comes after it. `None`:
+        `message` was not said to the assistant, which keeps it without an answer, and this one goes on. Only for the
+        confirmed reply to a spoken message, where the channel speaks it."""
         raise NotImplementedError
-
-    async def recognised(self) -> bool:
-        """Whether what a provisional reply answers was recognised as an action to do, once known: evidence that the
-        message is complete as it stands, whatever follows it. Never for one heard aside; false once dropped."""
-        return False
 
     async def confirm(self) -> None:
         """The message a provisional reply answers is complete (`Assistant.respond`): it goes on as an ordinary reply,

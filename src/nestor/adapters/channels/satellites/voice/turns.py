@@ -9,15 +9,16 @@ does. VAD alone cannot tell them apart: the first transcribed words, or speech t
 
 The answer does not wait for Smart Turn: at each pause with words heard, it starts on them (`AnticipatedTurnStop`, a
 Pipecat speculation, as LiveKit's preemptive generation), held back until the turn ends with the same words, withdrawn
-if someone speaks again, says more, or the turn does not end in time. Withdrawn, it may still stand when its words are
-an action by themselves (`bridge.py`): Smart Turn judges some whole requests incomplete. It waits for the committed
-words, which come 0.19 s after the pause (the `replies` bench): the transcription's partial words, there before them,
-were wrong two times in five, and answering them gained nothing for half again as many calls to the model.
+if someone speaks again, says more, or the turn does not end in time. It waits for the committed words, which come
+0.19 s after the pause (the `replies` bench): the transcription's partial words, there before them, were wrong two
+times in five, and answering them gained nothing for half again as many calls to the model.
 
 A sentence Smart Turn judges complete at a pause closes its turn there, though its committed words come a little later:
 speech that starts meanwhile, anyone's, waits for them (`UserTurns`), then opens a turn of its own. After a pause in a
-sentence left unfinished, speech goes on with the turn. A turn only says when someone speaks: what it does to an answer
-on its way is the bridge's to decide (`bridge.py`), so it never interrupts the pipeline by itself.
+sentence left unfinished, speech goes on with the turn, anyone's: for `unfinished_s` at most, since a television never
+stops. The turn then ends on the words it has, as at a pause, and what is being said opens another. A turn only says
+when someone speaks: what it does to an answer on its way is the bridge's to decide (`bridge.py`), so it never
+interrupts the pipeline by itself.
 
 A device falling asleep (`WakeFrame`) ends the turn open, and no turn opens until it wakes: what was heard is said to
 nobody, so none of it reaches the first turn of the next wake.
@@ -130,10 +131,13 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
 
 
 class TurnStop(TurnAnalyzerUserTurnStopStrategy):
-    """Smart Turn ends the turn, and so does the device falling asleep."""
+    """Smart Turn ends the turn, and so does the device falling asleep. One left unfinished at a pause is `overdue`
+    once `unfinished_s` passed since: the next pause ends it, whatever Smart Turn says."""
 
-    def __init__(self, *, turn_analyzer: BaseTurnAnalyzer) -> None:
+    def __init__(self, *, turn_analyzer: BaseTurnAnalyzer, unfinished_s: float) -> None:
         super().__init__(turn_analyzer=turn_analyzer)
+        self._unfinished_s = unfinished_s
+        self._ends_by = math.inf  # on the loop's clock, once left unfinished
         self._in_turn = False
         self._paused_at = -math.inf  # the turn's last pause, on the loop's clock
 
@@ -143,9 +147,13 @@ class TurnStop(TurnAnalyzerUserTurnStopStrategy):
         awaited = self._in_turn and self._turn_complete and not self._transcript_finalized
         return awaited and asyncio.get_running_loop().time() < self._paused_at + WORDS_S
 
+    @property
+    def overdue(self) -> bool:
+        return self._in_turn and asyncio.get_running_loop().time() >= self._ends_by
+
     async def handle_user_turn_started(self) -> None:
         await super().handle_user_turn_started()
-        self._in_turn = True
+        self._in_turn, self._ends_by = True, math.inf
 
     async def handle_user_turn_stopped(self) -> None:
         self._in_turn = False
@@ -155,6 +163,12 @@ class TurnStop(TurnAnalyzerUserTurnStopStrategy):
         if isinstance(frame, VADUserStoppedSpeakingFrame):
             self._paused_at = asyncio.get_running_loop().time()
         result = await super().process_frame(frame)
+        if isinstance(frame, VADUserStoppedSpeakingFrame) and self._in_turn:
+            if self.overdue:
+                self._ends_by = math.inf
+                await self.report_user_turn_stopped()
+            elif not self._turn_complete:
+                self._ends_by = min(self._ends_by, self._paused_at + self._unfinished_s)
         if isinstance(frame, WakeFrame) and not frame.awake:
             await self.report_user_turn_stopped()
         return result
@@ -166,17 +180,16 @@ class AnticipatedTurnStop(TurnStop):
     At each pause with words heard in the turn, it starts a speculation on them: the user aggregator sends a
     speculative `LLMContextFrame` with the turn so far, which the assistant answers provisionally. The turn's end
     confirms it when no other words came meanwhile (`NormalizedMatch`, as Pipecat's eager end of turn): no second
-    inference runs. Words that come once speech started again are still the pause's, and start one too: what was asked
-    there may stand without the rest. Speech again, more words, or no end within `timeout_s` withdraw it
+    inference runs. Speech again, more words, or no end within `timeout_s` withdraw it
     (`UserTurnResponseCancelFrame`); a turn that ends on other words is answered as usual.
     """
 
-    def __init__(self, *, turn_analyzer: BaseTurnAnalyzer, timeout_s: float) -> None:
-        super().__init__(turn_analyzer=turn_analyzer)
+    def __init__(self, *, turn_analyzer: BaseTurnAnalyzer, unfinished_s: float, timeout_s: float) -> None:
+        super().__init__(turn_analyzer=turn_analyzer, unfinished_s=unfinished_s)
         self._timeout_s = timeout_s
         self._match = NormalizedMatch()
-        self._paused = False  # the turn is at a pause, or the words said before its last one are still to come
-        self._transcribed = False  # the speech before that pause was transcribed: the words are the turn's so far
+        self._paused = False  # the turn is at a pause
+        self._transcribed = False  # the speech before the pause was transcribed: the words are the turn's so far
         self._parts: list[TextPartForConcatenation] = []  # what was transcribed in this turn
         self._speculated: str | None = None  # the words of the speculation in flight
         self._timer: asyncio.Task[None] | None = None
@@ -202,8 +215,7 @@ class AnticipatedTurnStop(TurnStop):
             self._parts.append(TextPartForConcatenation(frame.text, frame.includes_inter_frame_spaces))
         await super().process_frame(frame)
         if isinstance(frame, VADUserStartedSpeakingFrame):
-            self._paused = self._paused and not self._transcribed
-            self._transcribed = False
+            self._paused = self._transcribed = False
             await self._take()  # speaking again: the turn was not over, and the turn itself withdrew the answer
         elif isinstance(frame, VADUserStoppedSpeakingFrame):
             self._paused = True
@@ -211,8 +223,6 @@ class AnticipatedTurnStop(TurnStop):
         elif isinstance(frame, TranscriptionFrame | TranscriptionFinalizedFrame):
             self._transcribed = True
             await self._speculate()
-            if self._paused and self._vad_user_speaking:  # the pause is over, and its words came
-                self._paused = self._transcribed = False
         elif isinstance(frame, UserTurnResponseCancelFrame):
             await self._take()  # withdrawn (by this strategy, or the turn): nothing more to withdraw
 
@@ -262,7 +272,9 @@ class UserTurns(LLMUserAggregator):
 
     What starts once `stop` is `closing` is held back from the turn, in order, until the turn ended or its words are
     known to hold nothing more, `WORDS_S` after its pause at most; the transcription, which hears the voice activity
-    upstream, never waits. Words that come meanwhile are the turn's: the next speech is only transcribed after them."""
+    upstream, never waits. Words that come meanwhile are the turn's: the next speech is only transcribed after them.
+
+    A turn `overdue` while someone speaks is given the pause that ends it: Pipecat ends none during speech."""
 
     def __init__(self, stop: TurnStop, params: LLMUserAggregatorParams) -> None:
         super().__init__(LLMContext(), params=params)
@@ -277,6 +289,8 @@ class UserTurns(LLMUserAggregator):
             self._held.append(frame)
         else:
             await super().process_frame(frame, direction)
+        if self._stop_strategy.overdue:
+            await super().process_frame(VADUserStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM)
         await self._give_back()
 
     def _waits_for_the_turn(self, frame: Frame) -> bool:
@@ -299,9 +313,11 @@ def user_turns(settings: TurnSettings) -> UserTurns:
     not to anticipate), and one per finished turn that no speculation answered."""
     analyzer = LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=settings.incomplete_stop_s))
     stop = (
-        AnticipatedTurnStop(turn_analyzer=analyzer, timeout_s=settings.speculation_s)
+        AnticipatedTurnStop(
+            turn_analyzer=analyzer, unfinished_s=settings.unfinished_s, timeout_s=settings.speculation_s
+        )
         if settings.anticipate
-        else TurnStop(turn_analyzer=analyzer)
+        else TurnStop(turn_analyzer=analyzer, unfinished_s=settings.unfinished_s)
     )
     return UserTurns(
         stop,
