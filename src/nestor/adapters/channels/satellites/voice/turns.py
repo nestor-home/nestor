@@ -132,7 +132,8 @@ class BackchannelAwareStart(BaseUserTurnStartStrategy):
 
 class TurnStop(TurnAnalyzerUserTurnStopStrategy):
     """Smart Turn ends the turn, and so does the device falling asleep. One left unfinished at a pause is `overdue`
-    once `unfinished_s` passed since: the next pause ends it, whatever Smart Turn says."""
+    once `unfinished_s` passed without another: it ends there, whatever Smart Turn says. Each hesitation starts the
+    wait again, so that a long dictation is heard whole."""
 
     def __init__(self, *, turn_analyzer: BaseTurnAnalyzer, unfinished_s: float) -> None:
         super().__init__(turn_analyzer=turn_analyzer)
@@ -168,7 +169,7 @@ class TurnStop(TurnAnalyzerUserTurnStopStrategy):
                 self._ends_by = math.inf
                 await self.report_user_turn_stopped()
             elif not self._turn_complete:
-                self._ends_by = min(self._ends_by, self._paused_at + self._unfinished_s)
+                self._ends_by = self._paused_at + self._unfinished_s
         if isinstance(frame, WakeFrame) and not frame.awake:
             await self.report_user_turn_stopped()
         return result

@@ -333,6 +333,26 @@ async def test_a_television_that_talks_on_after_an_unfinished_sentence_does_not_
     assert ends == ["ended: Éteins la salle de bain.", "ended: Et maintenant la météo."]
 
 
+async def test_a_long_dictation_with_hesitations_is_one_turn() -> None:
+    """Each hesitation comes in time, though the whole lasts longer than one may."""
+    hesitation = (VADUserStoppedSpeakingFrame(), SleepFrame(0.3), VADUserStartedSpeakingFrame(), SILENCE)
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        _words("Dis à Ana de passer"),
+        *hesitation,
+        _words("à la pharmacie"),
+        *hesitation,
+        _words("avant"),
+        *hesitation,
+        _final("midi"),
+        VADUserStoppedSpeakingFrame(),
+        SILENCE,
+        unfinished_s=0.8,
+    )
+    ends = [s for s in said(frames) if s.startswith("ended")]
+    assert ends == ["ended: Dis à Ana de passer à la pharmacie avant midi"]
+
+
 async def test_the_turn_open_as_the_device_falls_asleep_is_said_to_nobody() -> None:
     """A television talking on as the device sleeps: its turn ends there, and none of its words, even transcribed
     late, reach the first turn of the next wake."""
