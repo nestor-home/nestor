@@ -67,7 +67,7 @@ class ToolContext:
     that opened the turn continues, for what the tool starts that comes back later; `shared`, whether it is said
     through a device anyone at home may use, which vouches for the place, so for what is asked there, never for what
     it only overheard (`aside`); `sees`, whether the model answering looks at pictures (only then is a tool that
-    `looks` offered)."""
+    `looks` offered); `device`, the one that heard it (`InboundMessage.device`)."""
 
     address: Address
     speaker: Speaker = _NOBODY
@@ -79,6 +79,7 @@ class ToolContext:
     shared: bool = False  # the turn's surface is a device anyone at home may use (`Surface.shared`): a satellite
     aside: bool = False  # heard there without being said to the assistant for sure (`InboundMessage.aside`)
     sees: bool = False
+    device: str | None = None
 
     @property
     def person(self) -> PersonId | None:
@@ -93,6 +94,16 @@ class ToolContext:
     def live(self) -> bool:
         """A conversation the person takes part in on their own account: what they write there is theirs."""
         return self.speaker.by is Identified.ACCOUNT and self.person is not None and self.exchange is not None
+
+
+def ask_who(context: ToolContext) -> str:
+    """What to do when a call needs to know who asks: on a shared device they can say it, and the call goes again."""
+    if not context.shared:
+        return "you do not know who is writing: say you cannot"
+    return (
+        "ask who is asking, record it with speaker_is, then call again; if they are not of the household, say "
+        "you cannot"
+    )
 
 
 @dataclass(frozen=True, slots=True)

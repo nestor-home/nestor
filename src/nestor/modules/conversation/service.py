@@ -228,7 +228,7 @@ class Agent(Assistant, Component):
         """`surfaces` tells where the assistant speaks at an address, through a medium, on the device a turn came from
         (`Channel.surface`; bare without it); `presence`
         who of the household is home. `speakers` tells who speaks on shared devices (with recognised voices when it has
-        them); its tools and guidance belong in `toolbox` and `context`. `mentions` finds what a message names with
+        them); its tools belong in `toolbox`. `mentions` finds what a message names with
         `@`. `attachments` keeps the files sent with messages and records answers to voice messages. `commands`, the
         home system's own assistant, handles first the requests it serves. `addressed` decides whether what is heard
         aside was said to the assistant, while the answer is written, which waits for it (`AddressedCheck`)."""
@@ -243,8 +243,8 @@ class Agent(Assistant, Component):
         self.household, self.toolbox = household, toolbox
         self.speakers = speakers or Speakers(journal, household)
         self.mentions = mentions or Mentions()
-        # who speaks and what they name: the agent's own concerns, on every turn
-        self._context = (self.speakers, self.mentions, *context)
+        # what people name: the agent's own concern, on every turn
+        self._context = (self.mentions, *context)
         self.attachments = attachments
         self.settings = settings or AgentSettings()
         self.commands = commands
@@ -762,6 +762,7 @@ class AgentReply(Reply):
             shared=self._surface.shared,
             aside=isinstance(opening, InboundMessage) and opening.aside and not self._said_to_it,
             sees=self._agent.models.of(self._medium).vision,
+            device=opening.device if isinstance(opening, InboundMessage) else None,
         )
 
     def _attribute(self) -> None:

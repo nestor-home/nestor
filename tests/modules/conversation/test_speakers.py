@@ -6,7 +6,7 @@ import json
 from nestor.core import PersonId
 from nestor.modules.channels import Address, Medium
 from nestor.modules.cognition.model import ModelRequest, ToolCall
-from nestor.modules.cognition.tools import ToolContext, ToolFailed
+from nestor.modules.cognition.tools import ToolContext
 from nestor.modules.conversation import Conversations, SpeakerDeclared, Speakers, UserTurn
 from nestor.modules.household import Account, Household, Person
 from nestor.modules.identity import (
@@ -56,7 +56,6 @@ async def test_on_a_satellite_whoever_speaks_is_answered_as_someone_at_home(make
     assert (
         "in the room salon" in instructions and "Who is speaking: someone at home; you do not know who" in instructions
     )
-    assert "first ask who it is" in instructions, "the agent asks when the answer depends on who it is"
 
 
 async def test_an_account_says_who_writes(make_agent: MakeAgent, journal) -> None:
@@ -172,7 +171,7 @@ async def test_a_name_said_is_kept_with_the_voice_of_the_turn_it_was_said_in(jou
 
     declaring = await say(tagged("lea", take=1))
     await say(tagged("guest", take=1))
-    [tool] = [t for t in found.tools() if t.name == "speaker_is"]
+    [tool] = found.tools_for(ToolContext(address=VOICE, shared=True))
     await tool.run(
         {"person": "lea"}, ToolContext(address=VOICE, speaker=Speaker.unknown(), exchange=declaring.exchange)
     )
@@ -226,7 +225,7 @@ async def test_saying_who_speaks_takes_back_what_a_mistaken_voice_taught(journal
     found.remember(message("Coucou", VOICE, heard=heard), said)
     await found.close()
     assert voices.status(MATHIS.id).learned == 1
-    [tool] = [t for t in found.tools() if t.name == "speaker_is"]
+    [tool] = found.tools_for(ToolContext(address=VOICE, shared=True))
     unknown = ToolContext(address=VOICE, speaker=Speaker.unknown(), exchange=turn.exchange)
     await tool.run({"person": "lea"}, unknown)
     assert voices.status(MATHIS.id).learned == 0
@@ -250,34 +249,18 @@ async def test_a_name_said_takes_back_only_what_its_own_voice_taught(make_agent:
     assert (voices.status(MATHIS.id).learned, voices.status(PersonId("hugo")).learned) == (1, 0)
 
 
-async def test_an_account_needs_no_declaration(journal) -> None:
-    from nestor.modules.cognition.tools import ToolContext
-
-    [tool] = [t for t in speakers(journal).tools() if t.name == "speaker_is"]
-    try:
-        await tool.run(
-            {"person": "lea"}, ToolContext(address=Address("telegram", "7"), speaker=Speaker.account(LEA.id))
-        )
-    except ToolFailed as refused:
-        assert "already says who" in str(refused)
-    else:
-        raise AssertionError("an account cannot be overridden by a name")
-
-
-async def test_a_voice_is_never_recorded_through_the_agent_which_tells_where_it_is(
-    make_agent: MakeAgent, journal
-) -> None:
-    """Recording a voice is the person's own act, from their account: no tool starts it, whatever the device."""
-    model = ScriptedModel("Depuis ton compte.")
+async def test_who_speaks_is_only_recorded_on_a_shared_device(make_agent: MakeAgent, journal) -> None:
+    """An account already says who writes, and a voice is never recorded through the agent, whatever the device."""
+    model = ScriptedModel("Bonjour.", "Depuis ton compte.")
     agent = make_agent(model=model, household=HOME, speakers=speakers(journal, await voices_of(journal)))
-    assert [t.name for t in agent.speakers.tools()] == ["speaker_is"]
+    await agent.respond(message("Salut", sender="7")).collect()
     await agent.respond(message("Enregistre ma voix", VOICE)).collect()
-    assert "records it from their own account in the admin" in model.requests[0].messages[0].text
+    written, said = ({t.name for t in r.tools} for r in model.requests)
+    assert said - written == {"speaker_is"}
 
 
 async def test_without_voices_there_is_nothing_to_hear(make_agent: MakeAgent, journal) -> None:
     agent = make_agent(household=HOME, speakers=speakers(journal))
-    assert [t.name for t in agent.speakers.tools()] == ["speaker_is"]
     assert await agent.hear(VOICE, tagged("lea")) is None and agent.voice_wait_s is None
 
 

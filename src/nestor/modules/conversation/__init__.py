@@ -22,7 +22,6 @@ from nestor.modules.conversation.events import (
     UserTurn,
 )
 from nestor.modules.conversation.mentions import Mentions
-from nestor.modules.conversation.notes import RunningNotes
 from nestor.modules.conversation.persona import Instructions, Persona
 from nestor.modules.conversation.ports import (
     ContextProvider,
@@ -100,7 +99,6 @@ __all__ = [
     "Persona",
     "Recognised",
     "ReplyPhase",
-    "RunningNotes",
     "Sections",
     "Silence",
     "Situation",

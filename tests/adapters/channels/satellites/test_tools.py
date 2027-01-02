@@ -136,7 +136,7 @@ async def test_a_device_offers_its_tools_in_its_room_only_with_the_risk_it_decla
         assert house.toolbox.specs() == ()
         [look, temperature] = DeviceTools(house.links).tools_for(KITCHEN)
         assert (look.risk, temperature.risk) == (Risk.WRITE, Risk.READ)
-        assert look.spec.parameters == LOOK.parameters and look.spec.description == LOOK.description
+        assert look.spec.parameters == LOOK.parameters and look.spec.description.startswith(LOOK.description)
 
 
 async def test_a_device_whose_tools_were_withheld_offers_none() -> None:
@@ -229,3 +229,16 @@ async def test_a_tool_two_devices_of_a_room_declare_runs_on_the_first_by_id_whic
             await answered(robot_socket, output="up")
             assert (await asyncio.wait_for(running, 5)).ok
         assert "device_look_toward of cuisine now runs on robot-cuisine, not enceinte-cuisine" in caplog.text
+
+
+async def test_a_tool_two_devices_of_a_room_declare_runs_on_the_one_the_person_speaks_through() -> None:
+    robot = replace(CUISINE, id="robot-cuisine")  # after enceinte-cuisine
+    looks = replace(TOOLED, device=replace(TOOLED.device, id=robot.id), tools=(LOOK,))
+
+    async with home() as house:
+        robot_socket = await house.link(robot, looks)
+        speaker = await house.link()
+        through_it = replace(KITCHEN, device=robot.id)
+        running = asyncio.create_task(house.toolbox.call(ToolCall("m-1", "device_look_toward", UP), through_it))
+        await answered(robot_socket, output="up")
+        assert (await asyncio.wait_for(running, 5)).output == "up" and not calls(speaker)

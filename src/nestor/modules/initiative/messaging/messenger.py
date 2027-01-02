@@ -76,7 +76,7 @@ class Messenger(Component):
             return (
                 f"{sender.name} asked you to pass this on to {person.name}: {message.text}\n"
                 f"Tell it, nothing else. What {person.name} says back about it, you pass on to {sender.name} with "
-                "message_person."
+                "message_person, in their own words."
             )
         if sender is None and message.origin is not None:  # someone at home nobody knows, on a shared device
             place = message.origin.conversation

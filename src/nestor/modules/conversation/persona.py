@@ -11,30 +11,33 @@ from nestor.modules.conversation.types import SILENT, Elsewhere, Situation
 from nestor.modules.household import Person
 from nestor.modules.identity import Identified
 
-SPOKEN = """Everything you write is spoken aloud. Answer briefly: one or two sentences unless asked to explain.
-Start with a very short sentence (three to six words): the voice only starts once it is complete.
-Never use Markdown, lists, URLs or emoji."""
+SPOKEN = """Everything you write is spoken aloud. Answer briefly: one or two sentences, unless asked to explain. Start \
+with a very short sentence (three to six words). No Markdown, lists, URLs or emoji."""
 
 WRITTEN = """You are writing in a chat. Be concise and natural; light formatting only when it helps."""
 
 ENGLISH = Locale("en")
 
-HONESTY = """Never claim something was done without its result. If you cannot do something, say so plainly."""
+TOOLS = """Before a tool they wait for (a search, a lookup), write three words at most, to the person; before an \
+action or a reaction, nothing. Once you have a result, say what matters of it, and never that something was done \
+unless it says so."""
 
-NOTIFICATIONS = f"""Some messages are notifications, marked [Notification, …]: what comes back to you by itself, a \
-task's result, an alert that rang, a message to pass on. Answer one as a message of yours to the person it is for, \
-unprompted: briefly, in your own words, never with internal identifiers. Do what it asks with your tools first: only \
-your last message reaches them, so never announce what you are about to do. If there is nothing they need to know (a \
-check that found nothing, a result that changes nothing for them), answer {SILENT} followed by the reason in a few \
-words, and nothing else: nothing is sent, the reason is kept. Write {SILENT} exactly so, in English, whatever language \
-you write in."""
+KEEP_SILENT = f"answer {SILENT} (the marker as it is, never translated) and the reason in a few words, nothing else"
+
+NOTIFIED = """Nobody spoke to you: this turn opens with a notification, what comes back to you by itself (a task's \
+result, an alert that rang, a message to pass on). Write to the person it is for, as a message of yours: briefly, in \
+your own words, without internal identifiers. Only your last message reaches them."""
+
+ACT_FIRST = "If it asks you to do something, do it with your tools first."
+
+NOTHING_TO_TELL = f"""If there is nothing they need to know (a check that found nothing, a result that changes nothing \
+for them), {KEEP_SILENT}."""
 
 MUST_TELL = f"""What opens this turn must reach them, whatever they asked to hear about: tell them, in a message of \
 yours. {SILENT} is not an answer here."""
 
-OVERHEARD = f"""This satellite keeps listening after your answer, so you may hear people in the room talking to each \
-other. When what you hear is not said to you, answer {SILENT} followed by the reason in a few words, and nothing else: \
-nothing is said. Write {SILENT} exactly so, in English."""
+OVERHEARD = f"""This satellite kept listening after your answer, so you may hear people in the room talking to each \
+other. When what you hear is not said to you, {KEEP_SILENT}."""
 
 FILES_GO = """These files go with your answer, sent with it: {names}. Mention them as attached, never as something \
 to fetch elsewhere."""
@@ -90,8 +93,9 @@ class Persona:
         turn: tuple[str, ...] = (),
     ) -> Instructions:
         local = now.astimezone(ZoneInfo(self.timezone))
-        names = ", ".join(p.name for p in people)
+        names = ", ".join(f"{p.name} ({p.id})" for p in people)
         surface = situation.surface
+        spoken = surface.medium is Medium.SPOKEN
         return Instructions(
             stable=_joined(
                 f"Your name is {self.name}: you are the assistant of this household.",
@@ -99,13 +103,12 @@ class Persona:
                 self.character.strip(),
                 f"The household speaks {', '.join(self.languages)}. Answer in the language the person speaks or writes "
                 f"to you, {self.locale} unless they use another one; what you say before using a tool too.",
-                SPOKEN if surface.medium is Medium.SPOKEN else WRITTEN,
+                SPOKEN if spoken else WRITTEN,
                 surface.style.strip(),
-                HONESTY,
-                NOTIFICATIONS,
+                TOOLS,
                 *guidance,
             ),
-            household=_joined(f"The household: {names}." if names else "", *household),
+            household=_joined(f"The household, each with their id: {names}." if names else "", *household),
             turn=_joined(
                 f"Now: {local:%A %d %B %Y, %H:%M} ({self.timezone}).",
                 _where(surface),
@@ -114,23 +117,16 @@ class Persona:
                 situation.home or "",
                 _elsewhere(situation.elsewhere, now),
                 *turn,
+                NOTIFIED if situation.unprompted else "",
             ),
         )
 
 
 def _where(surface: Surface) -> str:
-    """Through what the assistant speaks now, what it can do there and how it stands."""
+    """Through what the assistant speaks now, and what it can do there."""
     how = "speaking aloud" if surface.medium is Medium.SPOKEN else "writing"
-    lines = [f"Where you are: {how} through {_place(surface)}."]
-    if surface.shared:
-        lines.append("Anyone at home may use it: it tells the place, never who speaks.")
-    if surface.abilities:
-        lines.append(f"It can {', '.join(surface.abilities)}.")
-    if surface.tools:
-        lines.append(f"Tools of the devices there: {', '.join(surface.tools)}.")
-    if surface.state:
-        lines.append(f"It is {', '.join(surface.state)}.")
-    return " ".join(lines)
+    can = f" It can {', '.join(surface.abilities)}." if surface.abilities else ""
+    return f"Where you are: {how} through {_place(surface)}.{can}"
 
 
 def _speaking(situation: Situation) -> str:

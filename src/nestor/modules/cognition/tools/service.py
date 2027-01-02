@@ -15,7 +15,15 @@ from nestor.modules.cognition.model import ToolCall, ToolSpec
 from nestor.modules.cognition.tools.events import ToolCalled, ToolCompleted, ToolDeferred, ToolReturned
 from nestor.modules.cognition.tools.ports import InWriting, ToolProvider
 from nestor.modules.cognition.tools.results import Results
-from nestor.modules.cognition.tools.types import Made, Risk, Tool, ToolContext, ToolFailed, ToolOutput
+from nestor.modules.cognition.tools.types import (
+    Made,
+    Risk,
+    Tool,
+    ToolContext,
+    ToolFailed,
+    ToolOutput,
+    ask_who,
+)
 from nestor.modules.journal import BlobStore, FileRef, Journal
 
 logger = logging.getLogger(__name__)
@@ -268,7 +276,7 @@ class Toolbox(Component):
             raise ToolFailed(f"missing arguments: {', '.join(missing)}")
         arguments = call.arguments
         if tool.owner is not None and context.person != tool.owner:
-            who = "ask who is asking first" if context.person is None else f"only {tool.owner} may use it"
+            who = ask_who(context) if context.person is None else f"only {tool.owner} may use it"
             raise ToolFailed(f"this belongs to {tool.owner}: {who}")
         risk = tool.risk_of(arguments)
         if risk is Risk.RESTRICTED and context.shared and not confirmed:
@@ -290,7 +298,7 @@ class Toolbox(Component):
 
     async def _confirm(self, call: ToolCall, tool: Tool, context: ToolContext) -> ToolOutput:
         if context.person is None and context.asked:  # someone is there: they may say who they are
-            raise ToolFailed("this is sensitive: ask who is asking, then they confirm it on their account")
+            raise ToolFailed(f"this is sensitive, they confirm it on their own account: {ask_who(context)}")
         if self.in_writing is None:
             raise ToolFailed("this is sensitive and cannot be confirmed from here: it needs the person's own account")
         return await self.in_writing.confirm(call, context, about=tool.spec.description)

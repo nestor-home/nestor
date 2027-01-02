@@ -4,7 +4,7 @@ person who speaks something on one of their own channels, and where that person 
 from collections.abc import Iterable, Mapping, Sequence
 
 from nestor.modules.cognition.model import ToolSpec
-from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
+from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider, ask_who
 from nestor.modules.conversation import (
     ContextProvider,
     Layer,
@@ -16,15 +16,6 @@ from nestor.modules.conversation import (
 )
 from nestor.modules.household import Household, Person, Reach
 from nestor.modules.initiative.messaging.book import MessageBook
-
-HOW_TO_MESSAGE = (
-    'To tell someone of the household something, now or for someone else ("ask her what she wants for '
-    'dinner"), call message_person: it reaches them where they are (aloud in their room, or in writing), unless a '
-    "channel or writing is asked for. What they say back about it, you pass on to whoever asked the same way, in their "
-    "own words: quote what they said, tone included, rather than tidying it up. To send the person you talk with "
-    'something on one of their own channels ("send me that on my phone"), call send_to. Confirm briefly once it is '
-    "sent; you will hear if it could not get through."
-)
 
 
 class MessageTools(ToolProvider, ContextProvider, MentionSource):
@@ -65,7 +56,13 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
         }
         return (
             Tool(
-                spec=ToolSpec("message_person", "Tell someone of the household something, now.", send),
+                spec=ToolSpec(
+                    "message_person",
+                    "Tell or ask someone of the household something, at once (at a later time: create_alert), for "
+                    "whoever asks you to, known or not. It reaches them where they are, aloud or in writing; you will "
+                    "hear if it could not get through.",
+                    send,
+                ),
                 run=self._send,
                 risk=Risk.WRITE,
             ),
@@ -77,10 +74,6 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
                 risk=Risk.WRITE,
             ),
         )
-
-    def guidance(self) -> str:
-        names = ", ".join(f"{p.name} ({p.id})" for p in self.household.people)
-        return f"{HOW_TO_MESSAGE}\nThe people you can reach: {names}."
 
     async def context(self, turn: TurnContext) -> Sections:
         """Where the person who speaks reads you, by channel: what they may ask something sent to."""
@@ -94,7 +87,7 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
     async def _send_to(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
         """What the person who speaks asks to have on one of their own channels: written there, wherever they are."""
         if context.person is None:
-            raise ToolFailed("you do not know who you are talking with: ask who it is first")
+            raise ToolFailed(f"you do not know whose channels: {ask_who(context)}")
         return await self._send({**arguments, "person": context.person}, context)
 
     async def _send(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
