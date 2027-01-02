@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.27.0](https://github.com/nestor-home/nestor/compare/v0.26.0...v0.27.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* a request goes to its end, and a quick action ends the exchange ([#424](https://github.com/nestor-home/nestor/issues/424))
+
+### Features
+
+* a request goes to its end, and a quick action ends the exchange ([#424](https://github.com/nestor-home/nestor/issues/424)) ([313314c](https://github.com/nestor-home/nestor/commit/313314c45df7af57c38a3ddd432210286e45fe93))
+
+
+### Bug Fixes
+
+* **deps:** update dependency @tanstack/react-query to v5.108.10 ([#416](https://github.com/nestor-home/nestor/issues/416)) ([938e410](https://github.com/nestor-home/nestor/commit/938e410c76e4dca89eb95f5ae6a99f8440fcd907))
+* **deps:** update dependency @tanstack/react-query to v5.108.11 ([#417](https://github.com/nestor-home/nestor/issues/417)) ([94acec6](https://github.com/nestor-home/nestor/commit/94acec601e49024204658ec6fecbbdb8a947484d))
+* **deps:** update dependency @tanstack/react-query to v5.109.0 ([#419](https://github.com/nestor-home/nestor/issues/419)) ([9989a9d](https://github.com/nestor-home/nestor/commit/9989a9d7c8a855734c3eabe8ce26a2de45240850))
+* **deps:** update dependency aiortc to v1.18.1 ([#420](https://github.com/nestor-home/nestor/issues/420)) ([b6e8f71](https://github.com/nestor-home/nestor/commit/b6e8f71a86f868f4a0e5a77767aa6369469beb40))
+* **deps:** update dependency lucide-react to v1.95.0 ([#405](https://github.com/nestor-home/nestor/issues/405)) ([f77ce6e](https://github.com/nestor-home/nestor/commit/f77ce6ea6f8937777cded4dda0d1a5787c81351f))
+* **deps:** update dependency lucide-react to v1.96.0 ([#410](https://github.com/nestor-home/nestor/issues/410)) ([1f518c1](https://github.com/nestor-home/nestor/commit/1f518c1608e6743a1a04eefde9825a2df1b05cd8))
+* **deps:** update dependency lucide-react to v1.97.0 ([#421](https://github.com/nestor-home/nestor/issues/421)) ([4b98999](https://github.com/nestor-home/nestor/commit/4b98999aa4e41b81414b5c2ab743521ba4068d46))
+* **deps:** update dependency lucide-react to v1.98.0 ([#422](https://github.com/nestor-home/nestor/issues/422)) ([2254d78](https://github.com/nestor-home/nestor/commit/2254d7899734a65482d03ba85da1bda07099189e))
+* **deps:** update dependency simple-icons to v16.42.0 ([#418](https://github.com/nestor-home/nestor/issues/418)) ([6110670](https://github.com/nestor-home/nestor/commit/61106701acbdc6c4071a217021c2875ea79a9ff6))
+* **deps:** update dependency streamdown to v2.8.4 ([#407](https://github.com/nestor-home/nestor/issues/407)) ([ffd7fd7](https://github.com/nestor-home/nestor/commit/ffd7fd741ac53fe783075cd76bdcc968668942a9))
+* **deps:** update tanstack-router monorepo ([#411](https://github.com/nestor-home/nestor/issues/411)) ([61be7c1](https://github.com/nestor-home/nestor/commit/61be7c1f550dfb47a6cf7f90f9f1b32ead6ab277))
+* **deps:** update tanstack-router monorepo ([#412](https://github.com/nestor-home/nestor/issues/412)) ([2477dcb](https://github.com/nestor-home/nestor/commit/2477dcb677575efbb9612489a2dea1ccd93fc1c3))
+* **deps:** update tiptap monorepo to v3.35.4 ([#423](https://github.com/nestor-home/nestor/issues/423)) ([f63a75b](https://github.com/nestor-home/nestor/commit/f63a75b6c8793da1153a61fc3c3aea8e6d38e83e))
+
 ## [0.26.0](https://github.com/nestor-home/nestor/compare/v0.25.0...v0.26.0) (2026-12-22)
 
 
