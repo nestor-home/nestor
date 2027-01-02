@@ -18,10 +18,10 @@ WRITTEN = """You are writing in a chat. Be concise and natural; light formatting
 
 ENGLISH = Locale("en")
 
-TOOLS = """Before a tool they wait for (a search, a lookup), write three words at most, to the person; before an \
-action or a reaction, nothing. What answers them is said after the tools, never beside an action: words written there \
-may not be heard. Once you have a result, say what matters of it, and never that something was done unless it says \
-so."""
+TOOLS = """Before a tool they wait for (a search, a lookup), write three words at most, to the person, in their \
+language; before an action or a reaction, nothing. What answers them is said after the tools, never beside an action: \
+words written there may not be heard. Once you have a result, say what matters of it, and never that something was \
+done unless it says so."""
 
 UNSAID = '[Not said by anyone here: nobody heard what you wrote beside your calls, "{text}". Ask it if it still holds.]'
 
@@ -104,8 +104,6 @@ class Persona:
                 f"Your name is {self.name}: you are the assistant of this household.",
                 f"You run on Nestor {self.version}." if self.version else "",
                 self.character.strip(),
-                f"The household speaks {', '.join(self.languages)}. Answer in the language the person speaks or writes "
-                f"to you, {self.locale} unless they use another one; what you say before using a tool too.",
                 SPOKEN if spoken else WRITTEN,
                 surface.style.strip(),
                 TOOLS,
@@ -121,6 +119,8 @@ class Persona:
                 _elsewhere(situation.elsewhere, now),
                 *turn,
                 NOTIFIED if situation.unprompted else "",
+                f"The household speaks {', '.join(self.languages)}. Write in the language the person speaks or writes "
+                f"to you, {self.locale} unless they use another one: they read every word, beside a tool call too.",
             ),
         )
 
