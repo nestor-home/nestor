@@ -576,6 +576,7 @@ class Nestor:
             *home,  # its presence and its tools
             self.documentation,  # read by about_nestor
             self.toolbox,  # after its tools: its calls in the background stop first
+            self.agent,  # its channels close before it
             self.tasks,
             *self.channels,
             self.do_not_disturb,

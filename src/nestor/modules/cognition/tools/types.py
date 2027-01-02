@@ -175,7 +175,11 @@ class Tool:
     id. `site`, when given, names what a call reads that anyone may see, for a surface that shows the assistant at
     work (`Working.site`): the public site of a web page; nothing private, so a tool says it only of what is public.
     `ends_turn`: once the round's calls ran, the model is not asked again, unless one of them failed (it says so);
-    what it wrote with the calls is its last message (closing a conversation: a goodbye, and nothing after it)."""
+    what it wrote with the calls is its last message (closing a conversation: a goodbye, and nothing after it).
+    `acknowledged`, when given, tells from what a call gave that all it was asked is done and nothing of it needs
+    saying: where the surface shows a quick action done (`Signal.DONE`), a round of only such calls is shown done
+    instead of told. `tells_speaker`: it records who is speaking, so it runs before the round's other calls, which
+    know them (`ToolContext.speaker`)."""
 
     spec: ToolSpec
     run: Callable[[Mapping[str, object], ToolContext], Awaitable[ToolOutput | Made]]
@@ -188,6 +192,8 @@ class Tool:
     site: Callable[[Mapping[str, object]], str | None] | None = None
     timeout_s: float = 60.0  # at most: past the turn's wait, it goes on in the background
     ends_turn: bool = False
+    acknowledged: Callable[[ToolOutput], bool] | None = None
+    tells_speaker: bool = False
 
     @property
     def name(self) -> str:

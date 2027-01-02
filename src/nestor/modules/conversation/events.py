@@ -113,9 +113,10 @@ class AnswerFailed(Event, event_type="conversation.turn.failed"):
 
 
 class AnswerAbandoned(Event, event_type="conversation.turn.abandoned"):
-    """A written answer stopped before it was over: the person wrote again (the next turn answers it all: steering) or
-    stopped it. What was still being written was dropped, never sent; the answer's messages sent before stand, and so
-    does what its tools did. The model reads it in the conversation, where it happened."""
+    """An answer stopped before it was over: the person wrote again (the next turn answers it all: steering), said more
+    aloud once it had acted (answered after it), or stopped it. What was still being written was dropped, never sent;
+    the answer's messages sent before stand, and so does what its tools did. The model reads it in the conversation,
+    where it happened."""
 
     address: Address
     exchange: Exchange

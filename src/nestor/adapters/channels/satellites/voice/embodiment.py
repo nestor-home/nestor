@@ -23,6 +23,7 @@ from pipecat.observers.base_observer import BaseObserver, FramePushed
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from nestor.modules.behavior import Behavior, Body, Expression
+from nestor.modules.channels import sentences
 
 # The expression tags the ElevenLabs v3/v4 voices perform, and the intent each one stands for.
 VOICE_TAGS = {
@@ -34,8 +35,6 @@ VOICE_TAGS = {
     "clears throat": Expression.AHEM,
 }
 _TAG = re.compile(r"\[([a-z ]+)\]")
-_CLOSING = " \t\n\u00a0\"'\u00bb\u201d\u2019)]"  # what may close a sentence after its last mark
-_QUESTION_MARKS = ("?", "\uff1f", "\u061f", "\u037e")  # Latin, full-width, Arabic, Greek
 
 
 @dataclass
@@ -56,7 +55,7 @@ def words_in(text: str) -> int:
 
 def asks(text: str) -> bool:
     """Whether what was said ends with a question, whatever closes it (quotes, brackets, a voice tag)."""
-    return _TAG.sub(" ", text.lower()).rstrip(_CLOSING).endswith(_QUESTION_MARKS)
+    return sentences.asks(_TAG.sub(" ", text.lower()))
 
 
 class Embodiment(BaseObserver):

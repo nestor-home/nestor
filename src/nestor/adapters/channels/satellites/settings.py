@@ -47,7 +47,7 @@ class VoiceSettings(BaseModel):
     listen_s: float = Field(default=LISTEN_S, gt=0)
     # How long a conversation stays open after the assistant's answer with nothing said to it, before the device
     # sleeps again (`intent.sleep {no_speech}`): `question_s` when the answer asks the person something, `idle_s`
-    # after any other answer and after a wordless acknowledgement.
+    # after any other answer. A quick action done without a word leaves none: the device sleeps at once.
     idle_s: float = Field(default=IDLE_S, gt=0)
     question_s: float = Field(default=QUESTION_S, gt=0)
 

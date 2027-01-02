@@ -10,8 +10,7 @@ sleeps when the core says so (`intent.sleep`: the conversation was closed, or no
 when the person cuts it (`observation.wake.cancelled`), or when its link or its audio goes down. Every change is
 journaled (`satellite.woke`, `satellite.slept`, `satellite.audio.*`), so a false wake reads directly in the journal.
 
-The core asks the device for its full attention once per wake, when a second turn is answered (`intent.attention`,
-W8).
+The core asks the device for its full attention once per wake, when it answers with words (`intent.attention`, W8).
 
 The voice session of the device (`listener`) follows the changes: it shows them on the body, decides when the
 conversation ends, and cuts a reply when the person cut the listening.
@@ -144,7 +143,7 @@ class Wakefulness:
             await self.listener.slept(reason)
 
     def converse(self) -> None:
-        """A second turn is answered: the device gives the conversation its full attention, once per wake (W8)."""
+        """The assistant answers with words: the device gives the person its full attention, once per wake (W8)."""
         if not self.awake or self._conversing:
             return
         self._conversing = True

@@ -2,12 +2,12 @@
 (`McpServerSettings`), or as the server of a home's actions (`home.mcp`, `McpSettings`). Its words are the same
 wherever it is embedded (`messages`)."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, SecretStr
 
 from nestor.adapters.tools.mcp.provider import BearerToken, McpToolProvider, McpTransport, Negotiation
-from nestor.modules.cognition.tools import Risk, SensitiveWhen
+from nestor.modules.cognition.tools import Risk, SensitiveWhen, ToolOutput
 from nestor.runtime import AdapterSettings, Services
 
 
@@ -59,10 +59,16 @@ def build(settings: McpServerSettings, name: str, services: Services) -> McpTool
 
 
 def provider(
-    settings: McpSettings, name: str, *, on_demand: bool = False, rules: Sequence[SensitiveWhen] = ()
+    settings: McpSettings,
+    name: str,
+    *,
+    on_demand: bool = False,
+    rules: Sequence[SensitiveWhen] = (),
+    acknowledged: Callable[[ToolOutput], bool] | None = None,
 ) -> McpToolProvider:
     """The provider of a server, its tools offered `on_demand` or always; `rules`, the household's beyond its own
-    (a home's targets, whichever server acts for it)."""
+    (a home's targets, whichever server acts for it); `acknowledged`, how its actions say they are done and need no word
+    (`Tool.acknowledged`)."""
     return McpToolProvider(
         settings.url,
         name=name,
@@ -77,4 +83,5 @@ def provider(
         retry_after_s=settings.retry_after_s,
         negotiation=settings.negotiation,
         on_demand=on_demand,
+        acknowledged=acknowledged,
     )

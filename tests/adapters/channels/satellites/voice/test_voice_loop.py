@@ -21,7 +21,7 @@ from nestor.adapters.channels.satellites.voice.replay import ReplayTransport, Ut
 from nestor.adapters.channels.satellites.voice.session import SessionSettings
 from nestor.core import ContractError, PersonId, ProviderError
 from nestor.modules.behavior import Behavior
-from nestor.modules.channels import Address, Signal
+from nestor.modules.channels import Address, InboundMessage, Reply, Signal
 from nestor.modules.cognition.tools import ToolContext
 from nestor.modules.identity import Heard
 from nestor.modules.satellites import (
@@ -42,7 +42,7 @@ from nestor.modules.satellites import (
 )
 
 from .audio import needs_recordings, needs_say, recording, say
-from .doubles import FakeAssistant, FakeLink, FakeSpeech, ScriptedSTT, ToneTTS
+from .doubles import FakeAssistant, FakeLink, FakeSpeech, ScriptedSTT, TimedReply, ToneTTS
 
 ROOM = Address("satellites", "salon")
 # A short first sentence, as the persona asks: the voice starts as soon as it is complete.
@@ -50,6 +50,27 @@ LONG_REPLY = (
     "Bonne question. Alors, les ours bruns et les grizzlys sont en fait la même espèce, mais le grizzly vit "
     "à l'intérieur des terres en Amérique du Nord, et sa fourrure a des pointes argentées."
 )
+
+
+class _NotForIt(TimedReply):
+    """What people add is not said to it."""
+
+    async def continued(self, message: InboundMessage) -> Reply | None:
+        return None
+
+
+class _Deaf(FakeAssistant):
+    """Answers `request` with `answer` and keeps silent on the rest, which is not said to it."""
+
+    reply_type = _NotForIt
+
+    def __init__(self, request: str, answer: str | Signal) -> None:
+        super().__init__([], ttft_s=0.5)
+        self._request, self._answer = request, answer
+
+    def respond(self, message: InboundMessage, *, provisional: bool = False) -> TimedReply:
+        self._answers = [self._answer if message.text == self._request else ""]
+        return super().respond(message, provisional=provisional)
 
 
 class Room:
@@ -631,21 +652,47 @@ async def test_speaking_while_a_slow_answer_is_on_its_way_does_not_put_the_devic
 
 
 @needs_say
-async def test_a_quick_action_done_keeps_the_device_listening() -> None:
-    """W8: done without a word, the request is answered: the device listens on for `idle_s`, without full attention,
-    then sleeps with nothing more said (`no_speech`)."""
+async def test_a_quick_action_done_puts_the_device_to_sleep_at_once() -> None:
+    """W8: done and shown without a word, the exchange is over: the device sleeps, without full attention."""
     order = say(0.5, "Allume la lumière.")
-    transport = ReplayTransport([order], tail_s=4)
+    transport = ReplayTransport([order], tail_s=2)
     link = FakeLink(AUDIO_CAPTURE, AUDIO_PLAYBACK, ACKNOWLEDGE, clock=transport.clock)
     stt = ScriptedSTT(transport, ["Allume la lumière."])
-    async with serving(FakeAssistant([Signal.DONE]), stt, ToneTTS(transport.clock), idle_s=2.0) as room:
+    async with serving(FakeAssistant([Signal.DONE]), stt, ToneTTS(transport.clock), idle_s=5.0) as room:
         await converse(room, transport, link, woken_at=0.3)
 
     [(shown, _)] = [(t, m) for t, m in link.timed if m == wire.AcknowledgeIntent(meaning=Meaning.DONE)]
     [(told, sleep)] = [(t, m) for t, m in link.timed if isinstance(m, wire.SleepIntent)]
-    assert sleep == wire.SleepIntent(reason=SleepReason.NO_SPEECH)
-    assert 1.9 <= told - shown < 2.7, f"slept {told - shown:.2f} s after the acknowledgement"
+    assert sleep == wire.SleepIntent(reason=SleepReason.ENDED)
+    assert 0 <= told - shown < 0.3, f"slept {told - shown:.2f} s after the acknowledgement"
     assert not [m for m in link.sent if isinstance(m, wire.AttentionIntent)]
+
+
+@needs_say
+@pytest.mark.parametrize("gap_s", [0.35, 0.6], ids=["before its words came", "once its answer started"])
+@pytest.mark.parametrize(
+    ("request_said", "answer"),
+    [("Éteins la cuisine.", Signal.DONE), ("Quelle heure est-il ?", "Il est midi.")],
+    ids=["an action", "a question"],
+)
+async def test_someone_speaking_right_after_a_request_does_not_take_it_away(
+    gap_s: float, request_said: str, answer: str | Signal
+) -> None:
+    """The request, complete, is a turn of its own, and goes to its end whatever people say meanwhile."""
+    asked = say(0.5, request_said)
+    talk = say(asked.end_s + gap_s, "Tu as vu le film qui passait hier soir à la télévision ?")
+    transport = ReplayTransport([asked, talk], tail_s=4)
+    link = FakeLink(AUDIO_CAPTURE, AUDIO_PLAYBACK, ACKNOWLEDGE, clock=transport.clock)
+    stt = ScriptedSTT(transport, [request_said, "Tu as vu le film qui passait hier soir à la télévision ?"])
+    assistant = _Deaf(request_said, answer)
+    async with serving(assistant, stt, ToneTTS(transport.clock)) as room:
+        await converse(room, transport, link, woken_at=0.3)
+
+    said = [(m.text, r.confirmed, r.heard) for m, r in zip(assistant.messages, assistant.replies, strict=True)]
+    if isinstance(answer, Signal):
+        assert wire.AcknowledgeIntent(meaning=Meaning.DONE) in link.sent, said
+    else:
+        assert transport.playback.first_sound_after(asked.end_s) is not None, "never answered"
 
 
 @needs_say
@@ -705,30 +752,15 @@ async def two_turns(answers: list[str | Signal]) -> tuple[FakeLink, ReplayTransp
 
 
 @needs_say
-@pytest.mark.parametrize(
-    "second",
-    ["Il fera beau tout l'après-midi, avec un peu de vent le soir.", Signal.DONE],
-    ids=["words", "a quick action"],
-)
-async def test_the_device_turns_to_the_conversation_as_a_second_turn_is_answered(second: str | Signal) -> None:
-    """W8: one answer does not ask for full attention, even when it asks something; the device is turned to the
-    conversation once, as soon as the answer to a second turn begins, before it is played to its end."""
-    link, transport, script = await two_turns(["Il est midi. Tu veux un rappel ?", second])
+async def test_the_device_turns_to_the_person_once_as_the_first_answer_with_words_begins() -> None:
+    """W8: asked for its full attention before the answer is played to its end, and not again at the next one."""
+    link, transport, script = await two_turns(
+        ["Il est midi passé de quelques minutes. Tu veux un rappel ?", "Il fera beau."]
+    )
 
-    [(at, intent)] = [(t, m) for t, m in link.timed if isinstance(m, wire.AttentionIntent)]
-    assert intent == wire.AttentionIntent()
-    assert at > script[1].end_s, "turned before the second turn"
-    if isinstance(second, str):
-        answered = transport.playback.sound_stops_after(script[1].end_s + 0.2, min_gap_s=0.3)
-        assert answered is not None and at < answered - 1.0, "turned only once the answer was played"
-
-
-@needs_say
-async def test_a_turn_the_assistant_keeps_silent_on_never_turns_the_device_to_the_conversation() -> None:
-    """W8: talk heard aside, which the assistant does not answer, is no second turn."""
-    link, _, _ = await two_turns(["Il est midi. Tu veux un rappel ?", ""])
-
-    assert not [m for m in link.sent if isinstance(m, wire.AttentionIntent)]
+    [(at, _)] = [(t, m) for t, m in link.timed if isinstance(m, wire.AttentionIntent)]
+    answered = transport.playback.sound_stops_after(script[0].end_s + 0.2, min_gap_s=0.3)
+    assert answered is not None and script[0].end_s < at < answered - 1.0
 
 
 @needs_say

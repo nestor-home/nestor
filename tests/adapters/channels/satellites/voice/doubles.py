@@ -80,11 +80,11 @@ class ScriptedSTT(STTService):
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
         if isinstance(frame, VADUserStoppedSpeakingFrame) and self._fail_at_s is None:
-            self.create_task(self._finalize())
+            self.create_task(self._finalize(self._clock.now()))
 
-    async def _finalize(self) -> None:
+    async def _finalize(self, until_s: float) -> None:
         await asyncio.sleep(self._latency_s)
-        self._pending += self._take_words_until(self._clock.now())
+        self._pending += self._take_words_until(until_s)
         text, self._pending = " ".join(self._pending), []
         if text:
             await self.push_frame(TranscriptionFrame(text, "user", time_now_iso8601(), finalized=True))
@@ -150,13 +150,20 @@ class FakeSpeech(Speech):
 
 class TimedReply(Reply):
     """Streams `text` word by word after `ttft_s`, like a model, or only shows a signal when `text` is one;
-    remembers what it was told was heard. `provisional`: the model starts at once, its words held back until it is
-    confirmed, never said if it is dropped."""
+    remembers what it was told was heard. `then` answers what is added before any of it was heard. `provisional`: the
+    model starts at once, its words held back until it is confirmed, never said if it is dropped."""
 
     def __init__(
-        self, text: str | Signal, *, ttft_s: float, token_interval_s: float, fail: bool, provisional: bool
+        self,
+        text: str | Signal,
+        *,
+        ttft_s: float,
+        token_interval_s: float,
+        fail: bool,
+        provisional: bool,
+        then: Callable[[InboundMessage], Reply],
     ) -> None:
-        self.text = text
+        self.text, self._then = text, then
         self._ttft_s, self._token_interval_s, self._fail = ttft_s, token_interval_s, fail
         self._released = asyncio.Event()  # confirmed, or dropped
         if not provisional:
@@ -186,6 +193,10 @@ class TimedReply(Reply):
             await self.drop()
         self.heard = heard
 
+    async def continued(self, message: InboundMessage) -> Reply | None:
+        await self.interrupt("")
+        return self._then(message)
+
     async def _on_confirm(self) -> None:
         self._released.set()
 
@@ -196,6 +207,8 @@ class TimedReply(Reply):
 class FakeAssistant(Assistant):
     """Answers with `answers` in order (a signal alone: a quick action done without a word). With `voice`, it
     recognises voices: every speech it hears is that one."""
+
+    reply_type: type[TimedReply] = TimedReply
 
     def __init__(
         self,
@@ -233,8 +246,13 @@ class FakeAssistant(Assistant):
         if self._clock:
             self.arrivals.append(self._clock.now())
         text = self._answers.pop(0) if self._answers else "D'accord."
-        reply = TimedReply(
-            text, ttft_s=self._ttft_s, token_interval_s=self._token_interval_s, fail=self._fail, provisional=provisional
+        reply = self.reply_type(
+            text,
+            ttft_s=self._ttft_s,
+            token_interval_s=self._token_interval_s,
+            fail=self._fail,
+            provisional=provisional,
+            then=self.respond,
         )
         self.replies.append(reply)
         return reply

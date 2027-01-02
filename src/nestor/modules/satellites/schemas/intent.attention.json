@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://nestorhome.dev/schemas/satellite/1/intent.attention.json",
-  "title": "Give the person full attention, the conversation goes on, until the device sleeps (W8). Sent at most once per wake, as the answer to a second turn begins, only to a device allowed `audio.capture`; an asleep device ignores it.",
+  "title": "Give the person full attention, the conversation goes on, until the device sleeps (W8). Sent at most once per wake, as the first answer with words begins (never for a quick action done), only to a device allowed `audio.capture`; an asleep device ignores it.",
   "x-protocol": "nestor.satellite/1",
   "x-direction": "to_satellite",
   "type": "object",

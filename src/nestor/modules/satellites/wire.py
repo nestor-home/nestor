@@ -353,8 +353,8 @@ class SleepIntent(Message, message_type="intent.sleep", direction=Direction.TO_S
 
 class AttentionIntent(Message, message_type="intent.attention", direction=Direction.TO_SATELLITE):
     """Give the person full attention, the conversation goes on, until the device sleeps (W8). Sent at most once per
-    wake, as the answer to a second turn begins, only to a device allowed `audio.capture`; an asleep device ignores
-    it."""
+    wake, as the first answer with words begins (never for a quick action done), only to a device allowed
+    `audio.capture`; an asleep device ignores it."""
 
 
 class AcknowledgeIntent(Message, message_type="intent.acknowledge", direction=Direction.TO_SATELLITE):

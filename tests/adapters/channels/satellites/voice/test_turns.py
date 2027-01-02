@@ -20,13 +20,12 @@ from pipecat.frames.frames import (
     VADUserStoppedSpeakingFrame,
 )
 from pipecat.metrics.metrics import MetricsData
-from pipecat.processors.aggregators.llm_context import LLMContext
-from pipecat.processors.aggregators.llm_response_universal import LLMUserAggregator, LLMUserAggregatorParams
+from pipecat.processors.aggregators.llm_response_universal import LLMUserAggregatorParams
 from pipecat.tests.utils import SleepFrame, run_test
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
 from nestor.adapters.channels.satellites.voice.embodiment import WakeFrame
-from nestor.adapters.channels.satellites.voice.turns import AnticipatedTurnStop, BackchannelAwareStart
+from nestor.adapters.channels.satellites.voice.turns import AnticipatedTurnStop, BackchannelAwareStart, UserTurns
 
 
 class Strategy:
@@ -121,7 +120,12 @@ async def test_once_the_assistant_stopped_speaking_voice_activity_starts_the_tur
 
 
 class Analyzer(BaseTurnAnalyzer):
-    """Smart Turn as the test decides: a pause is incomplete; the next audio after it completes the turn."""
+    """Smart Turn as the test decides: a pause is `at_a_pause`, incomplete by default; the next audio after it completes
+    the turn."""
+
+    def __init__(self, at_a_pause: EndOfTurnState = EndOfTurnState.INCOMPLETE) -> None:
+        super().__init__()
+        self._at_a_pause = at_a_pause
 
     @property
     def speech_triggered(self) -> bool:
@@ -135,7 +139,7 @@ class Analyzer(BaseTurnAnalyzer):
         return EndOfTurnState.INCOMPLETE if is_speech else EndOfTurnState.COMPLETE
 
     async def analyze_end_of_turn(self) -> tuple[EndOfTurnState, MetricsData | None]:
-        return EndOfTurnState.INCOMPLETE, None
+        return self._at_a_pause, None
 
     def clear(self) -> None: ...
 
@@ -148,12 +152,17 @@ def _final(text: str) -> TranscriptionFrame:
     return TranscriptionFrame(text, "user", "2026-10-30T12:00:00", finalized=True)
 
 
-async def aggregated(*frames: Frame, timeout_s: float = 5.0) -> Sequence[Frame]:
+COMPLETE = EndOfTurnState.COMPLETE
+
+
+async def aggregated(
+    *frames: Frame, timeout_s: float = 5.0, at_a_pause: EndOfTurnState = EndOfTurnState.INCOMPLETE
+) -> Sequence[Frame]:
     """Every frame the user aggregator sends on, with the turn's end answered ahead (`AnticipatedTurnStop`)."""
-    stop = AnticipatedTurnStop(turn_analyzer=Analyzer(), timeout_s=timeout_s)
-    aggregator = LLMUserAggregator(
-        LLMContext(),
-        params=LLMUserAggregatorParams(
+    stop = AnticipatedTurnStop(turn_analyzer=Analyzer(at_a_pause), timeout_s=timeout_s)
+    aggregator = UserTurns(
+        stop,
+        LLMUserAggregatorParams(
             user_turn_strategies=UserTurnStrategies(start=[BackchannelAwareStart()], stop=[stop]),
             empty_user_turn=None,
         ),
@@ -163,11 +172,13 @@ async def aggregated(*frames: Frame, timeout_s: float = 5.0) -> Sequence[Frame]:
     return down
 
 
-async def turn_frames(*frames: Frame, timeout_s: float = 5.0) -> list[Frame]:
+async def turn_frames(
+    *frames: Frame, timeout_s: float = 5.0, at_a_pause: EndOfTurnState = EndOfTurnState.INCOMPLETE
+) -> list[Frame]:
     """The answers asked for, their withdrawals and the turns written once they ended."""
     return [
         f
-        for f in await aggregated(*frames, timeout_s=timeout_s)
+        for f in await aggregated(*frames, timeout_s=timeout_s, at_a_pause=at_a_pause)
         if isinstance(f, LLMContextFrame | LLMContextUserTurnFrame | UserTurnResponseCancelFrame)
         and not (isinstance(f, LLMContextUserTurnFrame) and f.speculation)
     ]
@@ -247,6 +258,37 @@ async def test_speech_again_without_new_words_is_answered_ahead_anew_at_the_next
         SILENCE,
     )
     assert said(frames) == ["ahead: Allume le salon", "withdrawn", "ahead: Allume le salon", "ended: Allume le salon"]
+
+
+async def test_a_sentence_complete_at_a_pause_closes_its_turn_even_when_someone_speaks_before_its_words_come() -> None:
+    """Its words come a little after the pause: they are its turn's, and the speech that started meanwhile, short enough
+    to end before them too, opens another."""
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        VADUserStoppedSpeakingFrame(),
+        VADUserStartedSpeakingFrame(),  # someone else
+        VADUserStoppedSpeakingFrame(),
+        _final("Éteins la cuisine."),
+        SILENCE,
+        _final("Tu viens ?"),
+        SILENCE,
+        at_a_pause=COMPLETE,
+    )
+    assert [s for s in said(frames) if s.startswith("ended")] == ["ended: Éteins la cuisine.", "ended: Tu viens ?"]
+
+
+async def test_a_sound_without_words_does_not_keep_the_next_speech_out_of_the_turn_for_long() -> None:
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        VADUserStoppedSpeakingFrame(),  # a door
+        VADUserStartedSpeakingFrame(),
+        *[frame for _ in range(6) for frame in (SleepFrame(0.2), SILENCE)],
+        VADUserStoppedSpeakingFrame(),
+        _final("Allume le salon."),
+        SILENCE,
+        at_a_pause=COMPLETE,
+    )
+    assert [s for s in said(frames) if s.startswith("ended")] == ["ended: Allume le salon."]
 
 
 async def test_a_turn_ending_on_more_words_than_were_answered_is_answered_on_its_own() -> None:

@@ -22,6 +22,7 @@ from nestor.adapters.home.home_assistant import (
     PresenceMapping,
     plugin,
 )
+from nestor.adapters.home.home_assistant.actions import acknowledged
 from nestor.adapters.home.home_assistant.client import websocket_url
 from nestor.core import ContractError, Health, PersonId, ProviderError
 from nestor.core.i18n import Locale
@@ -885,3 +886,27 @@ async def test_a_home_without_actions_tells_presence_only_and_offers_no_tools(
     assert built.health() is Health.STARTED and built.health_detail() is None, "no server it does not use"
     assert "tools" not in built.details()
     assert people_of(built.presence.presence()) == {ALICE: Whereabouts(home=True)}
+
+
+@pytest.mark.parametrize(
+    ("output", "done"),
+    [
+        ({"response_type": "action_done", "speech": {}, "data": {"success": [{"id": "light.a"}], "failed": []}}, True),
+        ({"response_type": "action_done", "speech": {}, "data": {"success": [], "failed": [{"id": "light.a"}]}}, False),
+        ({"response_type": "action_done", "data": {"success": []}, "speech_slots": {"timers": []}}, False),
+        ({"response_type": "query_answer", "speech": {}, "data": {}}, False),
+        ({"response_type": "error", "data": {"code": "no_valid_targets"}}, False),
+        ({"success": True, "result": {}}, True),
+        ({"success": True, "result": {"stock": 3}}, False),
+        ({"success": True, "result": []}, False),
+        ({"success": False, "error": "not found"}, False),
+    ],
+    ids=["an action", "a part failed", "timers read", "a question", "an error", "a script", "a script that tells",
+         "an empty list read", "a refusal"],
+)  # fmt: skip
+def test_only_an_action_wholly_done_with_nothing_to_tell_needs_no_word(output: dict[str, Any], done: bool) -> None:
+    assert acknowledged(json.dumps(output)) is done
+
+
+def test_what_is_not_home_assistants_own_answer_takes_words() -> None:
+    assert not acknowledged("switched on") and not acknowledged('"done"')

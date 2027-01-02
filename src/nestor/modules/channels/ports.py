@@ -82,19 +82,21 @@ class Reply(ABC):
 
     async def close(self) -> None:
         """Nobody will read it (its channel closes, its client left before reading): it stops at once, whatever it was
-        doing (a tool call too), and nothing more of it happens. Reading it to its end, or going away while reading
-        it, closes it too. Nothing to do for a reply that does nothing until it is read."""
+        doing, and nothing more of it happens but the action it was at, which goes to its end. Reading it to its end,
+        or going away while reading it, closes it too. Nothing to do for a reply that does nothing until it is read."""
         return
 
     confirmed: bool = True  # an ordinary reply is; a provisional one once `confirm` is called
     dropped: bool = False  # a provisional reply `drop` was called on
 
     async def continued(self, message: InboundMessage) -> "Reply | None":
-        """The person was not done: `message` goes on with what this answers, of which nothing was heard yet. The
-        answer stops, leaving nothing of itself in the conversation, and the reply to both takes its place, in the same
-        turn. `None` when it cannot (it already acted): the channel then interrupts it and answers `message` alone. Only
-        for a confirmed reply: a provisional one is dropped instead."""
-        return None
+        """More was said aloud, `message`, before anything of this answer was heard. Said to the assistant, the reply
+        returned takes this one's place, which the channel stops reading and never interrupts: it answers both in the
+        same turn, this one leaving nothing of itself in the conversation; or, when this one already acted, what it did
+        stands and goes to its end, and the other answers `message` after it. `None`: `message` was not said to the
+        assistant, which keeps it without an answer, and this one goes on. Only for the confirmed reply to a spoken
+        message, where the channel speaks it."""
+        raise NotImplementedError
 
     async def confirm(self) -> None:
         """The message a provisional reply answers is complete (`Assistant.respond`): it goes on as an ordinary reply,

@@ -22,7 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from nestor.core import PersonId
-from nestor.modules.channels import InboundMessage
+from nestor.modules.channels import Address, Exchange, InboundMessage
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
 from nestor.modules.conversation.events import SpeakerDeclared, UserTurn
@@ -73,6 +73,12 @@ class Speakers(ContextProvider, ToolProvider):
         said = room.who(heard.voiceprint if heard else None, self.voices) if room and room.id == conversation else None
         return Speaker(said, Identified.SAID) if said and self._known(said) else Speaker.unknown()
 
+    def declared(self, address: Address, exchange: Exchange) -> Speaker | None:
+        """Who was recorded as speaking in the turn `exchange`, over what was known as it opened; `None`, nobody."""
+        room = self._rooms.get(address.session)
+        said = room.declared.get(exchange.turn_id) if room and room.id == exchange.conversation_id else None
+        return Speaker(said, Identified.SAID) if said else None
+
     def remember(self, message: InboundMessage, turn: UserTurn) -> None:
         """Keep the voice of a turn on a shared device, for a name said in it; learn it, in the background (the
         answer does not wait), only when it recognised who spoke: a name said is never learned."""
@@ -115,6 +121,7 @@ class Speakers(ContextProvider, ToolProvider):
             spec=ToolSpec("speaker_is", "Record who is speaking on a shared device, once they said it.", said),
             run=self._declare,
             risk=Risk.READ,
+            tells_speaker=True,
         )
         return (declare,)
 
@@ -138,6 +145,7 @@ class Speakers(ContextProvider, ToolProvider):
         voice = said_in.voiceprint if said_in else None
         room.said.pop(person.id, None)  # the last name said comes last
         room.said[person.id] = voice
+        room.declared[context.exchange.turn_id] = person.id
         if (voices := self.voices) is not None and voice is not None:
             mistaken = {  # the turns this voice was taken for someone else in, the one it said it in included
                 t.event
@@ -183,6 +191,7 @@ class _Room:
     id: str
     heard: dict[str, _Turn] = field(default_factory=dict)  # by turn
     said: dict[PersonId, Vector | None] = field(default_factory=dict)
+    declared: dict[str, PersonId] = field(default_factory=dict)  # by turn: the last name recorded in it
 
     def who(self, voiceprint: Vector | None, voices: Voices | None) -> PersonId | None:
         """Whose name said this voice is: the one said in it; for a name said without a voice, the first voice that
