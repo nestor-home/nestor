@@ -8,10 +8,11 @@ eight in two turns; after 0.3 s, none, for 0.1 s more before an answer. An ackno
 does. VAD alone cannot tell them apart: the first transcribed words, or speech that lasts, decide.
 
 The answer does not wait for Smart Turn: at each pause with words heard, it starts on them (`AnticipatedTurnStop`, a
-Pipecat speculation, as LiveKit's preemptive generation), held back until the turn ends with the same words, dropped
-if the person speaks again, says more, or the turn does not end in time. It waits for the committed words, which come
-0.19 s after the pause (the `replies` bench): the transcription's partial words, there before them, were wrong two
-times in five, and answering them gained nothing for half again as many calls to the model.
+Pipecat speculation, as LiveKit's preemptive generation), held back until the turn ends with the same words, withdrawn
+if someone speaks again, says more, or the turn does not end in time. Withdrawn, it may still stand when its words are
+an action by themselves (`bridge.py`): Smart Turn judges some whole requests incomplete. It waits for the committed
+words, which come 0.19 s after the pause (the `replies` bench): the transcription's partial words, there before them,
+were wrong two times in five, and answering them gained nothing for half again as many calls to the model.
 
 A sentence Smart Turn judges complete at a pause closes its turn there, though its committed words come a little later:
 speech that starts meanwhile, anyone's, waits for them (`UserTurns`), then opens a turn of its own. After a pause in a
@@ -165,7 +166,8 @@ class AnticipatedTurnStop(TurnStop):
     At each pause with words heard in the turn, it starts a speculation on them: the user aggregator sends a
     speculative `LLMContextFrame` with the turn so far, which the assistant answers provisionally. The turn's end
     confirms it when no other words came meanwhile (`NormalizedMatch`, as Pipecat's eager end of turn): no second
-    inference runs. Speech again, more words, or no end within `timeout_s` withdraw it
+    inference runs. Words that come once speech started again are still the pause's, and start one too: what was asked
+    there may stand without the rest. Speech again, more words, or no end within `timeout_s` withdraw it
     (`UserTurnResponseCancelFrame`); a turn that ends on other words is answered as usual.
     """
 
@@ -173,8 +175,8 @@ class AnticipatedTurnStop(TurnStop):
         super().__init__(turn_analyzer=turn_analyzer)
         self._timeout_s = timeout_s
         self._match = NormalizedMatch()
-        self._paused = False  # speech stopped since it last started in this turn
-        self._transcribed = False  # and the speech since then was transcribed: the words are the turn's so far
+        self._paused = False  # the turn is at a pause, or the words said before its last one are still to come
+        self._transcribed = False  # the speech before that pause was transcribed: the words are the turn's so far
         self._parts: list[TextPartForConcatenation] = []  # what was transcribed in this turn
         self._speculated: str | None = None  # the words of the speculation in flight
         self._timer: asyncio.Task[None] | None = None
@@ -200,7 +202,8 @@ class AnticipatedTurnStop(TurnStop):
             self._parts.append(TextPartForConcatenation(frame.text, frame.includes_inter_frame_spaces))
         await super().process_frame(frame)
         if isinstance(frame, VADUserStartedSpeakingFrame):
-            self._paused = self._transcribed = False
+            self._paused = self._paused and not self._transcribed
+            self._transcribed = False
             await self._take()  # speaking again: the turn was not over, and the turn itself withdrew the answer
         elif isinstance(frame, VADUserStoppedSpeakingFrame):
             self._paused = True
@@ -208,6 +211,8 @@ class AnticipatedTurnStop(TurnStop):
         elif isinstance(frame, TranscriptionFrame | TranscriptionFinalizedFrame):
             self._transcribed = True
             await self._speculate()
+            if self._paused and self._vad_user_speaking:  # the pause is over, and its words came
+                self._paused = self._transcribed = False
         elif isinstance(frame, UserTurnResponseCancelFrame):
             await self._take()  # withdrawn (by this strategy, or the turn): nothing more to withdraw
 

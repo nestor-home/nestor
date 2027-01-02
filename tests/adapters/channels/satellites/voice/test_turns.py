@@ -246,6 +246,17 @@ async def test_a_pause_waits_for_its_speech_to_be_transcribed_before_the_answer_
     assert said(frames) == ["ahead: Allume", "withdrawn", "ahead: Allume le salon", "ended: Allume le salon"]
 
 
+async def test_words_that_come_once_someone_speaks_again_are_answered_as_those_of_the_pause() -> None:
+    """Judged unfinished, what was said may still be a whole request: its answer does not wait for the next pause."""
+    frames = await turn_frames(
+        VADUserStartedSpeakingFrame(),
+        VADUserStoppedSpeakingFrame(),
+        VADUserStartedSpeakingFrame(),  # someone else, before its words came
+        _words("Éteins la salle de bain."),
+    )
+    assert said(frames)[0] == "ahead: Éteins la salle de bain."
+
+
 async def test_speech_again_without_new_words_is_answered_ahead_anew_at_the_next_pause() -> None:
     """Pipecat voids the answer when speech resumes: the same words are asked again at the next pause."""
     frames = await turn_frames(

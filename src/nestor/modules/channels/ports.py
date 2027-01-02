@@ -98,6 +98,11 @@ class Reply(ABC):
         message, where the channel speaks it."""
         raise NotImplementedError
 
+    async def recognised(self) -> bool:
+        """Whether what a provisional reply answers was recognised as an action to do, once known: evidence that the
+        message is complete as it stands, whatever follows it. Never for one heard aside; false once dropped."""
+        return False
+
     async def confirm(self) -> None:
         """The message a provisional reply answers is complete (`Assistant.respond`): it goes on as an ordinary reply,
         heard at once, with what it wrote so far. Nothing to do for an ordinary reply; twice is once."""

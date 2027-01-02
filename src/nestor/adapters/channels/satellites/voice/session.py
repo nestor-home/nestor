@@ -79,6 +79,7 @@ class VoiceSession:
             heard=heard,
             listener=listener,
             quiet_s=settings.quiet_s,
+            stands_s=settings.turns.incomplete_stop_s,
             shown=shown,
             signal=signal,
         )

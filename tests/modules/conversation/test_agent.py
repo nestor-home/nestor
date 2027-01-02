@@ -1754,6 +1754,17 @@ async def test_a_provisional_answer_interrupted_before_confirmation_is_dropped(
     assert parts == [] and await journal.history(*CONVERSATION) == []
 
 
+async def test_nothing_heard_aside_nor_dropped_is_recognised_as_an_action(make_agent: MakeAgent) -> None:
+    home = Home()
+    agent = make_agent(model=ScriptedModel("Non.", word_delay_s=1), commands=home, surfaces=SIGNALS)
+    aside = agent.respond(message("Allume la lumière du salon", VOICE, aside=True), provisional=True)
+    assert not await asyncio.wait_for(aside.recognised(), 1) and home.asked == []
+    await aside.drop()
+    dropped = agent.respond(message("Allume la lumière du salon", VOICE), provisional=True)
+    await dropped.drop()
+    assert not await asyncio.wait_for(dropped.recognised(), 1)
+
+
 async def test_an_action_the_home_recognises_while_provisional_stops_the_model_and_is_done_once_confirmed(
     make_agent: MakeAgent, journal: Journal
 ) -> None:
@@ -1764,6 +1775,7 @@ async def test_an_action_the_home_recognises_while_provisional_stops_the_model_a
     while not home.asked:
         await asyncio.sleep(0.01)
     await asyncio.sleep(0.2)  # longer than the model would take to write it all
+    assert await reply.recognised(), "evidence that the message is complete"
     assert home.done == [] and parts == [], "recognised, not done: the message may not be complete"
     await reply.confirm()
     await asyncio.wait_for(answering, 1)
@@ -1796,6 +1808,7 @@ async def test_what_the_home_leaves_while_provisional_is_the_model_s_once_confir
         await asyncio.sleep(0.01)
     await asyncio.sleep(0.05)
     assert parts == []
+    assert await reply.recognised() is (home_says is HandledAtHome)
     await reply.confirm()
     await asyncio.wait_for(answering, 1)
 

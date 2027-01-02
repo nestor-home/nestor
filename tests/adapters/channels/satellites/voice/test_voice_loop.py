@@ -672,13 +672,18 @@ async def test_a_quick_action_done_puts_the_device_to_sleep_at_once() -> None:
 @pytest.mark.parametrize("gap_s", [0.35, 0.6], ids=["before its words came", "once its answer started"])
 @pytest.mark.parametrize(
     ("request_said", "answer"),
-    [("Éteins la cuisine.", Signal.DONE), ("Quelle heure est-il ?", "Il est midi.")],
-    ids=["an action", "a question"],
+    [
+        ("Éteins la cuisine.", Signal.DONE),
+        ("Éteins la salle de bain.", Signal.DONE),
+        ("Quelle heure est-il ?", "Il est midi."),
+    ],
+    ids=["an action", "an action judged unfinished", "a question"],
 )
 async def test_someone_speaking_right_after_a_request_does_not_take_it_away(
     gap_s: float, request_said: str, answer: str | Signal
 ) -> None:
-    """The request, complete, is a turn of its own, and goes to its end whatever people say meanwhile."""
+    """The request, complete, is a turn of its own, and goes to its end whatever people say meanwhile; an action is,
+    even one Smart Turn judges unfinished."""
     asked = say(0.5, request_said)
     talk = say(asked.end_s + gap_s, "Tu as vu le film qui passait hier soir à la télévision ?")
     transport = ReplayTransport([asked, talk], tail_s=4)

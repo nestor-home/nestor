@@ -560,6 +560,7 @@ class AgentReply(Reply):
         self._said_to_it = vouched  # what was heard aside, found said to the assistant (`Addressed.YES`)
         self._holds = {_Hold.ADDRESSED} if self._may_keep_silent and agent.addressed is not None else set[_Hold]()
         self._pending: list[str] = []  # what it wrote while held back
+        self._recognised: asyncio.Future[bool] = asyncio.get_running_loop().create_future()  # by the home, an action
         self._change = asyncio.Event()  # set, then replaced, whenever its confirmation or what holds it back changes
         # only a message said to it shows it was heard: a draft is read once written, and what is heard aside may
         # not be answered at all
@@ -600,8 +601,16 @@ class AgentReply(Reply):
         taken, and whoever reads it hears the end."""
         if not self._accepted.done():
             self._accepted.set_result(None)
+        self._tell_recognised(False)
         self._agent.replies.set(self, None)
         self._chunks.put_nowait(None)
+
+    async def recognised(self) -> bool:
+        return await asyncio.shield(self._recognised)
+
+    def _tell_recognised(self, recognised: bool) -> None:
+        if not self._recognised.done():
+            self._recognised.set_result(recognised)
 
     async def _on_confirm(self) -> None:
         self._begun()
@@ -927,12 +936,14 @@ class AgentReply(Reply):
         out until the message is known complete and the home has told."""
         commands = self._local()
         if commands is None:
+            self._tell_recognised(False)
             await self._answer(conversation, said=self._said)
             return
         self._holds.add(_Hold.HOME)
         async with asyncio.TaskGroup() as group:
             answering = group.create_task(self._answer(conversation, said=self._said))
             found = await commands.recognise(self._words, language_of(language))
+            self._tell_recognised(isinstance(found, Recognised))
             if isinstance(found, Passed):  # the model's: what it writes comes out once confirmed
                 self._passed = found
                 self._release(_Hold.HOME)

@@ -20,6 +20,7 @@ from pipecat.frames.frames import (
     UserStartedSpeakingFrame,
     UserStoppedSpeakingFrame,
     UserTurnResponseCancelFrame,
+    VADUserStoppedSpeakingFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -33,10 +34,10 @@ from nestor.adapters.channels.satellites.voice.waking import WakeGate
 from nestor.adapters.channels.satellites.wake import Wakefulness
 from nestor.core import PersonId
 from nestor.core.i18n import Locale, among
-from nestor.modules.channels import Address, Assistant, InboundMessage, Reply, Sender, Signal
+from nestor.modules.channels import Address, Answer, Assistant, InboundMessage, Reply, Sender, Signal
 from nestor.modules.identity import Heard
 from nestor.modules.satellites import Sleep, SleepReason, Wake, wire
-from nestor.testing.channels import ScriptedAssistant
+from nestor.testing.channels import ScriptedAssistant, ScriptedReply
 
 from .doubles import FakeLink
 
@@ -58,7 +59,12 @@ async def bridge_for(
 
 
 async def woken(
-    assistant: Assistant, *, quiet_s: float = 0.5, awake: bool = True, signal: Callable[[Signal], None] | None = None
+    assistant: Assistant,
+    *,
+    quiet_s: float = 0.5,
+    awake: bool = True,
+    signal: Callable[[Signal], None] | None = None,
+    stands_s: float = 1.5,
 ) -> tuple[AssistantBridge, Wakefulness]:
     wake = FakeLink().wake
     await wake.audio(True)
@@ -69,7 +75,7 @@ async def woken(
     heard = HeardTurn(lambda code: None, gate)
     bridge = AssistantBridge(
         assistant, address=ROOM, device=DEVICE, played=played, gate=gate, heard=heard, quiet_s=quiet_s,
-        signal=signal,
+        stands_s=stands_s, signal=signal,
     )  # fmt: skip
     return bridge, wake
 
@@ -223,7 +229,7 @@ class _SlowToTell(VoiceListener):
         return LEA
 
 
-async def test_an_answer_withdrawn_while_who_spoke_is_told_never_starts() -> None:
+async def test_an_answer_withdrawn_while_who_spoke_is_told_is_never_given() -> None:
     assistant = ScriptedAssistant(lambda m: f"Réponse à {m.text}.", voice=LEA)
     wake = FakeLink().wake
     await wake.audio(True)
@@ -236,7 +242,87 @@ async def test_an_answer_withdrawn_while_who_spoke_is_told_never_starts() -> Non
     frames = [turn("Allume le", speculation=True), SleepFrame(0.05), UserTurnResponseCancelFrame(), SleepFrame(0.3)]
     await run(bridge, [*frames, ended("Allume le salon"), turn("Allume le salon"), SleepFrame(0.5)])
 
-    assert [m.text for m in assistant.messages] == ["Allume le salon"]
+    assert given(assistant) == ["Allume le salon"]
+
+
+def given(assistant: ScriptedAssistant) -> list[str]:
+    """The messages answered for good; the other replies were dropped."""
+    answered = list(zip(assistant.messages, assistant.replies, strict=True))
+    assert all(reply.confirmed or reply.dropped for _, reply in answered)
+    return [message.text for message, reply in answered if reply.confirmed]
+
+
+REQUEST, LONGER = "Éteins la salle de bain.", "Éteins la salle de bain et la cuisine."
+TALK = "Tu viens manger ?"
+
+
+def at_a_pause(heard: str) -> list[Frame]:
+    """A turn heard to a pause, judged unfinished, then speech again."""
+    again = [UserTurnResponseCancelFrame(), SleepFrame(0.05)]
+    return [VADUserStoppedSpeakingFrame(), turn(heard, speculation=True), SleepFrame(0.05), *again]
+
+
+def over(heard: str) -> list[Frame]:
+    return [ended(heard), turn(heard), SleepFrame(0.2)]
+
+
+def at_home(*actions: str) -> ScriptedAssistant:
+    """Recognises `actions`, and answers the rest in words."""
+    return ScriptedAssistant(lambda m: Signal.DONE if m.text in actions else f"Réponse à {m.text}")
+
+
+async def test_an_action_recognised_at_a_pause_is_done_in_time_even_while_someone_still_speaks() -> None:
+    """Judged unfinished, and people talk on: the request stands without them, once more could have completed it."""
+    signals: list[Signal] = []
+    assistant = at_home(REQUEST)
+    bridge, wake = await woken(assistant, signal=signals.append, stands_s=0.5)
+    running = asyncio.create_task(run(bridge, [UserStartedSpeakingFrame(), *at_a_pause(REQUEST), SleepFrame(0.8)]))
+    while not assistant.replies:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.2)
+    assert not assistant.replies[0].confirmed, "more may still complete it"
+    await running
+
+    assert given(assistant) == [REQUEST] and signals[-1] is Signal.DONE
+    assert not wake.awake, "a quick action ends the exchange"
+
+
+async def test_an_action_done_before_its_turn_ends_is_not_asked_again_when_it_does() -> None:
+    assistant = at_home(REQUEST)
+    bridge, _ = await woken(assistant, stands_s=0.1)
+    paused = [VADUserStoppedSpeakingFrame(), turn(REQUEST, speculation=True), SleepFrame(0.3)]
+    await run(bridge, [*paused, *over(REQUEST)])
+    assert [m.text for m in assistant.messages] == [REQUEST]
+
+
+@pytest.mark.parametrize("paused_again", [False, True], ids=["over at once", "after another pause"])
+async def test_longer_words_recognised_too_take_the_place_of_the_action(paused_again: bool) -> None:
+    assistant = at_home(REQUEST, LONGER)
+    frames = [*at_a_pause(REQUEST), *(at_a_pause(LONGER) if paused_again else [])]
+    await run(await bridge_for(assistant), [*frames, *over(LONGER)])
+    assert given(assistant) == [LONGER]
+    assert [m.text for m in assistant.messages] == [REQUEST, LONGER], "each wording is asked once"
+
+
+async def test_what_is_said_after_an_action_and_is_no_part_of_it_is_a_turn_of_its_own() -> None:
+    assistant = _Slowly(lambda m: Signal.DONE if m.text == REQUEST else f"Réponse à {m.text}")
+    down = await run(await bridge_for(assistant), [*at_a_pause(REQUEST), *over(f"{REQUEST} {TALK}")])
+    assert given(assistant) == [REQUEST, TALK]
+    assert spoken(down) == f"Réponse à {TALK}"
+
+
+class _Takes(ScriptedReply):
+    """An action that takes a moment."""
+
+    async def __aiter__(self) -> AsyncIterator[str | Answer | Signal]:
+        async for part in super().__aiter__():
+            if part is Signal.DONE:
+                await asyncio.sleep(0.2)
+            yield part
+
+
+class _Slowly(ScriptedAssistant):
+    reply_type = _Takes
 
 
 async def test_without_voice_recognition_nothing_is_heard_and_the_turn_says_nobody() -> None:
