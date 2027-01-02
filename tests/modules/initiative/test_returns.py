@@ -15,7 +15,16 @@ from nestor.modules.cognition import Executor, Outcome, Progress, TaskState
 from nestor.modules.cognition.delegation import Assignment, TaskReminded, TurnDelivered, TurnEnded
 from nestor.modules.cognition.delegation.service import TaskManager
 from nestor.modules.cognition.model import Role, ToolCall, ToolSpec
-from nestor.modules.cognition.tools import Made, Tool, Toolbox, ToolCalled, ToolContext, ToolDeferred, ToolReturned
+from nestor.modules.cognition.tools import (
+    Made,
+    Tool,
+    Toolbox,
+    ToolCalled,
+    ToolCompleted,
+    ToolContext,
+    ToolDeferred,
+    ToolReturned,
+)
 from nestor.modules.conversation import (
     SILENT,
     About,
@@ -280,7 +289,7 @@ async def test_a_question_is_always_told_with_how_to_pass_its_answer_on() -> Non
         await delivered(home.journal)
     told = str(home.model.requests[-1].messages[-1].content)
     assert "Quelle branche ?" in told and f"continue_task(task={task_id!r})" in told
-    assert MUST_TELL in str(home.model.requests[-1].messages[0].content), "a question is never kept to oneself"
+    assert MUST_TELL in str(home.model.requests[-1].messages[-1].content), "a question is never kept to oneself"
 
 
 async def test_each_turn_of_a_task_is_delivered_once() -> None:
@@ -416,7 +425,7 @@ async def test_what_a_person_asked_for_is_told_even_when_it_found_nothing() -> N
     await home.task(still_talking=False, by_mathis=True)
     async with home.returns():
         pass
-    assert MUST_TELL in str(home.model.requests[0].messages[0].content)
+    assert MUST_TELL in str(home.model.requests[0].messages[-1].content)
     assert await home.journal.history(DeliveryWithheld) == [] and len(await home.journal.history(DeliveryFailed)) == 1
 
 
@@ -601,28 +610,21 @@ async def test_a_result_that_came_back_while_nobody_listened_is_delivered_once_a
     assert "Result: 12 mails non lus" in model.requests[2].messages[-1].content
 
 
-async def test_a_cut_turn_stops_the_call_it_was_waiting_for() -> None:
-    """Someone who cuts Nestor off aloud drops what they asked: the call stops and nothing comes back later."""
-    stopped = asyncio.Event()
-
-    async def count(arguments: Mapping[str, object], context: ToolContext) -> str:
-        try:
-            await asyncio.sleep(10)
-        except asyncio.CancelledError:
-            stopped.set()
-            raise
-        return "12 mails non lus"
-
-    tool = Tool(spec=ToolSpec("count_mails", "Count unread mails"), run=count)
-    home = Home(model=ScriptedModel(ToolCall("c1", "count_mails")), tools=[tool], tool_wait_s=5)
+async def test_a_call_whose_turn_is_cut_goes_to_its_end_and_nothing_comes_back() -> None:
+    """Someone who cuts Nestor off aloud while a tool runs: what they asked is done, and the journal has its result,
+    but nobody is told later."""
+    done = asyncio.Event()
+    home = Home(model=ScriptedModel(ToolCall("c1", "count_mails")), tools=[slow_tool(done)], tool_wait_s=5)
     async with home.returns():
         asked = InboundMessage(address=TELEGRAM, sender=Sender("42"), text="Mes mails ?", medium=Medium.SPOKEN)
         reply = home.agent.respond(asked)
         reading = asyncio.create_task(reply.collect())
         await until(home.journal, ToolCalled)
         await reply.interrupt("")
-        await reading
-        await asyncio.wait_for(stopped.wait(), 1)
+        await asyncio.wait_for(reading, 1)
+        assert await home.journal.history(ToolCompleted) == []
+        done.set()
+        await until(home.journal, ToolCompleted)
 
     assert await home.journal.history(ToolDeferred, ToolReturned) == []
     assert home.telegram.sent == []

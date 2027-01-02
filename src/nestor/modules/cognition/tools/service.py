@@ -1,7 +1,6 @@
 """The toolbox: every tool the agent may call, run safely and logged."""
 
 import asyncio
-import contextlib
 import json
 import logging
 import operator
@@ -9,13 +8,21 @@ import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from nestor.core import Component, ContractError, SessionId, shorten, stems
+from nestor.core import Component, ContractError, Running, SessionId, shorten, stems
 from nestor.modules.channels import Attachment, Channel, is_emoji
 from nestor.modules.cognition.model import ToolCall, ToolSpec
 from nestor.modules.cognition.tools.events import ToolCalled, ToolCompleted, ToolDeferred, ToolReturned
 from nestor.modules.cognition.tools.ports import InWriting, ToolProvider
 from nestor.modules.cognition.tools.results import Results
-from nestor.modules.cognition.tools.types import Made, Risk, Tool, ToolContext, ToolFailed, ToolOutput
+from nestor.modules.cognition.tools.types import (
+    Made,
+    Risk,
+    Tool,
+    ToolContext,
+    ToolFailed,
+    ToolOutput,
+    ask_who,
+)
 from nestor.modules.journal import BlobStore, FileRef, Journal
 
 logger = logging.getLogger(__name__)
@@ -40,10 +47,12 @@ FOUND_CHARS = 160  # of each one's description, in what it answers: its whole sc
 @dataclass(frozen=True, slots=True)
 class Called:
     """What a call gave the turn: `output` for the model, whether it worked, the files it made and the pictures it
-    gave the model to look at, kept."""
+    gave the model to look at, kept. `acknowledged`: all it was asked is done, and nothing of it needs saying
+    (`Tool.acknowledged`)."""
 
     output: str
     ok: bool = True
+    acknowledged: bool = False
     files: tuple[FileRef, ...] = ()
     seen: tuple[FileRef, ...] = ()
 
@@ -54,8 +63,9 @@ class Toolbox(Component):
 
     A turn waits for a call a while at most (`wait_s`): past that, the call goes on in the background, the model is told
     its result will come back, and the turn ends; the agent stays available. The result comes back as `ToolReturned`,
-    which the conversation receives as a notification. A result too long for a turn goes to `results`; the files a
-    tool makes (`Made`) go to `blobs`, and with the answer.
+    which the conversation receives as a notification. A turn cut while it waits leaves the call to its end too: what
+    was asked is done, and the journal has its result (`ToolCompleted`), which nobody is told. A result too long for a
+    turn goes to `results`; the files a tool makes (`Made`) go to `blobs`, and with the answer.
 
     It is also where who asked and where matters, the same for every tool:
     - a sensitive call asked on a shared device of the home (a satellite) runs at once: the device vouches for the
@@ -100,7 +110,7 @@ class Toolbox(Component):
         self._reaction = Tool(spec=REACT, run=self._react, risk=Risk.WRITE)
         self.in_writing = in_writing  # set once built: it runs confirmed calls through this toolbox
         self._results = results
-        self._late: set[asyncio.Task[None]] = set()  # deferred calls still running
+        self._late = Running()  # calls still running that no turn waits for any more
         # each session's conversation where on-demand tools were found, and their names
         self._found: dict[SessionId, tuple[str, frozenset[str]]] = {}
         self._finder = Tool(
@@ -119,11 +129,9 @@ class Toolbox(Component):
         self._tools()  # fail early on duplicate names
 
     async def close(self) -> None:
-        """Stop the deferred calls: their results never come back (`Returns` tells so after a restart)."""
-        for task in tuple(self._late):
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+        """Stop the calls no turn waits for: the results of those deferred never come back (`Returns` tells so after a
+        restart)."""
+        await self._late.stop()
 
     def guidance(self) -> str | None:
         """What the model is told of the tools kept aside, the same on every turn; `None` when there are none."""
@@ -179,14 +187,29 @@ class Toolbox(Component):
         running = asyncio.create_task(self._result(call, tool, context, confirmed=confirmed), name=f"tool {call.name}")
         try:
             await asyncio.wait({running}, timeout=wait_s)
-        except asyncio.CancelledError:  # the turn was cut: so is what it waited for
-            running.cancel()
+        except asyncio.CancelledError:  # the turn was cut: what it asked for goes to its end
+            self._follow(ToolCompleted, call, context, running, started)
             raise
         if not running.done():
             return Called(await self._defer(call, context, running, started))
         called = running.result()
         await self._journal.publish(_ended(ToolCompleted, call, context, called, started))
         return called
+
+    def _follow(
+        self,
+        kind: type[ToolCompleted] | type[ToolReturned],
+        call: ToolCall,
+        context: ToolContext,
+        running: asyncio.Task[Called],
+        started: float,
+    ) -> None:
+        """Write what `call` gives in the journal once it ends, no turn waiting for it."""
+
+        async def ended() -> None:
+            await self._journal.publish(_ended(kind, call, context, await running, started))
+
+        self._late.start(ended(), name=f"tool {call.name} going on")
 
     async def _defer(self, call: ToolCall, context: ToolContext, running: asyncio.Task[Called], started: float) -> str:
         output = json.dumps(
@@ -210,13 +233,7 @@ class Toolbox(Component):
                 asked=context.asked,
             )
         )
-
-        async def returned() -> None:
-            await self._journal.publish(_ended(ToolReturned, call, context, await running, started))
-
-        late = asyncio.create_task(returned(), name=f"tool {call.name} returning")
-        self._late.add(late)
-        late.add_done_callback(self._late.discard)
+        self._follow(ToolReturned, call, context, running, started)
         return output
 
     async def _result(self, call: ToolCall, tool: Tool | None, context: ToolContext, *, confirmed: bool) -> Called:
@@ -227,14 +244,16 @@ class Toolbox(Component):
         except Exception as error:  # a broken tool must not break the conversation
             return Called(_error(f"{call.name} failed ({type(error).__name__})"), ok=False)
         output = _text(ran.output)
+        acknowledged = tool is not None and tool.acknowledged is not None and tool.acknowledged(ran.output)
         if self._results is not None:
             output = await self._results.fit(call, output, context)
         blobs = self._blobs
         if blobs is None:
             if ran.files or ran.seen:
                 logger.warning("%s gave files, but there is nowhere to keep them: they are left out", call.name)
-            return Called(output)
-        return Called(output, files=await _kept(blobs, ran.files), seen=await _kept(blobs, ran.seen))
+            return Called(output, acknowledged=acknowledged)
+        files, seen = await _kept(blobs, ran.files), await _kept(blobs, ran.seen)
+        return Called(output, acknowledged=acknowledged, files=files, seen=seen)
 
     async def _run(self, call: ToolCall, tool: Tool | None, context: ToolContext, *, confirmed: bool) -> Made:
         """What the tool gave: for the model, files and pictures; `ToolFailed` says why it did not run, any other error
@@ -246,7 +265,7 @@ class Toolbox(Component):
             raise ToolFailed(f"missing arguments: {', '.join(missing)}")
         arguments = call.arguments
         if tool.owner is not None and context.person != tool.owner:
-            who = "ask who is asking first" if context.person is None else f"only {tool.owner} may use it"
+            who = ask_who(context) if context.person is None else f"only {tool.owner} may use it"
             raise ToolFailed(f"this belongs to {tool.owner}: {who}")
         risk = tool.risk_of(arguments)
         if risk is Risk.RESTRICTED and context.shared and not confirmed:
@@ -268,7 +287,7 @@ class Toolbox(Component):
 
     async def _confirm(self, call: ToolCall, tool: Tool, context: ToolContext) -> ToolOutput:
         if context.person is None and context.asked:  # someone is there: they may say who they are
-            raise ToolFailed("this is sensitive: ask who is asking, then they confirm it on their account")
+            raise ToolFailed(f"this is sensitive, they confirm it on their own account: {ask_who(context)}")
         if self.in_writing is None:
             raise ToolFailed("this is sensitive and cannot be confirmed from here: it needs the person's own account")
         return await self.in_writing.confirm(call, context, about=tool.spec.description)

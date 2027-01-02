@@ -9,6 +9,7 @@ from nestor.modules.cognition.tools.ports import InWriting, ToolProvider
 from nestor.modules.cognition.tools.results import Results
 from nestor.modules.cognition.tools.service import FIND_TOOLS, Called, Toolbox
 from nestor.modules.cognition.tools.types import (
+    SPEAKER_IS,
     TITLE,
     TITLE_CHARS,
     Made,
@@ -18,6 +19,7 @@ from nestor.modules.cognition.tools.types import (
     ToolContext,
     ToolFailed,
     ToolOutput,
+    ask_who,
     bounded,
     title_of,
     titled,
@@ -25,6 +27,7 @@ from nestor.modules.cognition.tools.types import (
 
 __all__ = [
     "FIND_TOOLS",
+    "SPEAKER_IS",
     "TITLE",
     "TITLE_CHARS",
     "Called",
@@ -44,6 +47,7 @@ __all__ = [
     "ToolProvider",
     "ToolReturned",
     "Toolbox",
+    "ask_who",
     "bounded",
     "title_of",
     "titled",

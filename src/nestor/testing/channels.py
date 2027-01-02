@@ -45,7 +45,10 @@ class ScriptedReply(Reply):
         ending: Signal | None = None,
         provisional: bool = False,
         heard: bool = True,
+        then: Callable[[InboundMessage], Reply] | None = None,
     ) -> None:
+        """`then`: answers what is added before any of it was heard, in its place."""
+        self._then = then
         self._shows_heard = heard
         self._words = text.split()
         self._word_delay_s = word_delay_s
@@ -78,6 +81,11 @@ class ScriptedReply(Reply):
         if not self.confirmed:
             await self.drop()
         self.heard = heard
+
+    async def continued(self, message: InboundMessage) -> Reply | None:
+        assert self._then is not None
+        await self.interrupt("")
+        return self._then(message)
 
     async def close(self) -> None:
         self.closed = True
@@ -149,6 +157,7 @@ class ScriptedAssistant(Assistant):
             ending=ending,
             provisional=provisional,
             heard=self._shows_heard,
+            then=self.respond,
         )
         self.replies.append(reply)
         return reply

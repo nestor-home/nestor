@@ -53,7 +53,15 @@ from nestor import __version__
 from nestor.core import Availability, Health, ProviderError
 from nestor.core.i18n import Message
 from nestor.modules.cognition.model import ToolSpec
-from nestor.modules.cognition.tools import Risk, SensitiveWhen, Tool, ToolContext, ToolFailed, ToolProvider
+from nestor.modules.cognition.tools import (
+    Risk,
+    SensitiveWhen,
+    Tool,
+    ToolContext,
+    ToolFailed,
+    ToolOutput,
+    ToolProvider,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +160,8 @@ class McpToolProvider(ToolProvider):
     a light so, so the hint cannot tell what needs a person's go-ahead. What does is the household's to say: `risks`
     sets a tool's risk by its name, `sensitive` raises some calls of a tool by what they act on (a lock, the garage) to
     each rule's risk, sensitive or restricted, where the tool also drives lights. `on_demand`: its tools are kept
-    aside until the agent looks for them (`ToolProvider.on_demand`).
+    aside until the agent looks for them (`ToolProvider.on_demand`). `acknowledged`, for a server whose answers are
+    known, is how its tools that act say they are done and need no word (`Tool.acknowledged`).
     """
 
     def __init__(
@@ -172,6 +181,7 @@ class McpToolProvider(ToolProvider):
         retry_after_s: float = 30.0,
         negotiation: Negotiation = "auto",
         on_demand: bool = False,
+        acknowledged: Callable[[ToolOutput], bool] | None = None,
     ) -> None:
         self.name, self.prefix, self.on_demand = name, prefix, on_demand
         self._url, self._transport, self._auth = url, transport, auth
@@ -182,6 +192,7 @@ class McpToolProvider(ToolProvider):
         self._risks = dict(risks or {})
         self._sensitive = tuple(sensitive)
         self._negotiation: Negotiation = negotiation
+        self._acknowledged = acknowledged
         self._session: _Session | None = None
         self._lock = asyncio.Lock()
         self._closed = False
@@ -388,6 +399,7 @@ class McpToolProvider(ToolProvider):
                     risk=risk,
                     assess=_assessed(risk, rules) if rules else None,
                     timeout_s=self._timeout_s,
+                    acknowledged=self._acknowledged if risk is not Risk.READ else None,
                 )
             )
         return tuple(tools)

@@ -219,6 +219,10 @@ class DeviceTool:
         return {"name": self.name, "description": self.description, "parameters": dict(self.parameters),
                 "risk": self.risk.value}  # fmt: skip
 
+    def described(self, device: str) -> str:
+        """Its description for the model, with the device that runs it, by name: a room may have several."""
+        return f"{self.description} (runs on {device})"
+
     @staticmethod
     def json_schema() -> dict[str, Any]:
         return {

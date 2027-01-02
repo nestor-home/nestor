@@ -142,7 +142,7 @@ async def test_the_right_route_is_the_first_the_variant_can_take_and_nothing_is_
     assert model.requests[0].messages[-1].content == WEATHER.data["said"], "it reads the request"
     assert weather.asked == 0
     prompt = model.requests[0].messages[0].text
-    assert "hermes: chercher sur le web" in prompt and "fr-FR unless" in prompt, "the runtime's instructions"
+    assert "hermes: chercher sur le web" in prompt, "the runtime's instructions"
     offered = {t.name for t in model.requests[0].tools}
     assert {"start_task", "create_alert", "message_person", "weather", "about_nestor"} <= offered
 
@@ -179,6 +179,20 @@ async def test_the_benchs_home_offers_assists_tools_and_with_its_map_says_what_i
     assert (unknown["route"], unknown["named"]) == ("tool:intent__HassTurnOn", "télé"), "the right tool, a wrong name"
     assert mapped["named"] is None
     assert without["right"] == ["none"], "no home: nothing to turn on"
+
+
+async def test_a_request_heard_on_a_satellite_comes_from_a_voice_nobody_knows(config: NestorConfig) -> None:
+    going = {"id": "site", "title": "Mise à jour du site", "executor": "hermes"}
+    case = Case("r27", {"said": "Parle plus fort", "expected": [["tool:device_volume"], ["none"]], "tasks": [going]})
+    hermes = ScriptedExecutor()
+    hermes.name = "hermes"
+    written, heard = ScriptedModel("Non."), ScriptedModel(ToolCall("c1", "device_volume", {"change": "up"}))
+    typed = await suite.run(case, None, trial(config, written, [hermes], []))
+    said = await suite.run(case, None, trial(config, heard, [hermes], [], RoutingKnobs(heard="satellite")))
+    assert (typed["right"], said["right"]) == (["none"], ["tool:device_volume"]), "the device offers its own tool"
+    assert said["route"] == "tool:device_volume"
+    assert "Mise à jour du site" in written.requests[0].messages[0].text
+    assert "Mise à jour du site" not in heard.requests[0].messages[0].text, "the tasks are for someone known"
 
 
 async def test_a_model_down_is_a_failed_turn(config: NestorConfig) -> None:

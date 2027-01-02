@@ -27,6 +27,9 @@ class TurnSettings:
     vad_start_s: float = 0.15
     vad_stop_s: float = 0.3  # silence before Smart Turn is asked whether the sentence is complete
     incomplete_stop_s: float = 1.5  # silence after which a turn Smart Turn judges incomplete is given anyway
+    # not measured: a turn left unfinished at a pause is ended this long after it, even while someone speaks: room for
+    # what follows a hesitation, but a television never stops
+    unfinished_s: float = 8.0
     stop_timeout_s: float = 5.0  # a turn that no strategy ends is ended after this silence
     long_speech_s: float = 1.2  # speech this long over the assistant cuts it off, even mistranscribed
     speculation_s: float = 5.0  # an answer started at a pause that the turn neither confirms nor withdraws is dropped
@@ -47,7 +50,7 @@ class VoiceSettings(BaseModel):
     listen_s: float = Field(default=LISTEN_S, gt=0)
     # How long a conversation stays open after the assistant's answer with nothing said to it, before the device
     # sleeps again (`intent.sleep {no_speech}`): `question_s` when the answer asks the person something, `idle_s`
-    # after any other answer and after a wordless acknowledgement.
+    # after any other answer. A quick action done without a word leaves none: the device sleeps at once.
     idle_s: float = Field(default=IDLE_S, gt=0)
     question_s: float = Field(default=QUESTION_S, gt=0)
 

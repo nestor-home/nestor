@@ -30,6 +30,7 @@ from pydantic import (
     model_validator,
 )
 
+from nestor.adapters.home.home_assistant.actions import acknowledged
 from nestor.adapters.home.home_assistant.assist import AssistSettings, HomeAssistantCommands
 from nestor.adapters.home.home_assistant.client import websocket_url
 from nestor.adapters.home.home_assistant.home import HomeAssistant
@@ -171,16 +172,19 @@ def _nothing(domain: str, device_class: str | None, name: str) -> bool:
 
 def _actions(settings: HomeAssistantSettings, name: str) -> McpToolProvider | None:
     """The server of the home's actions, Home Assistant's own by default, the household's sensitive and restricted
-    targets applying to whichever it is."""
+    targets applying to whichever it is. Only its own says what came of an action in a form known here
+    (`acknowledged`)."""
     if settings.mcp is False:
         return None
-    server = settings.mcp or McpSettings(
+    if settings.mcp is not None:
+        return mcp_provider(settings.mcp, name, rules=settings.rules())
+    server = McpSettings(
         url=f"{settings.url.rstrip('/')}/api/mcp",
         token=settings.token,
         timeout_s=settings.tool_timeout_s,
         negotiation="legacy",  # Home Assistant's server answers the classic handshake only
     )
-    return mcp_provider(server, name, rules=settings.rules())
+    return mcp_provider(server, name, rules=settings.rules(), acknowledged=acknowledged)
 
 
 plugin = Plugin(

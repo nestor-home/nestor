@@ -213,9 +213,8 @@ class Surface:
     needs to know to write for it, and to tell its conversations apart.
 
     `name` is what a person calls it ("Reachy", "Bot Mathis"); `room`, the room it is in when it is a device
-    of the home; `shared`, anyone at home may use it, so it vouches for the place, never for a person. `abilities`,
-    `tools` and `state` are short English phrases for the model: what it can do (speak aloud, show text, move its
-    head), the names of the tools the devices there offer this turn, how it stands now (listening). `signals` are
+    of the home; `shared`, anyone at home may use it, so it vouches for the place, never for a person. `abilities`
+    are short English phrases for the model: what it can do (speak aloud, show text, move its head). `signals` are
     those it shows (`Signal`): a quick action is done without a word only where it can show it was done. `style` says
     how to write for it, `sends` the attachments it can deliver, `reacts` whether reactions show under its messages,
     `conversation_ends_after_s` its own silence that ends a conversation (`None`: the medium's)."""
@@ -225,8 +224,6 @@ class Surface:
     room: str | None = None
     shared: bool = False
     abilities: tuple[str, ...] = ()
-    tools: tuple[str, ...] = ()
-    state: tuple[str, ...] = ()
     signals: frozenset[Signal] = frozenset()
     style: str = ""
     sends: frozenset[AttachmentKind] = frozenset()

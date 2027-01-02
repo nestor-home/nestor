@@ -30,7 +30,7 @@ journal-passed-by-home = { $reason ->
 }
 journal-reacted = { $who } reacted { $emoji }
 journal-reaction-removed = { $who } took a reaction away
-journal-answer-abandoned = { $assistant } stopped writing
+journal-answer-abandoned = { $assistant } stopped its answer short
 journal-answer-failed = { $assistant } could not answer: no model answered
 journal-answer-cut = Answer interrupted
 journal-model-fell-back = { $model } failed: { $fallback } takes over

@@ -200,7 +200,7 @@ class Turn:
         )
 
     async def abandoned(self) -> AnswerAbandoned:
-        """The written answer stopped before it was over: what was being written is dropped, never sent."""
+        """The answer stopped before it was over, written or spoken: what was being written is dropped, never given."""
         return await self._publish(
             AnswerAbandoned(source=SOURCE, session=self.address.session, address=self.address, exchange=self.exchange)
         )

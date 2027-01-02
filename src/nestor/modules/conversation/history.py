@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Protocol, TypeGuard
 
-from nestor.core import Event, byte_size, shorten
+from nestor.core import Event, byte_size, new_id, shorten
 from nestor.modules.channels import AttachmentKind, Exchange, Quoted
 from nestor.modules.cognition.model import Document, Image, Message, Role, ToolCall
 from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolDeferred
@@ -24,6 +24,11 @@ ABANDONED = (
     "[Your answer stopped here, cut short by them: what you were still writing was never sent; what you sent before "
     "and what your tools did stand]"
 )
+STILL_RUNNING = (
+    "Not over when its turn was cut: it goes to its end by itself. Do not wait for it, nor call it again for the same "
+    "request."
+)
+HOME_ACTION = "home_action"  # what an action the home did at once for the assistant is called in its history
 QUOTE_CHARS = 500  # of the message a message answers, as the model reads it
 IMAGE_BYTES = 5_000_000  # the most providers take for one image (Anthropic): a larger one is only mentioned
 HISTORY_EVENTS = (
@@ -102,15 +107,28 @@ def summary_message(summary: str) -> Message:
     return Message.user(f"[The start of this conversation, summed up, not said by anyone here]\n{summary}")
 
 
-def _done_at_home(event: HandledAtHome) -> str:
-    """An action the home system's own assistant took for the turn, as the model reads it: a note from the home, not
-    words of anyone here nor its own. Done, nothing was said of it; failed, part of it may be done."""
-    said = f"; it wrote: {event.speech}" if event.speech else ""
+def _done_at_home(event: HandledAtHome) -> tuple[Message, Message]:
+    """An action the home system's own assistant took for the turn, as the model reads it: a call of its own and its
+    result, as for any action it did. Failed, part of it may be done."""
+    call = ToolCall(event.id, HOME_ACTION, {"action": event.done})
     if event.outcome is Handled.FAILED:
-        what = f"its own assistant tried and failed, part of it may be done: {event.done}{said}"
+        said = f" ({event.speech})" if event.speech else ""
+        result = f"failed, part of it may be done{said}"
     else:
-        what = f"its own assistant did it at once, without a word: {event.done}"
-    return f"[From the home system, not said by anyone here: {what}]"
+        result = "done"
+    return (
+        Message(role=Role.ASSISTANT, tool_calls=(call,)),
+        Message(role=Role.TOOL, content=result, tool_call_id=call.id),
+    )
+
+
+def running_at_home(action: str) -> tuple[Message, Message]:
+    """An action the home system's own assistant is still doing, for a turn that was cut, as the model reads it."""
+    call = ToolCall(new_id(), HOME_ACTION, {"action": action})
+    return (
+        Message(role=Role.ASSISTANT, tool_calls=(call,)),
+        Message(role=Role.TOOL, content=STILL_RUNNING, tool_call_id=call.id),
+    )
 
 
 def heard(events: Iterable[Event]) -> dict[str, str]:
@@ -122,11 +140,13 @@ type Shown = Mapping[str, Image | Document]
 """The files the model looks at itself, by digest: pictures it sees, documents it reads whole."""
 
 
-def notification_message(notification: Notification, shown: Shown, sees: bool) -> Message:
-    """A notification as the model reads it, when it answers it and every time the history is replayed: a user-role
-    message that says it is a notification, not said by anyone in the conversation (models take such messages for the
-    person's otherwise), with the pictures a tool took for it (`seen`)."""
+def notification_message(notification: Notification, shown: Shown, sees: bool, *, rules: str = "") -> Message:
+    """A notification as the model reads it: a user-role message that says it is a notification, not said by anyone in
+    the conversation (models take such messages for the person's otherwise), with the pictures a tool took for it
+    (`seen`), and the `rules` to answer it by when it opens the turn."""
     said = f"[Notification, not said by anyone here: {notification.about}]\n{notification.text}"
+    if rules:
+        said += f"\n\n[{rules}]"
     content, images = _looked(said, notification.seen, shown, sees)
     return Message.user(content, images=images)
 
@@ -222,8 +242,8 @@ def _note(attached: Attached, shown: Shown, sees: bool) -> str:
 def to_messages(
     events: Sequence[Event], *, names: Names | None = None, shown: Shown | None = None, sees: bool = False
 ) -> tuple[Message, ...]:
-    """Turn log events into model messages. A tool call without its result (crash midway, or cut by
-    the window) is dropped, since models refuse unanswered calls. A message written just before a
+    """Turn log events into model messages. A tool call without its result (its turn was cut
+    while it ran) says so: what was asked is done once, not again. A message written just before a
     tool call goes back with it, as the model wrote them. An unprompted message comes after the notification that
     caused it, so an answer to it knows what it was about. A call that went on in the background keeps what the model
     received then; its result comes back later as a notification. On a shared device, where several people may
@@ -250,11 +270,12 @@ def to_messages(
             messages.append(notification_message(notification, shown, sees))
         elif isinstance(event, AssistantTurn) and (text := cut.get(event.id, event.text)):
             messages.append(Message(role=Role.ASSISTANT, content=text))
-        elif isinstance(event, HandledAtHome):  # what the home did for the turn: the model knows it
-            messages.append(Message.user(_done_at_home(event)))
+        elif isinstance(event, HandledAtHome):
+            messages += _done_at_home(event)
         elif isinstance(event, AnswerAbandoned):  # cut short by them: the model knows what they saw of it
             messages.append(Message.user(ABANDONED))
-        elif isinstance(event, ToolCalled) and (result := results.get(event.call_id)):
+        elif isinstance(event, ToolCalled):
+            result = results.get(event.call_id)
             call = ToolCall(event.call_id, event.name, event.arguments)
             before = messages[-1] if messages else None
             if before is not None and before.role is Role.ASSISTANT and not before.tool_calls:
@@ -262,5 +283,6 @@ def to_messages(
             else:
                 messages.append(Message(role=Role.ASSISTANT, tool_calls=(call,)))
             seen = result.seen if isinstance(result, ToolCompleted) else ()
-            messages.append(tool_message(event.call_id, result.output, seen, shown, sees))
+            output = result.output if result else STILL_RUNNING
+            messages.append(tool_message(event.call_id, output, seen, shown, sees))
     return tuple(messages)

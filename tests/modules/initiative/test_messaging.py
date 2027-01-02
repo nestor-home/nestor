@@ -187,7 +187,7 @@ async def test_what_someone_asks_sent_to_their_phone_is_written_there_at_once() 
     home = Home("La recette des crêpes : …", presence=StaticPresence().set("mathis", home=True))
     async with home:
         salon = Address("voice", "salon")
-        with pytest.raises(ToolFailed, match="ask who it is"):
+        with pytest.raises(ToolFailed, match="do not know whose"):
             await home.run("send_to", None, salon, channel="telegram", text="La recette des crêpes.")
         await home.run("send_to", MATHIS, salon, channel="telegram", text="La recette des crêpes.")
         await home.settled(1)

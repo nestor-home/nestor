@@ -179,9 +179,8 @@ class SatellitesChannel(Channel, SatelliteHost):
 
     def surface(self, address: Address, medium: Medium, device: str | None = None) -> Surface:
         """The device a turn came from (`device`), or every device linked in the room `address` names: what they are
-        called, what they were allowed to do, whether they listen, and the tools the room's devices offer. The device
-        of a turn shows the signals that have a meaning on a device (`SHOWN`) when it was allowed `device.acknowledge`;
-        a room as a whole shows none."""
+        called and what they were allowed to do. The device of a turn shows the signals that have a meaning on a
+        device (`SHOWN`) when it was allowed `device.acknowledge`; a room as a whole shows none."""
         room = address.conversation
         if device is None:
             in_room = (link for link in self._links.values() if link.satellite.room == room)
@@ -190,19 +189,12 @@ class SatellitesChannel(Channel, SatelliteHost):
             links = [link] if (link := self._links.get(device)) and link.satellite.room == room else []
         names = [link.satellite.name or link.satellite.model for link in links]
         does = {c for link in links for c in link.allowed if link.voice or c not in VOICE}
-        state = [
-            f"{name + ': ' if len(links) > 1 else ''}{'listening' if link.wake.awake else 'not listening'}"
-            for name, link in zip(names, links, strict=True)
-            if link.voice and AUDIO_CAPTURE in link.allowed
-        ]
         return replace(
             super().surface(address, medium),
             name=", ".join(names) or "a satellite",
             room=room,
             shared=True,
             abilities=tuple(phrase for capability, phrase in ABILITIES.items() if capability in does),
-            tools=self._tools.names(room),
-            state=tuple(state) if links else ("no device connected",),
             signals=SHOWN if device and links and ACKNOWLEDGE in links[0].allowed else frozenset(),
         )
 

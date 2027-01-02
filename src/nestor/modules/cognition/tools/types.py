@@ -67,7 +67,7 @@ class ToolContext:
     that opened the turn continues, for what the tool starts that comes back later; `shared`, whether it is said
     through a device anyone at home may use, which vouches for the place, so for what is asked there, never for what
     it only overheard (`aside`); `sees`, whether the model answering looks at pictures (only then is a tool that
-    `looks` offered)."""
+    `looks` offered); `device`, the one that heard it (`InboundMessage.device`)."""
 
     address: Address
     speaker: Speaker = _NOBODY
@@ -79,6 +79,7 @@ class ToolContext:
     shared: bool = False  # the turn's surface is a device anyone at home may use (`Surface.shared`): a satellite
     aside: bool = False  # heard there without being said to the assistant for sure (`InboundMessage.aside`)
     sees: bool = False
+    device: str | None = None
 
     @property
     def person(self) -> PersonId | None:
@@ -93,6 +94,19 @@ class ToolContext:
     def live(self) -> bool:
         """A conversation the person takes part in on their own account: what they write there is theirs."""
         return self.speaker.by is Identified.ACCOUNT and self.person is not None and self.exchange is not None
+
+
+SPEAKER_IS = "speaker_is"  # the tool that records who is speaking, where nothing else tells
+
+
+def ask_who(context: ToolContext) -> str:
+    """What to do when a call needs to know who asks: on a shared device they can say it, and the call goes again."""
+    if not context.shared:
+        return "you do not know who is writing: say you cannot"
+    return (
+        f"ask who is asking, record it with {SPEAKER_IS}, then call again; if they are not of the household, say "
+        "you cannot"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,7 +189,10 @@ class Tool:
     id. `site`, when given, names what a call reads that anyone may see, for a surface that shows the assistant at
     work (`Working.site`): the public site of a web page; nothing private, so a tool says it only of what is public.
     `ends_turn`: once the round's calls ran, the model is not asked again, unless one of them failed (it says so);
-    what it wrote with the calls is its last message (closing a conversation: a goodbye, and nothing after it)."""
+    what it wrote with the calls is its last message (closing a conversation: a goodbye, and nothing after it).
+    `acknowledged`, when given, tells from what a call gave that all it was asked is done and nothing of it needs
+    saying: where the surface shows a quick action done (`Signal.DONE`), a round of only such calls is shown done
+    instead of told."""
 
     spec: ToolSpec
     run: Callable[[Mapping[str, object], ToolContext], Awaitable[ToolOutput | Made]]
@@ -188,6 +205,7 @@ class Tool:
     site: Callable[[Mapping[str, object]], str | None] | None = None
     timeout_s: float = 60.0  # at most: past the turn's wait, it goes on in the background
     ends_turn: bool = False
+    acknowledged: Callable[[ToolOutput], bool] | None = None
 
     @property
     def name(self) -> str:

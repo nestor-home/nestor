@@ -239,6 +239,11 @@ async def test_annotations_tell_reading_from_writing_and_only_the_household_make
     assert chosen["unlock"] is Risk.SENSITIVE
 
 
+async def test_only_what_acts_may_be_done_without_a_word(served_home: Served) -> None:
+    async with provider_for(served_home, acknowledged=lambda output: output == "ok") as provider:
+        assert {t.risk is Risk.READ: t.acknowledged is None for t in provider.tools()} == {True: True, False: False}
+
+
 async def test_only_included_tools_minus_excluded_ones_are_offered(served_home: Served) -> None:
     async with provider_for(served_home, include=["turn_on", "unlock", "dump"], exclude=["unlock"]) as provider:
         assert {t.name for t in provider.tools()} == {"turn_on", "dump"}

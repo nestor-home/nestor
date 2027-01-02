@@ -39,9 +39,6 @@ class Counted[M: Model](Model):
     def health_detail(self) -> Phrase | None:
         return self.model.health_detail()
 
-    def notes(self) -> Sequence[str]:
-        return self.model.notes()
-
     def details(self) -> Mapping[str, str]:
         return self.model.details()
 

@@ -16,34 +16,23 @@ conversation in progress on each device: after a restart, a name said before it 
 again.
 """
 
-import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from nestor.core import PersonId
-from nestor.modules.channels import InboundMessage
+from nestor.core import PersonId, Running
+from nestor.modules.channels import Address, InboundMessage
 from nestor.modules.cognition.model import ToolSpec
-from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, ToolProvider
+from nestor.modules.cognition.tools import SPEAKER_IS, Risk, Tool, ToolContext, ToolFailed, ToolProvider
 from nestor.modules.conversation.events import SpeakerDeclared, UserTurn
-from nestor.modules.conversation.ports import ContextProvider, Sections, TurnContext
 from nestor.modules.household import Household, Person
 from nestor.modules.identity import Heard, Identified, Speaker, Vector, Voices
 from nestor.modules.journal import Journal
 
 logger = logging.getLogger(__name__)
 
-HOW_TO_TELL = (
-    "Anyone at home may talk to a satellite. The instructions say who is speaking when it is known. When it is not "
-    'and your answer depends on who it is (their agenda, "remind me", "as usual", something about them), first ask '
-    "who it is in a few words, then call speaker_is with the answer. Never ask for what anyone at home may do: "
-    "lights, heating, a timer, a shared list, a question. Knowing who speaks personalises your answer; what may be "
-    "done here does not depend on it. To be recognised by their voice, a person records it from their own account in "
-    "the admin: never on a satellite, and you cannot start it."
-)
 
-
-class Speakers(ContextProvider, ToolProvider):
+class Speakers(ToolProvider):
     name = "speakers"
 
     def __init__(
@@ -57,7 +46,7 @@ class Speakers(ContextProvider, ToolProvider):
         """`wait_s` is how long a turn waits for its voice to be recognised (computed while the speech is transcribed,
         usually ready before)."""
         self.journal, self.household, self.voices, self.wait_s = journal, household, voices, wait_s
-        self._learning: set[asyncio.Task[None]] = set()
+        self._learning = Running()
         self._rooms: dict[str, _Room] = {}  # by session of a shared device: its conversation in progress
 
     async def of(self, message: InboundMessage, conversation: str | None) -> Speaker:
@@ -73,6 +62,11 @@ class Speakers(ContextProvider, ToolProvider):
         said = room.who(heard.voiceprint if heard else None, self.voices) if room and room.id == conversation else None
         return Speaker(said, Identified.SAID) if said and self._known(said) else Speaker.unknown()
 
+    def last_said(self, address: Address) -> Speaker:
+        """The last name said in the conversation in progress at `address`."""
+        room = self._rooms.get(address.session)
+        return Speaker(next(reversed(room.said)), Identified.SAID) if room and room.said else Speaker.unknown()
+
     def remember(self, message: InboundMessage, turn: UserTurn) -> None:
         """Keep the voice of a turn on a shared device, for a name said in it; learn it, in the background (the
         answer does not wait), only when it recognised who spoke: a name said is never learned."""
@@ -86,25 +80,23 @@ class Speakers(ContextProvider, ToolProvider):
         room.heard[turn.exchange.turn_id] = _Turn(turn.id, heard.voiceprint if heard else None, turn.speaker)
         if self.voices is None or heard is None or turn.speaker.by is not Identified.VOICE:
             return
-        task = asyncio.create_task(self._learn(self.voices, heard, turn), name=f"learn voice {turn.id}")
-        self._learning.add(task)
-        task.add_done_callback(self._learning.discard)
+        self._learning.start(self._learn(self.voices, heard, turn), name=f"learn voice {turn.id}")
 
     async def close(self) -> None:
-        await asyncio.gather(*self._learning, return_exceptions=True)
+        await self._learning.finish()
 
     def name_of(self, speaker: Speaker) -> str | None:
         return self.household.name_of(speaker.person, "") or None
 
     # --- what the agent sees ---------------------------------------------------------------------
 
-    def guidance(self) -> str:
-        return HOW_TO_TELL
-
-    async def context(self, turn: TurnContext) -> Sections:
-        return {}
-
     def tools(self) -> Sequence[Tool]:
+        return ()
+
+    def tools_for(self, context: ToolContext) -> Sequence[Tool]:
+        """Only on a shared device: an account already says who writes."""
+        if not context.shared:
+            return ()
         people = [p.id for p in self.household.people]
         said = {
             "type": "object",
@@ -112,15 +104,20 @@ class Speakers(ContextProvider, ToolProvider):
             "required": ["person"],
         }
         declare = Tool(
-            spec=ToolSpec("speaker_is", "Record who is speaking on a shared device, once they said it.", said),
+            spec=ToolSpec(
+                SPEAKER_IS,
+                "Record who is speaking, once they said it. Anyone at home may ask you anything here: do it without "
+                "asking who they are (the home, a reminder, a message to pass on, a search, a task). Ask only when "
+                "the answer is in what belongs to them (their agenda, their mail). This does not teach you their "
+                "voice: a person records it from their own account in the admin.",
+                said,
+            ),
             run=self._declare,
             risk=Risk.READ,
         )
         return (declare,)
 
     async def _declare(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
-        if context.speaker.by is Identified.ACCOUNT:
-            raise ToolFailed("this conversation is on someone's own account: it already says who is writing")
         person = self._person(str(arguments["person"]))
         await self.journal.publish(
             SpeakerDeclared(

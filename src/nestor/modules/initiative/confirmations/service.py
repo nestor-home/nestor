@@ -33,11 +33,6 @@ from nestor.modules.journal import Journal
 
 logger = logging.getLogger(__name__)
 
-HOW_TO_CONFIRM = (
-    "A sensitive action may wait for the person to confirm it: its result says so, and it shows below while it waits. "
-    "Say exactly what will happen and ask them; once they confirm or refuse it in a later message, call "
-    "answer_confirmation with its id."
-)
 _FOUND = 4000  # characters of a private result written to its owner: the composer summarises it
 
 type Run = Callable[[ToolCall, ToolContext], Awaitable[str]]
@@ -230,9 +225,6 @@ class Confirmations(InWriting, ToolProvider, ContextProvider):
 
     # --- what the agent sees in the person's written conversation ---------------------------------
 
-    def guidance(self) -> str:
-        return HOW_TO_CONFIRM
-
     async def context(self, turn: TurnContext) -> Sections:
         if turn.person is None or turn.speaker.by is not Identified.ACCOUNT:
             return {}
@@ -241,7 +233,11 @@ class Confirmations(InWriting, ToolProvider, ContextProvider):
             f"{c.origin.conversation}, until {c.expires_at:%H:%M} UTC"
             for c in self.waiting(turn.person.id)
         ]
-        return {Layer.TURN: "Waiting for their confirmation:\n" + "\n".join(lines)} if lines else {}
+        return (
+            {Layer.TURN: "Waiting for their confirmation (answer_confirmation, once they answer):\n" + "\n".join(lines)}
+            if lines
+            else {}
+        )
 
     def tools(self) -> Sequence[Tool]:
         answer = {
@@ -252,7 +248,11 @@ class Confirmations(InWriting, ToolProvider, ContextProvider):
             },
             "required": ["confirmation_id", "approve"],
         }
-        spec = ToolSpec("answer_confirmation", "Record a person's answer to an action waiting for them.", answer)
+        spec = ToolSpec(
+            "answer_confirmation",
+            "Record a person's answer, given in a later message than your question, to an action waiting for them.",
+            answer,
+        )
         return (Tool(spec=spec, run=self._answer, risk=Risk.WRITE, timeout_s=30.0),)
 
     async def _answer(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:

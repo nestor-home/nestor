@@ -78,11 +78,10 @@ async def test_it_ends_at_its_time_even_one_that_passed_while_nestor_was_stopped
         await book.begin({"salon"}, utc_now() + timedelta(seconds=0.2), by=MATHIS)
         past = await book.begin({"chambre"}, utc_now() + timedelta(hours=1))
         assert book.silenced("salon")
-        for _ in range(100):
-            if not book.silenced("salon"):
-                break
-            await asyncio.sleep(0.02)
-        ended = await journal.history(DoNotDisturbEnded)
+        async with asyncio.timeout(2):  # written just after its time
+            while not (ended := await journal.history(DoNotDisturbEnded)):
+                await asyncio.sleep(0.02)
+        assert not book.silenced("salon")
         assert [(e.reason, e.by) for e in ended] == [(DoNotDisturbEnd.EXPIRED, None)], "at its time, by nobody"
 
     clock = lambda: utc_now() + timedelta(hours=2)  # noqa: E731

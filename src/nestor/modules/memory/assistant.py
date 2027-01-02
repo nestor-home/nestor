@@ -24,26 +24,11 @@ from nestor.modules.memory.types import Memory, Place, Shelf
 type TaskNotes = Callable[[str, PersonId | None], Sequence[str] | None]
 """The notes of a task (by id) that the person owns; `None` when there is no such task of theirs."""
 
-HOW_TO_REMEMBER = (
-    "When someone asks you to remember something, or shares a lasting fact or preference, call remember with one "
-    "short self-contained sentence, filed in its place: people/<id> for one person, home for the house itself "
-    "(rooms, devices, appliances, works done), household for the family's shared life (routines, pets, contacts, "
-    "rules), projects/<name> for something with an end (a renovation, a trip, a purchase), topics/<name> for a lasting "
-    "interest (the garden, wine). Reuse a project or topic already listed; name a new one in a few lowercase words "
-    "joined by hyphens. The memories that seem to matter to this turn are listed "
-    "with it, and so are the past conversations of whoever speaks: their latest ones, and older ones that seem to "
-    "matter. When a question may depend on something said earlier and it is not listed, call recall, with a place "
-    'and since and until for a time ("last week": compute the dates from now); to know exactly what was said in a '
-    "conversation, call read_conversation with its id. Each memory is dated: when two disagree, the later one holds, "
-    "and you may correct or forget the earlier. Move, correct or forget a memory when asked, by its id. Never invent "
-    "a memory."
-)
-HOW_TO_TIE = (
-    "When a memory only holds while a {kinds} goes on (a price an alert watches, a search a task runs), tie it to it: "
-    "it is retired when that ends."
-)
-HOW_TO_KEEP_NOTES = (
-    "An executor's notes belong to its task: keep one as a memory with keep_note only when it matters beyond the task."
+PLACE = (
+    "where it is filed: people/<id> for one person, home for the house itself (rooms, appliances, works done), "
+    "household for the family's shared life (routines, pets, contacts, rules), projects/<name> for something with an "
+    "end (a trip, a purchase), topics/<name> for a lasting interest. Reuse a project or topic already listed; a new "
+    "one is a few lowercase words joined by hyphens"
 )
 SHELVES = list(Shelf)  # the order places are listed in
 
@@ -70,21 +55,24 @@ class MemoryTools(ToolProvider, ContextProvider):
         self.ties, self.task_notes = ties, notes
 
     def tools(self) -> Sequence[Tool]:
-        people = ", ".join(p.id for p in self.household.people)
-        place = {
-            "type": "string",
-            "description": f"people/<id> (ids: {people}), home, household, projects/<name> or topics/<name>",
-        }
+        place = {"type": "string", "description": "a place, named as `remember` does"}
         identified = {"type": "object", "properties": {"memory_id": {"type": "string"}}, "required": ["memory_id"]}
-        remembered: dict[str, object] = {"text": {"type": "string"}, "place": place}
+        remembered: dict[str, object] = {
+            "text": {"type": "string", "description": "one short self-contained sentence"},
+            "place": {"type": "string", "description": PLACE},
+        }
         if self.ties and self.ties.kinds:
             kinds = " or ".join(f"{k}:<id>" for k in self.ties.kinds)
-            remembered["tied_to"] = {"type": "string", "description": f"{kinds}: retired when that one ends"}
+            remembered["tied_to"] = {
+                "type": "string",
+                "description": f"{kinds}, when it only holds while that goes on (a price an alert watches): "
+                "retired with it",
+            }
         tools = [
             Tool(
                 spec=ToolSpec(
                     "remember",
-                    "Keep a lasting fact or preference, filed in its place.",
+                    "Keep a lasting fact or preference, when someone shares one or asks you to remember something.",
                     {"type": "object", "properties": remembered, "required": ["text", "place"]},
                 ),
                 run=self._remember,
@@ -93,7 +81,8 @@ class MemoryTools(ToolProvider, ContextProvider):
             Tool(
                 spec=ToolSpec(
                     "recall",
-                    "Search what you were told before: memories, and past conversations with whoever speaks.",
+                    "Search what you were told before, when the answer may depend on it and it is not in front of you: "
+                    "memories, and past conversations with whoever speaks. What you find nowhere, say you do not know.",
                     {
                         "type": "object",
                         "properties": {
@@ -177,14 +166,6 @@ class MemoryTools(ToolProvider, ContextProvider):
             )
         return tools
 
-    def guidance(self) -> str:
-        parts = [HOW_TO_REMEMBER]
-        if self.ties and self.ties.kinds:
-            parts.append(HOW_TO_TIE.format(kinds=" or ".join(self.ties.kinds)))
-        if self.task_notes is not None:
-            parts.append(HOW_TO_KEEP_NOTES)
-        return " ".join(parts)
-
     async def anticipate(self, said: str) -> None:
         await anticipate(self.memories, said, self.recall)
 
@@ -195,7 +176,10 @@ class MemoryTools(ToolProvider, ContextProvider):
         found = await for_turn(self.memories, self.episodes, turn.said, person, self.recall)
         sections: dict[Layer, str] = {}
         if found.shown:
-            sections[Layer.HOUSEHOLD] = f"What you remember, by place, the latest first:\n{self._shelved(found.shown)}"
+            sections[Layer.HOUSEHOLD] = (
+                "What you remember, by place, the latest first (when two disagree, the later holds):\n"
+                f"{self._shelved(found.shown)}"
+            )
         parts = []
         if found.found:
             parts.append(f"Older memories that may matter here:\n{self._lines(found.found)}")
