@@ -11,8 +11,16 @@ from zoneinfo import ZoneInfo
 
 from nestor.core import Event, shorten
 from nestor.modules.cognition.tools import ToolCalled, ToolCompleted, ToolReturned
-from nestor.modules.conversation.events import AnswerCut, AnswerWithheld, AssistantTurn, NotificationTurn, UserTurn
+from nestor.modules.conversation.events import (
+    AnswerCut,
+    AnswerWithheld,
+    AssistantTurn,
+    HandledAtHome,
+    NotificationTurn,
+    UserTurn,
+)
 from nestor.modules.conversation.history import addressed, heard, in_conversation
+from nestor.modules.conversation.types import Handled
 from nestor.modules.household import Household
 from nestor.modules.journal import Journal
 
@@ -24,6 +32,7 @@ TRANSCRIBED = (
     AssistantTurn,
     AnswerCut,
     AnswerWithheld,
+    HandledAtHome,
     ToolCalled,
     ToolCompleted,
     ToolReturned,
@@ -57,6 +66,9 @@ def lines(events: Iterable[Event], household: Household, *, assistant: str, time
             said, who = event.text, f"(for {assistant}, {event.about})"
         elif isinstance(event, AssistantTurn):
             said, who = cut.get(event.id, event.text), assistant
+        elif isinstance(event, HandledAtHome):
+            outcome = "failed, part of it may be done" if event.outcome is Handled.FAILED else "done"
+            said, who = f"[{event.done}] {outcome}", f"(the home, for {assistant})"
         elif isinstance(event, ToolCompleted | ToolReturned):
             call = called.get(event.call_id)
             arguments = shorten(json.dumps(call.arguments, ensure_ascii=False), ARGUMENTS) if call else ""

@@ -14,12 +14,14 @@ from nestor.modules.conversation import (
     AnswerCut,
     AnswerWithheld,
     AssistantTurn,
+    HandledAtHome,
     Layer,
     NotificationTurn,
     Source,
     TurnContext,
     UserTurn,
 )
+from nestor.modules.conversation.types import Handled
 from nestor.modules.household import Account, Household, Person
 from nestor.modules.identity import Speaker
 from nestor.modules.journal import Journal
@@ -275,6 +277,12 @@ async def test_a_summary_reads_the_tools_used_and_every_turn_of_its_conversation
         )  # fmt: skip
         await home.journal.publish(called)
         await home.journal.publish(done)
+        await home.journal.publish(
+            HandledAtHome(
+                source="t", session=session, address=CHAT, outcome=Handled.ACTED, done="HassTurnOn light.salon",
+                exchange=asked, at=at,
+            )
+        )  # fmt: skip
         await home.consolidator.consolidate_due()  # follows c1 from its first turn read
         await home.exchange("c1", "Bonsoir Richie", "Bonsoir Léa.", at=START)  # stamped earlier, published later
         await home.exchange("c1", "Et dehors ?", "12 degrés.", at=START + timedelta(minutes=12), address=SALON)
@@ -287,6 +295,7 @@ async def test_a_summary_reads_the_tools_used_and_every_turn_of_its_conversation
         "[19:10] Léa: Il fait combien au salon ?",
         "[19:10] Richie: 21 degrés.",
         '[19:10] (Richie\'s tool): [home_state {"room": "salon"}] salon: 21,4 °C',
+        "[19:10] (the home, for Richie): [HassTurnOn light.salon] done",
         "[19:12] Léa: Et dehors ?",
         "[19:12] Richie: 12 degrés.",
     ]

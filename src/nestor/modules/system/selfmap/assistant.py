@@ -1,4 +1,4 @@
-"""What the central agent sees of the map of itself: one tool to consult it, and one line saying when."""
+"""What the central agent sees of the map of itself: one tool to consult it."""
 
 import re
 from collections.abc import Mapping, Sequence
@@ -6,21 +6,16 @@ from collections.abc import Mapping, Sequence
 from nestor.core import ProviderError
 from nestor.modules.cognition.model import ToolSpec
 from nestor.modules.cognition.tools import Tool, ToolContext, ToolProvider
-from nestor.modules.conversation import ContextProvider, Sections, TurnContext
 from nestor.modules.system.selfmap.ports import Documentation
 from nestor.modules.system.selfmap.service import SelfMap, describe
 
-GUIDANCE = (
-    "Before saying you cannot do something, and when asked what you can do, connect or use, or how to set something "
-    "up, call about_nestor: it says what you are made of here, what could be added and where it is documented."
-)
 EXCERPT = 3000  # characters of a page the answer carries
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 OFFLINE = "The documentation could not be read now: this comes from the map alone; say so if it matters."
 NOTHING = "No part matches the question's words: the overview names every part."
 
 
-class AboutNestor(ToolProvider, ContextProvider):
+class AboutNestor(ToolProvider):
     name = "about-nestor"
 
     def __init__(self, selfmap: SelfMap, docs: Documentation | None = None) -> None:
@@ -42,21 +37,15 @@ class AboutNestor(ToolProvider, ContextProvider):
             Tool(
                 spec=ToolSpec(
                     "about_nestor",
-                    "What you are made of here, an assistant built on the Nestor framework: the parts plugged in, "
-                    "those installed but not configured, those that could be added, what each needs, and the "
-                    "documentation of the closest.",
+                    "What you are made of here: the parts plugged in, those installed but not configured, those that "
+                    "could be added, what each needs, and the documentation of the closest. Call it before you say "
+                    "you cannot do something, and when asked what you can do or connect, or how to set something up.",
                     question,
                 ),
                 run=self._about,
                 timeout_s=15.0,
             ),
         )
-
-    def guidance(self) -> str:
-        return GUIDANCE
-
-    async def context(self, turn: TurnContext) -> Sections:
-        return {}
 
     async def _about(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
         parts = self.selfmap.relevant(str(arguments.get("question", "")))

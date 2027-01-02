@@ -19,6 +19,7 @@ from nestor.modules.satellites.wire import TOOL_WAIT_S
 
 logger = logging.getLogger(__name__)
 
+HERE = "the device you speak through here"
 PREFIX = "device_"  # what a device's tool is named by, for the model
 
 
@@ -45,10 +46,6 @@ class DeviceTools(ToolProvider):
                     logger.info("satellites: %s of %s now runs on %s, not %s", name, room, device, before)
         return tuple(offered)
 
-    def names(self, room: str) -> tuple[str, ...]:
-        """The names of the tools offered in `room`'s conversation."""
-        return tuple(name for name, _, _ in self._declared(room))
-
     def _declared(self, room: str) -> Iterator[tuple[str, str, DeviceTool]]:
         """Each tool offered in `room`, as the model names it, with the device that runs it and what it declared."""
         seen: set[str] = set()
@@ -68,5 +65,5 @@ def _tool(name: str, device_id: str, declared: DeviceTool, links: Mapping[str, S
             raise ToolFailed(f"{device_id} is not connected")
         return await link.call_tool(declared.name, dict(arguments))
 
-    spec = ToolSpec(name, declared.description, dict(declared.parameters))
+    spec = ToolSpec(name, f"{declared.description} ({HERE})", dict(declared.parameters))
     return Tool(spec=spec, run=run, risk=Risk(declared.risk.value), timeout_s=TOOL_WAIT_S)

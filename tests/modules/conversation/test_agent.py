@@ -773,12 +773,10 @@ async def test_instructions_carry_persona_situation_person_and_context(make_agen
     assert "Running tasks" not in written
     for prompt in (spoken, written):
         assert "Your name is Richie" in prompt, "its name is the persona's, whatever its character says"
-        assert "the language the person speaks or writes to you, fr-FR unless" in prompt
     assert (
-        "Where you are: speaking aloud through Reachy in the room salon. Anyone at home may use it: it tells the "
-        "place, never who speaks. It can speak aloud, hear the room." in spoken
+        "Where you are: speaking aloud through Reachy in the room salon. It can speak aloud, hear the room." in spoken
     )
-    assert "Where you are: writing through web." in written and "Anyone at home may use it" not in written
+    assert "Where you are: writing through web." in written
     assert "Who is speaking: Mathis, recognised by their voice." in spoken
     assert "Who is speaking: you do not know who." in written
     assert "Who is speaking: someone at home; you do not know who." in unknown and "room cuisine" in unknown
@@ -1114,9 +1112,10 @@ async def test_a_quick_action_done_by_the_home_takes_no_word_the_surface_shows_i
     [handled] = await journal.history(HandledAtHome)
     assert (handled.outcome, handled.done) == (Handled.ACTED, "HassTurnOn light.salon")
     assert await agent.respond(message("Et quelle heure est-il ?", VOICE)).collect() == ("Il est midi.",)
-    note = model.requests[0].messages[2]
-    assert note.role is Role.USER, "a note from the home, not words of the assistant"
-    assert "without a word: HassTurnOn light.salon" in note.content
+    called, result = model.requests[0].messages[2:4]
+    [call] = called.tool_calls
+    assert (called.role, called.content, call.arguments) == (Role.ASSISTANT, "", {"action": "HassTurnOn light.salon"})
+    assert (result.role, result.tool_call_id, result.content) == (Role.TOOL, call.id, "done"), "its own past action"
 
 
 async def test_a_spoken_conversation_keeps_the_household_s_language_until_a_whole_turn_is_in_another_of_them(
@@ -1185,8 +1184,8 @@ async def test_what_the_home_failed_to_do_goes_to_the_model_which_knows_the_atte
     first = agent.respond(message("Allume le four", VOICE))
 
     assert await read(first) == ("Le four ne répond pas, je n'ai rien pu faire.", [Signal.HEARD])
-    note = model.requests[0].messages[-1]
-    assert "tried and failed" in note.content and "Le four n'a pas répondu" in note.content
+    attempt = model.requests[0].messages[-1]
+    assert attempt.role is Role.TOOL and "failed" in attempt.content and "Le four n'a pas répondu" in attempt.content
     assert await first.continued(message("à 180 degrés", VOICE)) is None
 
 
@@ -1259,7 +1258,7 @@ async def test_the_instructions_run_from_what_never_changes_to_what_this_turn_br
     first, second = (r.messages[0].content for r in model.requests)
     assert (stable, household) == (again, same), "who speaks and when only change the last part"
     assert "Tu es Richie" in stable and "Use the book tools." in stable and "Books lent" not in stable
-    assert household == "The household: Mathis.\n\nBooks lent: Tintin."
+    assert household == "The household, each with their id: Mathis (mathis).\n\nBooks lent: Tintin."
     assert "Now:" in first and "Who is speaking: Mathis." in first and "Tasks for Mathis: none." in first
     assert "you do not know who" in second and "Tasks for nobody: none." in second
 
@@ -1610,7 +1609,7 @@ async def test_an_action_the_home_recognises_while_provisional_stops_the_model_a
 
 def answers_after_the_home(request: ModelRequest) -> str:
     """What a model says knowing what the home did: asked before the home told, it is stopped or held back."""
-    return "Le four ne répond pas." if "tried and failed" in request.messages[-1].content else "Il fait 21 degrés."
+    return "Le four ne répond pas." if "failed" in request.messages[-1].content else "Il fait 21 degrés."
 
 
 @pytest.mark.parametrize(

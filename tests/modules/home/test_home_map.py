@@ -55,7 +55,6 @@ async def test_the_map_names_each_room_what_is_in_it_and_nestors_satellites_with
     assert list(sections) == [Layer.HOUSEHOLD], "who is home belongs to the turn's situation"
     told = context.told(MATHIS.id)
     assert told is not None and told.splitlines()[1:] == ["- Mathis: home, in Salon", "- Mathilde: away"]
-    assert "never look a person or their phone up" in told
 
 
 async def test_who_is_home_is_told_to_anyone_coarsely_to_someone_nobody_knows_and_nothing_once_the_home_is_gone() -> (

@@ -55,7 +55,6 @@ from nestor.modules.conversation import (
     Compaction,
     Mentions,
     ModelChoice,
-    RunningNotes,
     Speakers,
 )
 from nestor.modules.home import Home, HomeContext, HomeMentions, PresenceSource
@@ -413,12 +412,6 @@ class Nestor:
                 quiet_tools,
                 message_tools,
                 self.confirmations,
-                about,
-                RunningNotes(
-                    lambda: dict.fromkeys(
-                        [*(p.component for p in self.plugged if isinstance(p.component, Component)), *offered]
-                    )
-                ),
             ],
             speakers=self.speakers,
             mentions=Mentions(

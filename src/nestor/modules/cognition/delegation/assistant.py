@@ -24,37 +24,34 @@ from nestor.modules.conversation.history import in_conversation
 from nestor.modules.household import Person
 from nestor.modules.journal import FileRef
 
-HOW_TO_DELEGATE = """You never do long work yourself: you talk, and you hand over to an executor anything that needs \
-acting, searching or computing beyond your own tools. What your own tools do (a web search, a page, the weather), you \
-do yourself, at once. To hand over, call start_task with a precise, verifiable instruction, then say in a very short \
-sentence that it is started. It works in the background: keep talking meanwhile; what it comes back with is told to \
-whoever gave the instruction when it arrives.
-Tasks belong to the household: whoever asked, everyone in it sees them below and may direct them. A request about \
-something a task already works on, whoever started it, goes to that task with continue_task (an answer to its \
-question, a decision, a correction, "add a personal code"): never start a second task on the same thing. While it \
-works, the instruction reorients it at once. read_task says what one did; stop_task stops the turn that works, and \
-only say it stopped if the stop is confirmed. Set private when a task starts from something of the person's own \
-(their mail, their accounts): only they see it. A task receives the files you name in `files` from this \
-conversation, voice messages aside, by default those of the message you answer: a file you cannot open yourself, an \
-executor can.
-Coordinating is your job: start with sensible defaults rather than a list of questions, and ask only what blocks, of \
-the person who can answer it (the technical choices of a non-technical person go to sensible defaults, or to whoever \
-handles them)."""
+HOW_TO_DELEGATE = """What your own tools do (a web search, a page, the weather), do yourself, at once. What takes \
+acting, searching or computing beyond them, hand over with start_task: start with sensible defaults, and ask only \
+what blocks. \
+Your executors, and what they can really do:
+{executors}
+Nothing else: hand a request over only to an executor whose description covers it; for any other, start no task and \
+say you cannot, with what could be added (about_nestor)."""
 
-NO_EXECUTOR = """No executor is plugged in: you cannot carry out long tasks, search or act beyond your own tools. \
-If asked, say so simply, with what could be added (about_nestor)."""
+TASKS_NOW = (
+    "The household's tasks now. Anyone may direct them: an answer, a go-ahead, a change or more to do on one of these "
+    "is for it, with continue_task."
+)
+
+NO_EXECUTOR = "No executor is plugged in: you have only your own tools, so never promise work in the background."
 
 TASK = {"type": "string", "description": "the task's id (task_id)"}
 FILES = {
     "type": "array",
     "items": {"type": "string"},
-    "description": "names of files sent in this conversation to give it; by default those of the message you answer",
+    "description": "names of files sent in this conversation to give it, even those you cannot open; by default those "
+    "of the message you answer",
 }
 PRIVATE = {
     "type": "boolean",
     "description": "it starts from something of the person's own (their mail, their accounts): only they see it",
 }
 INSTRUCTION = {"type": "string", "description": "precise and verifiable: what to do, and what to report"}
+UNKNOWN = "the household's tasks are only for someone you know: ask who is asking first"
 RECENT = 5  # the latest ready tasks each turn names, besides those working or waiting
 DIRECTED = {
     Directed.STEERED: "Taken into the turn it works on: tell the person in a few words.",
@@ -89,7 +86,9 @@ class Delegation(ToolProvider, ContextProvider, MentionSource):
             Tool(
                 spec=_spec(
                     "start_task",
-                    "Hand a long task over to an executor; it works on it in the background.",
+                    "Hand long work over to an executor, in the background: what it comes back with is told when it "
+                    "arrives. Never for what a task of the household already works on, whoever asked for it: "
+                    "continue_task.",
                     start,
                     "executor",
                     "title",
@@ -103,7 +102,8 @@ class Delegation(ToolProvider, ContextProvider, MentionSource):
             Tool(
                 spec=_spec(
                     "continue_task",
-                    "Give a task an instruction: steers it while it works, else goes on in its thread.",
+                    "Give a task of the household an instruction, whoever started it: the answer to its question, a "
+                    "decision, a correction, more to do. Steers it while it works, else goes on in its thread.",
                     directed,
                     "task",
                     "instruction",
@@ -166,11 +166,7 @@ class Delegation(ToolProvider, ContextProvider, MentionSource):
         if not self.tasks.executors:
             return NO_EXECUTOR
         executors = "\n".join(f"- {e.name}: {e.description}" for e in self.tasks.executors.values())
-        return (
-            f"{HOW_TO_DELEGATE}\n\nYour executors and what they can really do:\n{executors}\n"
-            "Nothing else: hand a request over only to an executor whose description covers it; for any other, start "
-            "no task and say you cannot, with what could be added (about_nestor)."
-        )
+        return HOW_TO_DELEGATE.format(executors=executors)
 
     def mentionable(self, person: Person | None) -> Iterable[Mentioned]:
         for executor in self.tasks.executors.values():
@@ -217,7 +213,7 @@ class Delegation(ToolProvider, ContextProvider, MentionSource):
             whose = f", asked by {task.owner}" if task.owner and task.owner != person.id else ""
             waits = f", waiting for an answer to: {task.question}" if task.question else ""
             lines.append(f"- {task.id} ({task.title}, {task.executor}{whose}): {task.state.value}{waits}")
-        return {Layer.TURN: "The household's tasks now:\n" + "\n".join(lines)}
+        return {Layer.TURN: f"{TASKS_NOW}\n" + "\n".join(lines)}
 
     async def _start(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
         try:
@@ -260,7 +256,9 @@ class Delegation(ToolProvider, ContextProvider, MentionSource):
         return {"stopped": stopped, "state": task.state.value, **({"error": outcome.error} if outcome.error else {})}
 
     async def _list(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
-        return {"tasks": [t.summary() for t in self.tasks.of(context.person)] if context.person else []}
+        if context.person is None:
+            raise ToolFailed(UNKNOWN)
+        return {"tasks": [t.summary() for t in self.tasks.of(context.person)]}
 
     async def _read(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
         task = self._seen(arguments, context)
@@ -289,7 +287,9 @@ class Delegation(ToolProvider, ContextProvider, MentionSource):
         return {"task_id": task.id, "state": task.state.value}
 
     def _seen(self, arguments: Mapping[str, object], context: ToolContext) -> Task:
-        """The task named, when the asking person sees it: someone the household does not know reaches none."""
+        """The task named, when the asking person sees it: someone nobody knows reaches none."""
+        if context.person is None:
+            raise ToolFailed(UNKNOWN)
         task = self.tasks.visible(str(arguments.get("task", "")), context.person)
         if task is None:
             raise ToolFailed(f"no task {arguments.get('task')!r}: list_tasks names them")

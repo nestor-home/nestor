@@ -24,6 +24,7 @@ ABANDONED = (
     "[Your answer stopped here, cut short by them: what you were still writing was never sent; what you sent before "
     "and what your tools did stand]"
 )
+HOME_ACTION = "home_action"  # what an action the home did at once for the assistant is called in its history
 QUOTE_CHARS = 500  # of the message a message answers, as the model reads it
 IMAGE_BYTES = 5_000_000  # the most providers take for one image (Anthropic): a larger one is only mentioned
 HISTORY_EVENTS = (
@@ -102,15 +103,19 @@ def summary_message(summary: str) -> Message:
     return Message.user(f"[The start of this conversation, summed up, not said by anyone here]\n{summary}")
 
 
-def _done_at_home(event: HandledAtHome) -> str:
-    """An action the home system's own assistant took for the turn, as the model reads it: a note from the home, not
-    words of anyone here nor its own. Done, nothing was said of it; failed, part of it may be done."""
-    said = f"; it wrote: {event.speech}" if event.speech else ""
+def _done_at_home(event: HandledAtHome) -> tuple[Message, Message]:
+    """An action the home system's own assistant took for the turn, as the model reads it: a call of its own and its
+    result, as for any action it did. Failed, part of it may be done."""
+    call = ToolCall(event.id, HOME_ACTION, {"action": event.done})
     if event.outcome is Handled.FAILED:
-        what = f"its own assistant tried and failed, part of it may be done: {event.done}{said}"
+        said = f" ({event.speech})" if event.speech else ""
+        result = f"failed, part of it may be done{said}"
     else:
-        what = f"its own assistant did it at once, without a word: {event.done}"
-    return f"[From the home system, not said by anyone here: {what}]"
+        result = "done"
+    return (
+        Message(role=Role.ASSISTANT, tool_calls=(call,)),
+        Message(role=Role.TOOL, content=result, tool_call_id=call.id),
+    )
 
 
 def heard(events: Iterable[Event]) -> dict[str, str]:
@@ -250,8 +255,8 @@ def to_messages(
             messages.append(notification_message(notification, shown, sees))
         elif isinstance(event, AssistantTurn) and (text := cut.get(event.id, event.text)):
             messages.append(Message(role=Role.ASSISTANT, content=text))
-        elif isinstance(event, HandledAtHome):  # what the home did for the turn: the model knows it
-            messages.append(Message.user(_done_at_home(event)))
+        elif isinstance(event, HandledAtHome):
+            messages += _done_at_home(event)
         elif isinstance(event, AnswerAbandoned):  # cut short by them: the model knows what they saw of it
             messages.append(Message.user(ABANDONED))
         elif isinstance(event, ToolCalled) and (result := results.get(event.call_id)):

@@ -822,11 +822,11 @@ async def test_the_agent_creates_an_alert_in_conversation_and_without_any_source
         ("mail",),
     )
     assert alert.until == datetime(2026, 12, 2, 9, tzinfo=PARIS)
-    guidance = home.tools.guidance()
-    assert "- dishwasher (exact)\n- mail\n" in guidance, "the agent is told what can ring an alert, and how"
+    offered: Any = next(t for t in home.tools.tools() if t.name == "create_alert").spec.parameters["properties"]
+    assert offered["kinds"]["items"]["enum"] == ["dishwasher", "mail"], "the agent is told what can ring an alert"
+    assert "dishwasher (exact)" in offered["kinds"]["description"], "and how"
 
     bare = AlertTools(AlertBook(Journal(MemoryEventLog())))
     (create, *_) = bare.tools()
     properties: Any = create.spec.parameters["properties"]
     assert "kinds" not in properties, "nothing to wait for but times"
-    assert "alerts can only ring at times" in bare.guidance()

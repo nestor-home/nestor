@@ -33,15 +33,6 @@ from nestor.modules.journal import Journal
 
 logger = logging.getLogger(__name__)
 
-HOW_TO_TELL = (
-    "Anyone at home may talk to a satellite. The instructions say who is speaking when it is known. When it is not "
-    'and your answer depends on who it is (their agenda, "remind me", "as usual", something about them), first ask '
-    "who it is in a few words, then call speaker_is with the answer. Never ask for what anyone at home may do: "
-    "lights, heating, a timer, a shared list, a question. Knowing who speaks personalises your answer; what may be "
-    "done here does not depend on it. To be recognised by their voice, a person records it from their own account in "
-    "the admin: never on a satellite, and you cannot start it."
-)
-
 
 class Speakers(ContextProvider, ToolProvider):
     name = "speakers"
@@ -98,13 +89,16 @@ class Speakers(ContextProvider, ToolProvider):
 
     # --- what the agent sees ---------------------------------------------------------------------
 
-    def guidance(self) -> str:
-        return HOW_TO_TELL
-
     async def context(self, turn: TurnContext) -> Sections:
         return {}
 
     def tools(self) -> Sequence[Tool]:
+        return ()
+
+    def tools_for(self, context: ToolContext) -> Sequence[Tool]:
+        """Only on a shared device: an account already says who writes."""
+        if not context.shared:
+            return ()
         people = [p.id for p in self.household.people]
         said = {
             "type": "object",
@@ -112,15 +106,20 @@ class Speakers(ContextProvider, ToolProvider):
             "required": ["person"],
         }
         declare = Tool(
-            spec=ToolSpec("speaker_is", "Record who is speaking on a shared device, once they said it.", said),
+            spec=ToolSpec(
+                "speaker_is",
+                "Record who is speaking, once they said it. Anyone at home may ask you anything here: do it without "
+                "asking who they are (the home, a reminder, a message to pass on, a search, a task). Ask only when "
+                "the answer is in what belongs to them (their agenda, their mail). This does not teach you their "
+                "voice: a person records it from their own account in the admin.",
+                said,
+            ),
             run=self._declare,
             risk=Risk.READ,
         )
         return (declare,)
 
     async def _declare(self, arguments: Mapping[str, object], context: ToolContext) -> Mapping[str, object]:
-        if context.speaker.by is Identified.ACCOUNT:
-            raise ToolFailed("this conversation is on someone's own account: it already says who is writing")
         person = self._person(str(arguments["person"]))
         await self.journal.publish(
             SpeakerDeclared(

@@ -468,8 +468,9 @@ async def test_the_household_reaches_its_tasks_and_a_private_one_stays_with_whoe
         ]:
             with pytest.raises(ToolFailed, match="no task"):
                 await tools[name].run(arguments, hers)
-        with pytest.raises(ToolFailed, match="no task"):
-            await tools["read_task"].run({"task": shared}, nobody)
+        for name, arguments in [("read_task", {"task": shared}), ("list_tasks", {})]:
+            with pytest.raises(ToolFailed, match="ask who is asking"):  # never as if the household had none
+                await tools[name].run(arguments, nobody)
         for task_id in (shared, private):
             await tasks.stop(task_id)
 

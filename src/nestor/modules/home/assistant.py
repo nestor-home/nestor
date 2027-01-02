@@ -13,13 +13,10 @@ from nestor.modules.household import Household
 
 MAP = (
     "The home, as its system shows it to you. Names are its own: give them to its tools. What exists and where, answer "
-    "from here. States are not here: read them with its tools only when the question is about them. An action its "
-    "tool says was done is done: do not read the state again to check it, unless you are asked to."
+    "from here. States are not here: read them with its tools only when the question is about them, never to check an "
+    "action they say was done."
 )
-WHO = (
-    "Who is home now (all you may say of where people are: never look a person or their phone up with the home's "
-    "tools):"
-)
+WHO = "Who is home now (all you may say of where people are: never look them up with the home's tools):"
 CUT = "(more devices than fit here: the home's tools list them)"
 LIMIT = 8000  # characters: past it, the parts go, then the devices that do not fit
 

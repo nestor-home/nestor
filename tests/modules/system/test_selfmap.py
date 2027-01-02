@@ -84,8 +84,3 @@ async def test_a_question_that_matches_nothing_still_gets_the_whole_map(nothing_
     answer = await ask(nothing_plugged, "fly to the moon", docs)
     assert "matches" in answer["relevant"] and "- satellite: " in answer["overview"]
     assert docs.read == [], "no page to read"
-
-
-def test_the_instructions_gain_one_line(nothing_plugged: SelfMap) -> None:
-    guidance = AboutNestor(nothing_plugged).guidance()
-    assert "about_nestor" in guidance and "\n" not in guidance

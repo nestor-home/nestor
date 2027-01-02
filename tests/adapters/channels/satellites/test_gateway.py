@@ -346,9 +346,7 @@ async def test_an_unprompted_message_in_writing_goes_to_the_screens_of_the_room(
             await channel.send(KITCHEN, "Ta lessive est terminée.", Medium.SPOKEN, ())
 
 
-async def test_the_agent_sees_the_room_s_linked_devices_by_name_what_they_may_do_their_tools_and_if_they_listen() -> (
-    None
-):
+async def test_the_agent_sees_the_room_s_linked_devices_by_name_and_what_they_may_do() -> None:
     async with home() as (channel, pairing, _, url):
         alone = channel.surface(KITCHEN, Medium.SPOKEN)
         tokens = {ROBOT.device.id: await paired(pairing, ROBOT), SCREEN.device.id: await paired(pairing, SCREEN)}
@@ -362,17 +360,15 @@ async def test_the_agent_sees_the_room_s_linked_devices_by_name_what_they_may_do
             surface = channel.surface(KITCHEN, Medium.SPOKEN)
             elsewhere = channel.surface(Address("satellites", "salon"), Medium.WRITTEN)
 
-    assert (alone.name, alone.state, alone.abilities) == ("a satellite", ("no device connected",), ())
+    assert (alone.name, alone.abilities) == ("a satellite", ())
     assert surface == Surface(
         name="tablet, raspberry-pi-4",
         medium=Medium.SPOKEN,
         room="cuisine",
         shared=True,
         abilities=("speak aloud", "hear the room", "show text", "read what people type on it", "move its head"),
-        tools=("device_nod",),
-        state=("raspberry-pi-4: not listening",),
     )
-    assert elsewhere.tools == () and elsewhere.abilities == (), "a room is only its own devices"
+    assert elsewhere.abilities == (), "a room is only its own devices"
 
 
 async def test_a_device_s_update_applies_as_it_links_but_what_a_person_withheld_stays_withheld() -> None:
@@ -392,7 +388,9 @@ async def test_a_device_s_update_applies_as_it_links_but_what_a_person_withheld_
                 assert isinstance(welcome, wire.Welcome)
                 assert set(welcome.capabilities) == {AUDIO_CAPTURE, AUDIO_PLAYBACK, TEXT_INPUT, TOOLS, ACKNOWLEDGE}
                 surface = channel.surface(KITCHEN, Medium.SPOKEN, SPEAKER.device.id)
-                assert (surface.tools, surface.signals) == (("device_nod",), frozenset({Signal.DONE, Signal.FAILED}))
+                assert surface.signals == frozenset({Signal.DONE, Signal.FAILED})
+                context = ToolContext(address=KITCHEN)
+                assert [t.name for p in channel.tool_providers() for t in p.tools_for(context)] == ["device_nod"]
         connected = await journal.history(SatelliteConnected)
     declared = {(e.model, frozenset(e.capabilities)) for e in connected}
     assert declared == {("raspberry-pi-5", updated.names)}, "what it declares, for a restart"
@@ -437,7 +435,7 @@ async def test_without_a_voice_the_core_does_not_talk_and_audio_only_serves_call
             assert {"audio.capture", "audio.playback"} <= set(welcome.capabilities), "a person may call through it"
             assert welcome.voice is False, "so it offers no voice"
             surface = channel.surface(KITCHEN, Medium.WRITTEN)
-            assert "speak aloud" not in surface.abilities and surface.state == (), "the agent is told it does not talk"
+            assert "speak aloud" not in surface.abilities, "the agent is told it does not talk"
             async with httpx.AsyncClient(base_url=url) as client:
                 assert (await _offer(client, MANIFEST.device.id, token)).status_code == 403
 

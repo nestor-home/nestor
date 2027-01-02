@@ -1,5 +1,5 @@
 """One `web_search` over every engine the household plugged: those with a key first, then the free tiers in turn, each
-search going on to the next engine when one cannot answer; the agent is told when it searches on free tiers only."""
+search going on to the next engine when one cannot answer."""
 
 from collections.abc import Sequence
 
@@ -79,8 +79,15 @@ async def test_the_agent_reads_the_pages_asked_for_with_their_excerpt_cut_short(
     assert second == {"title": PAGE.title, "url": PAGE.url, "excerpt": PAGE.snippet}
 
 
-def test_the_agent_is_told_when_it_searches_on_free_tiers_only() -> None:
-    [note] = WebSearchTools([Engine("exa", [], free=True), Engine("keenable", [], free=True)]).notes()
-    assert "free tiers (exa, keenable)" in note and "API key" in note
-    assert WebSearchTools([Engine("brave", []), Engine("exa", [], free=True)]).notes() == (), "free tiers back it up"
-    assert WebSearchTools([]).tools() == () and WebSearchTools([]).notes() == ()
+async def test_a_search_that_free_tiers_alone_failed_says_a_key_would_help() -> None:
+    async def searched(*engines: Engine) -> str:
+        [tool] = WebSearchTools(engines).tools()
+        with pytest.raises(ToolFailed) as failed:
+            await tool.run({"query": "marée"}, ToolContext(address=Address("web", "chat")))
+        return str(failed.value)
+
+    alone = await searched(Engine("exa", [], free=True, fails=BUSY))
+    assert "free tiers" in alone and "API key" in alone
+    backed = await searched(Engine("brave", [], fails=BUSY), Engine("exa", [], free=True, fails=BUSY))
+    assert "free tiers" not in backed, "a key serves it already"
+    assert WebSearchTools([]).tools() == ()

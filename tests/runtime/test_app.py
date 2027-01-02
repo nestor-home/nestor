@@ -20,7 +20,6 @@ from nestor.modules.channels import Address, TranscriptionModel
 from nestor.modules.cognition import FallingBack, Outcome
 from nestor.modules.cognition.delegation import TaskCreated, TurnDelivered
 from nestor.modules.cognition.model import ModelRequest, ToolCall
-from nestor.modules.cognition.tools import Tool, ToolProvider
 from nestor.modules.conversation import AssistantTurn
 from nestor.modules.memory import MemoryRetired, Retirement
 from nestor.modules.usage import CallPurpose, CostBasis, Counted, UsageFilter
@@ -591,25 +590,6 @@ async def test_an_alert_created_in_conversation_rings_when_its_mail_arrives(tmp_
                 await asyncio.sleep(0.01)
         serving.cancel()
     assert fakes.channels[0].sent == [(Address("memory", "main"), "Ton colis est arrivé.")]
-
-
-async def test_what_a_plugged_part_says_of_how_it_runs_reaches_the_agent(tmp_path: Path) -> None:
-    class Noted(ToolProvider):
-        def tools(self) -> Sequence[Tool]:
-            return ()
-
-        def notes(self) -> Sequence[str]:
-            return ("Your web search goes through free tiers.",)
-
-    fakes = Fakes()
-    registry = fakes.registry()
-    registry.register(Plugin(Family.TOOLS, "noted", NoSettings, lambda s, n, x: Noted(), card=DOUBLE))
-    text = CONFIG.format(data_dir=tmp_path, replies=["Bonjour."]) + "tools: [{kind: noted}]\n"
-    async with Nestor(parse_config(text, {}), registry) as nestor:
-        serving = asyncio.create_task(nestor.serve())
-        await fakes.channels[0].ask("Salut")
-        serving.cancel()
-    assert "- Your web search goes through free tiers." in fakes.models[0].requests[0].messages[0].text
 
 
 def test_the_search_engines_under_tools_give_the_agent_one_web_search(tmp_path: Path) -> None:

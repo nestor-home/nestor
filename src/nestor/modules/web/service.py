@@ -29,9 +29,8 @@ SEARCH = ToolSpec(
     },
 )
 FREE_TIERS = (
-    "Your web search goes through free tiers ({engines}), with no key: a search may be slow, cut short or refused "
-    "when they are busy. When a search fails or finds little, say so, and that an API key for one of them, or "
-    "another search engine with a key in the configuration, would make it reliable."
+    "the search went through free tiers with no key ({engines}), which refuse or cut searches short when they are "
+    "busy: say so, and that an API key for one of them would make it reliable"
 )
 
 
@@ -50,10 +49,11 @@ class WebSearchTools(ToolProvider):
             return ()
         return (Tool(spec=SEARCH, run=self._run, risk=Risk.READ, timeout_s=30.0),)
 
-    def notes(self) -> Sequence[str]:
+    def _why(self) -> str | None:
+        """Why a search may have failed or found nothing, when only free tiers serve it."""
         if self._keyed or not self._free:  # free tiers only back a keyed engine up
-            return ()
-        return (FREE_TIERS.format(engines=", ".join(e.name for e in self._free)),)
+            return None
+        return FREE_TIERS.format(engines=", ".join(e.name for e in self._free))
 
     async def search(self, query: str, *, limit: int) -> Sequence[Found]:
         """From the first engine that answers; `ProviderError`, transient, naming each one, when none does."""
@@ -76,12 +76,14 @@ class WebSearchTools(ToolProvider):
         try:
             found = await self.search(query, limit=limit)
         except ProviderError as error:
-            raise ToolFailed(f"the web search failed: {error}") from None
+            raise ToolFailed("; ".join(p for p in (f"the web search failed: {error}", self._why()) if p)) from None
         pages = [
             {"title": f.title, "url": f.url, "excerpt": _excerpt(f.snippet)}
             | ({"published": f.published} if f.published else {})
             for f in found
         ]
+        if not pages and (why := self._why()):
+            return {"query": query, "pages": pages, "note": f"nothing found; {why}"}
         return {"query": query, "pages": pages, "note": UNTRUSTED}
 
 

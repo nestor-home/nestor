@@ -19,7 +19,7 @@ its executor plugged), `none` when it can take none. So a weather question is ri
 is one, with an executor that searches the web otherwise, and answered without a task where neither exists. Executors
 are named as the variant names them (by default, their plugin: `hermes`, `codex`, `claude-code`).
 
-Each request is one written turn of the household's first person, answered by the agent the runtime builds (persona,
+Each request is one turn of the household's first person, answered by the agent the runtime builds (persona,
 prompt layers, delegation, alerts over a mailbox and a dishwasher's webhook, messages, and the variant's `executors`
 and `tools`) with the variant's written model, for one round: what is measured is the first decision. No tool runs
 and no executor is reached.
@@ -27,6 +27,10 @@ and no executor is reached.
 The knob `home` plugs the bench's home (`home.json`), as Home Assistant serves it: `tools`, its actions only
 (Assist's tools, by their names on its MCP server); `map`, its actions and the map of what it shows in each room;
 `none` (the default), no home.
+
+The knob `heard` says how the requests come: `written` (the default), typed by the household's first person on their own
+account; `satellite`, said aloud to a satellite of the living room by someone whose voice nobody recognised, who sees no
+task of the household. The satellite offers its volume (`device_volume`).
 """
 
 import json
@@ -43,7 +47,7 @@ from nestor.bench.ports import Knobs, Suite, Trial
 from nestor.bench.types import Better, Case, CaseResult, Dataset, Finding, Metric, Summary, Unit
 from nestor.core import PersonId
 from nestor.core.i18n import Message
-from nestor.modules.channels import Address, Answer, InboundMessage, Sender
+from nestor.modules.channels import Address, Answer, InboundMessage, Medium, Sender, Surface
 from nestor.modules.cognition import TurnStatus
 from nestor.modules.cognition.delegation import TaskCreated, TurnEnded
 from nestor.modules.cognition.delegation.assistant import Delegation
@@ -56,6 +60,7 @@ from nestor.modules.conversation import (
     AnswerFailed,
     Attachments,
     ModelChoice,
+    Speakers,
 )
 from nestor.modules.home import Device, HomeContext, Room
 from nestor.modules.household import Household
@@ -74,6 +79,7 @@ ROUTES = ("tool:", "delegate:", "continue:")
 DELEGATE = "start_task"
 CONTINUE = "continue_task"
 CHAT = Address("bench", "chat")
+ROOM = Address("satellites", "salon")
 # what alerts can wait for in the household of the bench: a mailbox, and the dishwasher's webhook
 SOURCES = (
     QueuedSource(kinds=("mail",)),
@@ -83,6 +89,7 @@ SOURCES = (
 
 class RoutingKnobs(Knobs):
     home: Literal["none", "tools", "map"] = "none"  # the bench's home: none, its actions, or its actions and its map
+    heard: Literal["written", "satellite"] = "written"  # typed on the person's account, or said by a stranger
 
 
 def bench_home() -> StaticHome:
@@ -121,6 +128,33 @@ HOME_TOOLS = (
     ("media_player__HassSetVolume", "Sets the volume percentage of a media player.", Risk.WRITE),
     ("todo__HassListAddItem", "Add item to a todo list.", Risk.WRITE),
 )
+
+
+VOLUME = ToolSpec(
+    "device_volume",
+    "Turn this device's sound up or down, or set it to a level from 0 to 100. (the device you speak through here)",
+    {
+        "type": "object",
+        "properties": {
+            "change": {"type": "string", "enum": ["up", "down", "set"]},
+            "level": {"type": "integer", "minimum": 0, "maximum": 100},
+        },
+        "required": ["change"],
+    },
+)
+
+
+def _surface(address: Address, medium: Medium, device: str | None = None) -> Surface:
+    """The satellite in its room, as its channel describes it; the written chat, bare."""
+    if address != ROOM:
+        return Surface.bare(address, medium)
+    return Surface(
+        name="the living room satellite",
+        medium=medium,
+        room=address.conversation,
+        shared=True,
+        abilities=("speak aloud", "hear the room"),
+    )
 
 
 def home_tools() -> list[Tool]:
@@ -172,9 +206,7 @@ class Routing(Suite[None, RoutingKnobs]):
         right = next((routes for tier in tiers if (routes := [r for r in tier if r in offered])), [NONE])
         events = agent.journal.subscribe(ToolCalled, AnswerFailed)
         async with tasks:  # the tasks seeded, as the journal tells them
-            reply = agent.respond(
-                InboundMessage(address=CHAT, sender=Sender("bench", person=person.id), text=str(case.data["said"]))
-            )
+            reply = agent.respond(_asked(str(case.data["said"]), person.id, trial.knobs))
             said = "\n".join([part.text async for part in reply.answers() if isinstance(part, Answer)]).strip()
         events.close()
         calls = [event async for event in events]
@@ -289,6 +321,12 @@ def _route(called: ToolCalled) -> str:
     return f"delegate:{called.arguments.get('executor', '')}"
 
 
+def _asked(said: str, person: PersonId, knobs: RoutingKnobs) -> InboundMessage:
+    if knobs.heard == "satellite":
+        return InboundMessage(address=ROOM, sender=None, text=said, medium=Medium.SPOKEN)
+    return InboundMessage(address=CHAT, sender=Sender("bench", person=person), text=said)
+
+
 async def _dry(arguments: Mapping[str, object], context: ToolContext) -> ToolOutput:
     return {"ok": True}
 
@@ -336,19 +374,24 @@ def _agent(trial: Trial[RoutingKnobs]) -> tuple[Agent, TaskManager]:
     messages = MessageTools(MessageBook(journal), household, channels={}, reach=NOWHERE)
     alerts = AlertTools(AlertBook(journal, SOURCES, timezone=config.persona.timezone))
     about = [AboutNestor(trial.made_of)] if trial.made_of is not None else []  # never reads the docs: no tool runs
+    speakers = Speakers(journal, household)
     providers: Sequence[ToolProvider] = (delegation, messages, alerts, *about, *offered_tools(trial.tools))
     tools: list[Tool] = [replace(tool, run=_dry) for provider in providers for tool in provider.tools()]
     home = HomeContext(bench_home(), household) if trial.knobs.home == "map" else None
     if trial.knobs.home != "none":
         tools += home_tools()
+    if trial.knobs.heard == "satellite":
+        tools.append(Tool(spec=VOLUME, run=_dry, risk=Risk.WRITE))
     agent = Agent(
         models=ModelChoice.single(trial.model("written")),
         persona=config.persona.to_persona(),
         journal=journal,
         household=household,
-        toolbox=Toolbox(journal, tools=tools),
+        toolbox=Toolbox(journal, tools=tools, providers=[speakers]),
+        surfaces=_surface,
         presence=home,
-        context=[*([home] if home else []), delegation, messages, alerts, *about],
+        speakers=speakers,
+        context=[*([home] if home else []), delegation, messages, alerts],
         attachments=Attachments(MemoryBlobStore()),
         settings=AgentSettings(max_tool_rounds=1),
     )

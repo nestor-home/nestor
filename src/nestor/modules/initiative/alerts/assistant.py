@@ -12,25 +12,20 @@ from nestor.modules.conversation import ContextProvider, Layer, Sections, TurnCo
 from nestor.modules.initiative.alerts.book import AlertBook
 from nestor.modules.initiative.alerts.types import Alert, AlertEnd, Frequency, Trigger
 
-HOW_TO_ALERT = (
-    "When someone asks you to do something later or regularly, or to tell them when something happens, call "
-    "create_alert. Its trigger is one of: `at` (once, at a local date and time), `times` with `days` (to repeat), or "
-    "`kinds` (as items of these kinds arrive). The instruction is what you will do when it rings, complete enough to "
-    "act on alone (what to look up, what to tell, to whom). A condition, in the person's words, is what must hold for "
-    'it to be worth telling: "the price is under 135 $" is checked with your tools each time it rings; for a mail, '
-    "a feed or a page it is what to recognise (sender, tracking number, the feed or page by its name, the threshold…). "
-    'The frequency says when it ends by itself: `once` ("tell me when the parcel arrives"), `every_time` '
-    '("every morning, the news"), `until_rung` ("tell me once the stock is under 135": checked each time, ended '
-    "once you told them). When it "
-    "rings, you wake up with your tools and what you write reaches whoever set it, where they are; to tell someone "
-    "else, use message_person. Times are in the household's clock. Confirm briefly.\n{kinds}"
+CREATE = (
+    "Do something later, regularly, or when something happens: a reminder, a routine, a watch. When it rings, you wake "
+    "up with your tools and your answer reaches whoever set it; set by someone you do not know, it is said in the room "
+    "where they asked. "
 )
+AT_TIMES = (
+    "It rings `at` a time, or at `times`: no mailbox, feed, page or webhook is connected that could ring it otherwise."
+)
+AT_ITEMS = "It rings `at` a time, at `times`, or as items of some `kinds` arrive: one of the three."
 KINDS = (
-    "Items that can ring an alert:\n{kinds}\n"
-    "Only these: a feed, a page or a webhook that is not listed is added to the configuration by the household, not "
-    "by you. An event marked exact rings as it arrives; any other needs a condition to recognise it."
+    "to ring as an item of these kinds arrives:\n{kinds}\n"
+    "An exact one rings as it arrives; any other needs a condition to recognise it. A source that is not here is added "
+    "to the configuration by the household, not by you"
 )
-NO_SOURCE = "No inbound source is connected (no mailbox, feed, page or webhook): alerts can only ring at times."
 
 
 class AlertTools(ToolProvider, ContextProvider):
@@ -42,7 +37,11 @@ class AlertTools(ToolProvider, ContextProvider):
     def tools(self) -> Sequence[Tool]:
         properties: dict[str, object] = {
             "title": TITLE,
-            "instruction": {"type": "string", "description": "what you will do when it rings, for whom"},
+            "instruction": {
+                "type": "string",
+                "description": "what you will do when it rings, complete enough to act on alone: what to look up, what "
+                "to tell, to whom",
+            },
             "at": {"type": "string", "description": "once, at this local date and time: 2026-11-03T09:00"},
             "times": {"type": "array", "items": {"type": "string"}, "description": "to repeat, at these: 08:00"},
             "days": {
@@ -50,17 +49,36 @@ class AlertTools(ToolProvider, ContextProvider):
                 "items": {"type": "string", "enum": list(Day)},
                 "description": "the days `times` repeat on; every day when left out",
             },
-            "condition": {"type": "string", "description": "what must hold to tell, in the person's words"},
-            "frequency": {"type": "string", "enum": list(Frequency)},
+            "condition": {
+                "type": "string",
+                "description": "what must hold for it to be worth telling, in the person's words: checked with your "
+                "tools each time it rings at a time ('the price is under 135 $'); for an item, what to recognise it by "
+                "(a sender, a tracking number, a feed's name)",
+            },
+            "frequency": {
+                "type": "string",
+                "enum": list(Frequency),
+                "description": "when it ends by itself: once ('tell me when the parcel arrives'), every_time ('every "
+                "morning, the news'), until_rung ('tell me once the stock is under 135': checked each time, ended once "
+                "you told them)",
+            },
             "until": {"type": "string", "description": "the local date and time it ends at the latest"},
         }
         if self.book.kinds:
-            properties["kinds"] = {"type": "array", "items": {"type": "string", "enum": sorted(self.book.kinds)}}
+            kinds = (
+                f"- {kind}{' (exact)' if kind in self.book.structured else ''}{': ' + ', '.join(f) if f else ''}"
+                for kind, f in sorted(self.book.kinds.items())
+            )
+            properties["kinds"] = {
+                "type": "array",
+                "items": {"type": "string", "enum": sorted(self.book.kinds)},
+                "description": KINDS.format(kinds="\n".join(kinds)),
+            }
         create = {"type": "object", "properties": properties, "required": ["title", "instruction", "frequency"]}
         cancel = {"type": "object", "properties": {"alert_id": {"type": "string"}}, "required": ["alert_id"]}
         return (
             Tool(
-                spec=ToolSpec("create_alert", "Do something later, regularly, or when something happens.", create),
+                spec=ToolSpec("create_alert", CREATE + (AT_ITEMS if self.book.kinds else AT_TIMES), create),
                 run=self._create,
                 risk=Risk.WRITE,
             ),
@@ -73,15 +91,6 @@ class AlertTools(ToolProvider, ContextProvider):
             ),
             Tool(spec=ToolSpec("cancel_alert", "Cancel an alert.", cancel), run=self._cancel, risk=Risk.WRITE),
         )
-
-    def guidance(self) -> str:
-        if not self.book.kinds:
-            return HOW_TO_ALERT.format(kinds=NO_SOURCE)
-        kinds = (
-            f"- {kind}{' (exact)' if kind in self.book.structured else ''}{': ' + ', '.join(f) if f else ''}"
-            for kind, f in sorted(self.book.kinds.items())
-        )
-        return HOW_TO_ALERT.format(kinds=KINDS.format(kinds="\n".join(kinds)))
 
     async def context(self, turn: TurnContext) -> Sections:
         if not self.book.alerts:

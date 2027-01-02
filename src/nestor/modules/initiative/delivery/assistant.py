@@ -10,13 +10,6 @@ from nestor.modules.cognition.tools import Risk, Tool, ToolContext, ToolFailed, 
 from nestor.modules.conversation import ContextProvider, Layer, Sections, TurnContext
 from nestor.modules.initiative.delivery.disturb import DoNotDisturb, DoNotDisturbBook
 
-HOW_TO_QUIET = (
-    'When someone asks you to be quiet for a while ("silence for 3 hours", "don\'t disturb us until 9 pm"), call '
-    "do_not_disturb: by default the room they speak in; the whole home when their words say so. Until then you say "
-    "nothing unprompted there, but people may still wake a satellite and talk to you. To speak again before, "
-    "end_do_not_disturb."
-)
-
 
 class DoNotDisturbTools(ToolProvider, ContextProvider):
     """`rooms` gives the rooms that have a satellite, by their names; times are in `timezone`."""
@@ -48,7 +41,10 @@ class DoNotDisturbTools(ToolProvider, ContextProvider):
         return (
             Tool(
                 spec=ToolSpec(
-                    "do_not_disturb", "Say nothing unprompted in rooms, or the whole home, until a time.", start
+                    "do_not_disturb",
+                    "Say nothing unprompted in rooms, or the whole home, until a time, when asked to be quiet for a "
+                    "while. People may still wake a satellite and talk to you.",
+                    start,
                 ),
                 run=self._start,
                 risk=Risk.WRITE,
@@ -59,9 +55,6 @@ class DoNotDisturbTools(ToolProvider, ContextProvider):
                 risk=Risk.WRITE,
             ),
         )
-
-    def guidance(self) -> str:
-        return HOW_TO_QUIET
 
     async def context(self, turn: TurnContext) -> Sections:
         if not (lasting := self.book.lasting()):

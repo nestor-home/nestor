@@ -17,15 +17,6 @@ from nestor.modules.conversation import (
 from nestor.modules.household import Household, Person, Reach
 from nestor.modules.initiative.messaging.book import MessageBook
 
-HOW_TO_MESSAGE = (
-    'To tell someone of the household something, now or for someone else ("ask her what she wants for '
-    'dinner"), call message_person: it reaches them where they are (aloud in their room, or in writing), unless a '
-    "channel or writing is asked for. What they say back about it, you pass on to whoever asked the same way, in their "
-    "own words: quote what they said, tone included, rather than tidying it up. To send the person you talk with "
-    'something on one of their own channels ("send me that on my phone"), call send_to. Confirm briefly once it is '
-    "sent; you will hear if it could not get through."
-)
-
 
 class MessageTools(ToolProvider, ContextProvider, MentionSource):
     """`channels`: the kind of each channel by its name (`Bot Mathis` is a `telegram`), so that a channel can be asked
@@ -65,7 +56,12 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
         }
         return (
             Tool(
-                spec=ToolSpec("message_person", "Tell someone of the household something, now.", send),
+                spec=ToolSpec(
+                    "message_person",
+                    "Tell or ask someone of the household something, now, for whoever asks you to, known or not. It "
+                    "reaches them where they are, aloud or in writing; you will hear if it could not get through.",
+                    send,
+                ),
                 run=self._send,
                 risk=Risk.WRITE,
             ),
@@ -77,10 +73,6 @@ class MessageTools(ToolProvider, ContextProvider, MentionSource):
                 risk=Risk.WRITE,
             ),
         )
-
-    def guidance(self) -> str:
-        names = ", ".join(f"{p.name} ({p.id})" for p in self.household.people)
-        return f"{HOW_TO_MESSAGE}\nThe people you can reach: {names}."
 
     async def context(self, turn: TurnContext) -> Sections:
         """Where the person who speaks reads you, by channel: what they may ask something sent to."""
